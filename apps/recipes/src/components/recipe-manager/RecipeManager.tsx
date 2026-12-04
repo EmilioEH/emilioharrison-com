@@ -1,5 +1,6 @@
 import { format, startOfWeek } from 'date-fns'
 import React, { useState, useEffect, useRef, Suspense } from 'react'
+import { lazyWithReload } from '../../lib/lazy-with-reload'
 import { ViewSkeleton } from '../ui/ViewSkeleton'
 import { AnimatePresence, motion } from 'framer-motion'
 
@@ -47,15 +48,16 @@ import { BottomTabBar } from './BottomTabBar'
 import { weekTabLabel, weekPhrase } from '../../lib/week-labels'
 
 import { ResponsiveModal } from '../ui/ResponsiveModal'
+import { LazyViewErrorBoundary } from '../ui/LazyViewErrorBoundary'
 
 // ViewMode is now imported from useRouter
 
 // Code-split: the week planner and the recipe editor are each only needed
 // once the user navigates away from the library view.
-const WeekWorkspace = React.lazy(() =>
+const WeekWorkspace = lazyWithReload(() =>
   import('./week-planner/WeekWorkspace').then((m) => ({ default: m.WeekWorkspace })),
 )
-const RecipeEditor = React.lazy(() =>
+const RecipeEditor = lazyWithReload(() =>
   import('./RecipeEditor').then((m) => ({ default: m.RecipeEditor })),
 )
 
@@ -485,20 +487,22 @@ const RecipeManager: React.FC<RecipeManagerProps> = ({ user, isAdmin }) => {
             {/* Week View with slide-up animation */}
             <AnimatePresence>
               {view === 'week' && (
-                <Suspense fallback={<ViewSkeleton variant="week" />}>
-                  <WeekWorkspace
-                    recipes={processedRecipes}
-                    allRecipes={recipes}
-                    onClose={() => setView('library')}
-                    onMinimize={() => setView('library')}
-                    onOpenCalendar={() => setIsCalendarOpen(true)}
-                    onSelectRecipe={(r) => setRoute({ activeRecipeId: r.id, view: 'detail' })}
-                    scrollContainer={scrollContainer}
-                    onShare={handleShareRecipe}
-                    initialTab="plan"
-                    user={currentUser}
-                  />
-                </Suspense>
+                <LazyViewErrorBoundary>
+                  <Suspense fallback={<ViewSkeleton variant="week" />}>
+                    <WeekWorkspace
+                      recipes={processedRecipes}
+                      allRecipes={recipes}
+                      onClose={() => setView('library')}
+                      onMinimize={() => setView('library')}
+                      onOpenCalendar={() => setIsCalendarOpen(true)}
+                      onSelectRecipe={(r) => setRoute({ activeRecipeId: r.id, view: 'detail' })}
+                      scrollContainer={scrollContainer}
+                      onShare={handleShareRecipe}
+                      initialTab="plan"
+                      user={currentUser}
+                    />
+                  </Suspense>
+                </LazyViewErrorBoundary>
               )}
             </AnimatePresence>
           </main>
@@ -521,38 +525,40 @@ const RecipeManager: React.FC<RecipeManagerProps> = ({ user, isAdmin }) => {
         onClose={() => setView('library')}
         title={selectedRecipe?.id ? 'Edit Recipe' : 'New Recipe'}
       >
-        <Suspense fallback={<ViewSkeleton variant="form" />}>
-          {/* The badge marks the Add button; this is the way through from it. Shown first so a
+        <LazyViewErrorBoundary>
+          <Suspense fallback={<ViewSkeleton variant="form" />}>
+            {/* The badge marks the Add button; this is the way through from it. Shown first so a
               user who came back for their imports doesn't have to hunt for them. */}
-          {!selectedRecipe?.id && importSummary.needsReview > 0 && (
-            <button
-              type="button"
-              onClick={() => setView('import-review')}
-              className="mb-4 flex w-full cursor-pointer items-center gap-3 rounded-xl border border-primary/20 bg-primary/10 p-4 text-left transition-colors hover:bg-primary/15"
-            >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
-                {importSummary.needsReview}
-              </span>
-              <span className="text-sm font-medium text-foreground">
-                {importSummary.needsReview === 1
-                  ? 'An imported recipe is ready to check'
-                  : 'Imported recipes are ready to check'}
-              </span>
-            </button>
-          )}
-          <RecipeEditor
-            recipe={selectedRecipe || {}}
-            onSave={handleSaveRecipe}
-            onCancel={() => setView('library')}
-            onDelete={handleDeleteRecipe}
-            isEmbedded={true}
-            onView={(id) => setRoute({ activeRecipeId: id, view: 'detail' })}
-            onBatchQueued={() => {
-              setView('library')
-              void refreshImports()
-            }}
-          />
-        </Suspense>
+            {!selectedRecipe?.id && importSummary.needsReview > 0 && (
+              <button
+                type="button"
+                onClick={() => setView('import-review')}
+                className="mb-4 flex w-full cursor-pointer items-center gap-3 rounded-xl border border-primary/20 bg-primary/10 p-4 text-left transition-colors hover:bg-primary/15"
+              >
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
+                  {importSummary.needsReview}
+                </span>
+                <span className="text-sm font-medium text-foreground">
+                  {importSummary.needsReview === 1
+                    ? 'An imported recipe is ready to check'
+                    : 'Imported recipes are ready to check'}
+                </span>
+              </button>
+            )}
+            <RecipeEditor
+              recipe={selectedRecipe || {}}
+              onSave={handleSaveRecipe}
+              onCancel={() => setView('library')}
+              onDelete={handleDeleteRecipe}
+              isEmbedded={true}
+              onView={(id) => setRoute({ activeRecipeId: id, view: 'detail' })}
+              onBatchQueued={() => {
+                setView('library')
+                void refreshImports()
+              }}
+            />
+          </Suspense>
+        </LazyViewErrorBoundary>
       </ResponsiveModal>
 
       {/* Meal Planner Modals */}

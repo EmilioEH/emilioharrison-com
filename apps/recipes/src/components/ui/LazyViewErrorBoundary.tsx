@@ -1,5 +1,6 @@
 import React from 'react'
 import { AlertCircle } from 'lucide-react'
+import { isChunkLoadError } from '../../lib/lazy-with-reload'
 
 interface LazyViewErrorBoundaryProps {
   children: React.ReactNode
@@ -9,6 +10,8 @@ interface LazyViewErrorBoundaryProps {
 
 interface LazyViewErrorBoundaryState {
   hasError: boolean
+  /** A stale-deploy chunk failure, which only a page reload can fix. */
+  needsReload: boolean
 }
 
 /**
@@ -24,11 +27,11 @@ export class LazyViewErrorBoundary extends React.Component<
 > {
   constructor(props: LazyViewErrorBoundaryProps) {
     super(props)
-    this.state = { hasError: false }
+    this.state = { hasError: false, needsReload: false }
   }
 
-  static getDerivedStateFromError(): LazyViewErrorBoundaryState {
-    return { hasError: true }
+  static getDerivedStateFromError(error: unknown): LazyViewErrorBoundaryState {
+    return { hasError: true, needsReload: isChunkLoadError(error) }
   }
 
   componentDidCatch(error: unknown) {
@@ -36,7 +39,13 @@ export class LazyViewErrorBoundary extends React.Component<
   }
 
   handleRetry = () => {
-    this.setState({ hasError: false })
+    // React.lazy remembers a failed import for the life of the page, so re-rendering can never
+    // fetch the screen again — after a deploy, Retry has to load the new version instead.
+    if (this.state.needsReload) {
+      window.location.reload()
+      return
+    }
+    this.setState({ hasError: false, needsReload: false })
     this.props.onRetry?.()
   }
 
@@ -49,13 +58,15 @@ export class LazyViewErrorBoundary extends React.Component<
           </div>
           <h2 className="text-xl font-bold text-foreground">This page didn't load</h2>
           <p className="max-w-md text-muted-foreground">
-            Something went wrong loading this screen. Please try again.
+            {this.state.needsReload
+              ? 'A new version of the app is available. Reload to continue.'
+              : 'Something went wrong loading this screen. Please try again.'}
           </p>
           <button
             onClick={this.handleRetry}
             className="rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground hover:bg-primary/90"
           >
-            Retry
+            {this.state.needsReload ? 'Reload' : 'Retry'}
           </button>
         </div>
       )
