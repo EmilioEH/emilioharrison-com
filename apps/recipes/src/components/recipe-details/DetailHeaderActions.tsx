@@ -18,6 +18,9 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Button } from '@/components/ui/button'
 import type { HeaderAction } from './types'
+import { useStore } from '@nanostores/react'
+import { weekState } from '../../lib/weekStore'
+import { weekTabLabel } from '../../lib/week-labels'
 
 interface DetailHeaderActionsProps {
   onAction: (action: HeaderAction) => void
@@ -28,11 +31,11 @@ interface DetailHeaderActionsProps {
 
 export const DetailHeaderActions: React.FC<DetailHeaderActionsProps> = ({
   onAction,
-  onToggleThisWeek,
   isThisWeek,
   hasPreviousVersion = false,
 }) => {
   const [open, setOpen] = useState(false)
+  const { activeWeekStart: activeWeek } = useStore(weekState)
 
   return (
     <div className="flex items-center gap-1">
@@ -61,13 +64,12 @@ export const DetailHeaderActions: React.FC<DetailHeaderActionsProps> = ({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-48">
           <DropdownMenuItem
-            onSelect={() => {
-              if (onToggleThisWeek) onToggleThisWeek()
-              else onAction('addToWeek')
-            }}
+            // Through onAction, not onToggleThisWeek directly, so removing asks first — the same
+            // path as the footer button.
+            onSelect={() => onAction('addToWeek')}
           >
             <Calendar className="mr-2 h-4 w-4" />
-            {isThisWeek ? 'Remove from Week' : 'Add to This Week'}
+            {isThisWeek ? `Remove from ${weekTabLabel(activeWeek)}` : `Add to ${weekTabLabel(activeWeek)}`}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => onAction('move')}>
             <FolderInput className="mr-2 h-4 w-4" />

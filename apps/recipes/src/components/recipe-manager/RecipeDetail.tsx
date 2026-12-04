@@ -260,6 +260,7 @@ export const RecipeDetail: React.FC<RecipeDetailProps> = ({
         cookingMode={false}
         setCookingMode={() => {}}
         onToggleThisWeek={onToggleThisWeek}
+        isPlanned={isPlanned}
         cookingStage={'idle'}
         setCookingStage={() => {}}
       />

@@ -18,3 +18,9 @@ export function weekLabel(weekStart: string): string {
 export function weekTabLabel(weekStart: string): string {
   return weekLabel(weekStart).replace(/\bweek\b/, 'Week')
 }
+
+/** The label as it reads mid-sentence: "this week", "next week", "Aug 18". */
+export function weekPhrase(weekStart: string): string {
+  const label = weekLabel(weekStart)
+  return /week$/.test(label) ? label.toLowerCase() : label
+}

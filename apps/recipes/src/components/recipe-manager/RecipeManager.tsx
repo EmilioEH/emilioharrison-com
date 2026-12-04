@@ -1,3 +1,4 @@
+import { format, startOfWeek } from 'date-fns'
 import React, { useState, useEffect, useRef, Suspense } from 'react'
 import { ViewSkeleton } from '../ui/ViewSkeleton'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -27,11 +28,13 @@ import {
   addRecipeToWeek,
   removeRecipeFromWeek,
   isPlannedForActiveWeek,
+  plannedWeekFor,
   $weekOverlayOpen,
   weekState,
 } from '../../lib/weekStore'
 import { familyActions, $currentFamily } from '../../lib/familyStore'
 import { recipeActions } from '../../lib/recipeStore'
+import { confirm } from '../../lib/dialogStore'
 // --- Sub-Components ---
 import { RecipeManagerView } from './RecipeManagerView'
 import { RecipeLibrary } from './RecipeLibrary'
@@ -41,7 +44,7 @@ import { ShareRecipeDialog } from './dialogs/ShareRecipeDialog'
 
 import { CalendarPicker } from './week-planner/CalendarPicker'
 import { BottomTabBar } from './BottomTabBar'
-import { weekTabLabel } from '../../lib/week-labels'
+import { weekTabLabel, weekPhrase } from '../../lib/week-labels'
 
 import { ResponsiveModal } from '../ui/ResponsiveModal'
 
@@ -291,9 +294,24 @@ const RecipeManager: React.FC<RecipeManagerProps> = ({ user, isAdmin }) => {
   const handleAddToWeek = async (recipeId: string) => {
     if (isPlannedForActiveWeek(recipeId)) {
       await removeRecipeFromWeek(recipeId)
-    } else {
-      await addRecipeToWeek(recipeId)
+      return
     }
+
+    // A recipe has a single plan slot, so adding it here silently took it off the week it was
+    // already on — usually this week's dinner, while someone planned next week. Ask first.
+    // A plan left over from a past week isn't worth asking about.
+    const activeWeek = weekState.get().activeWeekStart
+    const currentWeek = format(startOfWeek(new Date(), { weekStartsOn: 1 }), 'yyyy-MM-dd')
+    const otherWeek = plannedWeekFor(recipeId)
+    if (otherWeek && otherWeek !== activeWeek && otherWeek >= currentWeek) {
+      const title = recipes.find((r) => r.id === recipeId)?.title ?? 'This recipe'
+      const move = await confirm(
+        `"${title}" is already planned for ${weekPhrase(otherWeek)}. A recipe can only be on one week at a time — move it to ${weekPhrase(activeWeek)}?`,
+        'Move to another week?',
+      )
+      if (!move) return
+    }
+    await addRecipeToWeek(recipeId)
   }
 
   // `recipe` here comes straight from the library/week store, which since PERFORMANCE-PLAN.md P3

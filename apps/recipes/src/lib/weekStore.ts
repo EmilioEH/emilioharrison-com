@@ -318,6 +318,15 @@ export const unplanRecipe = async (recipeId: string) => {
 }
 
 /**
+ * The week a recipe is currently planned for, or null.
+ *
+ * A recipe has one plan slot, so planning it for one week takes it off any other. Callers use
+ * this to say so before it happens rather than after.
+ */
+export const plannedWeekFor = (recipeId: string): string | null =>
+  allPlannedRecipes.get().find((p) => p.recipeId === recipeId)?.weekStart ?? null
+
+/**
  * Check if a recipe is planned for the active week
  */
 export const isPlannedForActiveWeek = (recipeId: string) => {
