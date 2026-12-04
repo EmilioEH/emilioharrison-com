@@ -24,6 +24,10 @@ export function describeAiError(raw: string | undefined | null): string | null {
   if (/^unauthori[sz]ed$/i.test(text)) {
     return 'Your sign-in has expired. Log out and back in, then try again.'
   }
+  // The app's own per-user limit on AI calls (lib/rate-limit.ts), not the provider's.
+  if (/^too many requests/i.test(text)) {
+    return 'This has been tried too many times in the last hour. It will work again within the hour.'
+  }
   // Chrome says "Failed to fetch", Safari "Load failed", Firefox "NetworkError when attempting…".
   if (/^(failed to fetch|load failed)$|networkerror/i.test(text)) {
     return "Couldn't reach the server. Check your connection and try again."

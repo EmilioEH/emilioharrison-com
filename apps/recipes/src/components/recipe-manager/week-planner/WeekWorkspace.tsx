@@ -326,7 +326,10 @@ export const WeekWorkspace: React.FC<WeekWorkspaceProps> = ({
     // Check local store or remote status
     if (operations.some((op) => op.id === `grocery-${listId}` && op.status === 'processing'))
       return true
-    if (aiGroceryList?.status === 'processing') return true
+    // `pending` is a job handed to the background worker that it hasn't claimed yet — it is in
+    // progress as far as the cook is concerned, and treating it as idle let the auto-generator
+    // queue duplicate jobs until the worker caught up.
+    if (aiGroceryList?.status === 'processing' || aiGroceryList?.status === 'pending') return true
     return false
   }, [operations, listId, aiGroceryList, isStuck])
 
@@ -344,12 +347,15 @@ export const WeekWorkspace: React.FC<WeekWorkspaceProps> = ({
 
   const hasError = aiGroceryList?.status === 'error' || isStuck || hasLocalError || !!firestoreError
 
+  // The last good Smart list stays on screen while a new one is generating, and after one fails.
+  // Regeneration merges onto the stored document rather than replacing it, so its ingredients are
+  // still the cook's list — hiding them whenever the status wasn't `complete` dropped the screen
+  // back to Raw, took the hand-added items with it, and left nothing to shop from during an
+  // outage.
   const hasSmartList =
-    aiGroceryList?.status === 'complete' &&
-    Array.isArray(aiGroceryList.ingredients) &&
-    aiGroceryList.ingredients.length > 0 &&
-    !isStuck &&
-    !hasLocalError
+    Array.isArray(aiGroceryList?.ingredients) &&
+    (aiGroceryList?.ingredients.length ?? 0) > 0 &&
+    !firestoreError
 
   // Generate the Smart list — but only when this week's recipes have actually changed. The rule,
   // and why each guard exists, lives in the hook.
@@ -721,6 +727,7 @@ export const WeekWorkspace: React.FC<WeekWorkspaceProps> = ({
                           ? 'The request took too long. Please try again.'
                           : (generationErrorReason ??
                             'The AI service encountered an error. Please try again.')}
+                      {!firestoreError && hasSmartList && ' Showing your last Smart List.'}
                     </p>
                   </Stack>
                   <Button
@@ -731,7 +738,10 @@ export const WeekWorkspace: React.FC<WeekWorkspaceProps> = ({
                       if (firestoreError) {
                         window.location.reload()
                       } else if (scopeId && user) {
-                        console.log('Retrying grocery generation...')
+                        // The failed request leaves its operation in the store, and the trigger
+                        // skips any list that already has one — so Retry did nothing until the
+                        // stale error was cleared, which only the ⋯ menu's Regenerate did.
+                        removeAiOperation(`grocery-${listId}`)
                         triggerGroceryGeneration(activeWeekStart, groceryRecipes, scopeId)
                       }
                     }}
