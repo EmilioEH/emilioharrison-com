@@ -3,6 +3,8 @@ import {
   parseIngredientLine,
   reconstructIngredientLine,
   splitNameAndPrep,
+  ingredientFromLine,
+  amountMeasure,
 } from './ingredient-parse'
 
 describe('parseIngredientLine', () => {
@@ -309,5 +311,31 @@ describe('reconstructIngredientLine', () => {
   it('does not treat a genuinely repeated number as a duplicate', () => {
     // "2 eggs, 2 yolks" repeats the 2 but says two different things.
     expect(reconstructIngredientLine({ amount: '', name: '2 eggs, 2 yolks' })).toBe('2 eggs, 2 yolks')
+  })
+})
+
+describe('ingredientFromLine', () => {
+  it('produces the stored shape with numeric fields and the printed line', () => {
+    expect(ingredientFromLine('1½ cups all-purpose flour')).toMatchObject({
+      name: 'all-purpose flour',
+      amount: '1½ cups',
+      quantity: 1.5,
+      unit: 'cup',
+      original: '1½ cups all-purpose flour',
+    })
+  })
+
+  it('never puts the count inside the name', () => {
+    const carrot = ingredientFromLine('1 carrot')
+    expect(carrot.name).toBe('carrot')
+    expect(carrot.quantity).toBe(1)
+  })
+})
+
+describe('amountMeasure', () => {
+  it('reads quantity and unit from an amount typed on its own', () => {
+    expect(amountMeasure('2 tbsp')).toEqual({ quantity: 2, unit: 'tbsp' })
+    expect(amountMeasure('3')).toEqual({ quantity: 3 })
+    expect(amountMeasure('')).toEqual({})
   })
 })

@@ -15,7 +15,8 @@
  * verbatim; a missing quantity is recoverable, a wrong one is not.
  */
 
-import { normalizeUnit, convert } from './units'
+import { normalizeUnit, convert, formatQuantity, unitLabel } from './units'
+import type { Ingredient } from './types'
 
 /** Single-character fractions as printed in cookbooks. */
 const VULGAR: Record<string, number> = {
@@ -621,4 +622,52 @@ function dedupeRepeatedPrefix(line: string): string {
   }
 
   return line
+}
+
+/** Renders the measure a row shows — "1½ cups" — from a parsed quantity and unit. */
+export function formatIngredientAmount(
+  quantity: number | undefined,
+  unitId: string | undefined,
+): string {
+  const label = unitLabel(unitId, quantity)
+  const number = quantity === undefined ? '' : formatQuantity(quantity)
+  return [number, label].filter(Boolean).join(' ')
+}
+
+/**
+ * Turns one typed or pasted line into the stored ingredient shape.
+ *
+ * Every place a person writes an ingredient line must go through this, so a saved ingredient
+ * carries the same `quantity`/`unit`/`original` the migration gave the rest of the library. The
+ * edit form used to split lines with its own regex, which turned "3 celery stalks" into an amount
+ * of "3 celery" and a name of "stalks", and dropped the numeric fields that servings scaling,
+ * gram weights and the grocery list all read.
+ */
+export function ingredientFromLine(line: string): Ingredient {
+  const parsed = parseIngredientLine(line)
+  return {
+    name: parsed.name || parsed.original,
+    amount: formatIngredientAmount(parsed.quantity, parsed.unit),
+    ...(parsed.quantity !== undefined ? { quantity: parsed.quantity } : {}),
+    ...(parsed.unit ? { unit: parsed.unit } : {}),
+    ...(parsed.prep ? { prep: parsed.prep } : {}),
+    ...(parsed.note ? { note: parsed.note } : {}),
+    original: parsed.original,
+  }
+}
+
+/**
+ * Reads just the measure out of an amount typed on its own — "1½ cups", "3", "to taste".
+ *
+ * A placeholder ingredient word is appended so the line parser sees a whole line; only the
+ * quantity and unit it finds are returned.
+ */
+export function amountMeasure(amount: string): { quantity?: number; unit?: string } {
+  const text = String(amount ?? '').trim()
+  if (!text) return {}
+  const parsed = parseIngredientLine(`${text} ingredient`)
+  return {
+    ...(parsed.quantity !== undefined ? { quantity: parsed.quantity } : {}),
+    ...(parsed.unit ? { unit: parsed.unit } : {}),
+  }
 }

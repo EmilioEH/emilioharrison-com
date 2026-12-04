@@ -5,6 +5,7 @@ import { AiImporter } from './importer/AiImporter'
 import { ImageSelector } from './importer/ImageSelector'
 import type { Recipe, Ingredient } from '../../lib/types'
 import { confirm } from '../../lib/dialogStore'
+import { ingredientFromLine } from '../../lib/ingredient-parse'
 import {
   extractPlausibleTitle,
   normalizeIngredients,
@@ -140,24 +141,32 @@ export const RecipeEditor: React.FC<RecipeEditorProps> = ({
     }
   }
 
+  /**
+   * Reads the ingredients textarea back into stored ingredients.
+   *
+   * A line the cook didn't touch keeps the normalised ingredient it came from, field for field — re-parsing
+   * it would at best reproduce it and at worst lose a prep note or package size the line doesn't
+   * show. Only new or edited lines are parsed, and they go through the same parser the rest of
+   * the library was normalised with.
+   */
   const parseIngredients = (text: string): Ingredient[] => {
+    const unchanged = new Map<string, Ingredient[]>()
+    for (const ingredient of formData.ingredients ?? []) {
+      if (!ingredient || typeof ingredient !== 'object') continue
+      // Only an already-normalised ingredient is worth keeping as-is. A fresh import arrives as
+      // bare {amount, name} — often with the measure repeated inside the name — and needs the
+      // parse as much as a typed line does.
+      if (!ingredient.original) continue
+      const line = ingredientToLine(ingredient)
+      if (!line) continue
+      unchanged.set(line, [...(unchanged.get(line) ?? []), ingredient])
+    }
+
     return text
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean)
-      .map((line) => {
-        // Regex to capture amount, name, and optional prep in parentheses
-        const match = line.match(
-          /^(?:(\d+\s*\S*(?:\s*\d+\/\d+)?)\s*)?([^(\n]*?)(?:\s*\(([^)]+)\))?$/,
-        )
-        if (match) {
-          const amount = match[1]?.trim() || ''
-          const name = match[2]?.trim() || ''
-          const prep = match[3]?.trim() || ''
-          return { amount, name, prep: prep || undefined }
-        }
-        return { name: line, amount: '', prep: undefined } // Fallback if regex fails
-      })
+      .map((line) => unchanged.get(line)?.shift() ?? ingredientFromLine(line))
   }
 
   const [showSuccess, setShowSuccess] = useState(false)
