@@ -11,6 +11,7 @@ import { EditRecipeView } from '../recipe-details/EditRecipeView'
 import { OverviewMode } from '../recipe-details/OverviewMode'
 import { isPlannedForActiveWeek, allPlannedRecipes } from '../../lib/weekStore'
 import { alert } from '../../lib/dialogStore'
+import { useWakeLock } from '../../lib/hooks/useWakeLock'
 
 // Shown only for a recipe that arrived as a slim list-view record (see PERFORMANCE-PLAN.md P3 —
 // GET /api/recipes no longer ships `steps`/ingredient detail) and hasn't been hydrated into the
@@ -48,6 +49,9 @@ export const RecipeDetail: React.FC<RecipeDetailProps> = ({
   // — which renders directly from the `recipe` prop with no other local state — would show a
   // permanently ingredient-less, instruction-less view.
   const [isHydrating, setIsHydrating] = useState(() => recipe.steps === undefined)
+
+  // This is the page people cook from, phone propped on the counter — keep the screen on.
+  useWakeLock(true)
 
   // SWR Revalidation: fetch the full document on mount, both to catch background AI updates and
   // to hydrate a slim list record into the full document before rendering.
