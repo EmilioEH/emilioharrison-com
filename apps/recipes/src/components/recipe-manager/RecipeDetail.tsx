@@ -53,6 +53,26 @@ export const RecipeDetail: React.FC<RecipeDetailProps> = ({
   // This is the page people cook from, phone propped on the counter — keep the screen on.
   useWakeLock(true)
 
+  /**
+   * Saves the computed step→ingredient mapping, and nothing else.
+   *
+   * This runs on simply opening a recipe. It used to send the whole recipe back with a 'silent'
+   * save, so viewing a recipe overwrote whatever a family member had just edited with this
+   * phone's possibly older copy. The PUT merges, so sending only the field is enough.
+   */
+  const persistStepIngredients = async (stepIngredients: Array<{ indices: number[] }>) => {
+    const baseUrl = import.meta.env.BASE_URL.endsWith('/')
+      ? import.meta.env.BASE_URL
+      : `${import.meta.env.BASE_URL}/`
+    const res = await fetch(`${baseUrl}api/recipes/${recipe.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ stepIngredients }),
+    })
+    if (!res.ok) throw new Error(`Saving step ingredients failed (${res.status})`)
+    onUpdate({ ...recipe, stepIngredients }, 'hydrate')
+  }
+
   // SWR Revalidation: fetch the full document on mount, both to catch background AI updates and
   // to hydrate a slim list record into the full document before rendering.
   useEffect(() => {
@@ -245,9 +265,7 @@ export const RecipeDetail: React.FC<RecipeDetailProps> = ({
       />
       <OverviewMode
         recipe={recipe}
-        onPersistStepIngredients={(stepIngredients) =>
-          onUpdate({ ...recipe, stepIngredients }, 'silent')
-        }
+        onPersistStepIngredients={(stepIngredients) => persistStepIngredients(stepIngredients)}
         isRefreshing={isRefreshing}
         refreshProgress={refreshProgress}
         onRecipeRefresh={refreshRecipe}

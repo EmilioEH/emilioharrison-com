@@ -160,7 +160,11 @@ describe('useRecipeActions', () => {
       await result.current.handleSaveRecipe({ ...mockRecipe, title: 'Updated' })
     })
 
-    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ title: 'Updated' }), 'save')
+    // Saved once, by the PUT above; the parent only syncs its local copy ('hydrate') and does
+    // not write again or navigate away from the recipe.
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ title: 'Updated' }), 'hydrate')
+    expect(onUpdate).not.toHaveBeenCalledWith(expect.anything(), 'save')
     expect(result.current.state.isEditing).toBe(false)
   })
 

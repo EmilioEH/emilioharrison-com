@@ -389,7 +389,10 @@ const RecipeManager: React.FC<RecipeManagerProps> = ({ user, isAdmin }) => {
         {/* Full-width Header Shell */}
         {!isSearchMode && (
           <RecipeHeader
-            onAddRecipe={() => setView('edit')}
+            // A new recipe, explicitly: closing a recipe leaves its id in the route, and the
+            // editor treats any active id as "edit this one" — so Add used to open the last
+            // recipe viewed, in Edit mode, with the importer hidden.
+            onAddRecipe={() => setRoute({ view: 'edit', activeRecipeId: null })}
             importsAwaitingReview={importSummary.needsReview}
           />
         )}

@@ -72,6 +72,7 @@ export const RecipeManagerView: React.FC<RecipeManagerViewProps> = ({
   handleAddToWeek,
   refreshRecipes,
   setView,
+  setRoute,
 
   children,
 }) => {
@@ -117,7 +118,9 @@ export const RecipeManagerView: React.FC<RecipeManagerViewProps> = ({
           <RecipeDetail
             key={selectedRecipe.id}
             recipe={selectedRecipe}
-            onClose={() => setView('library')}
+            // Clear the recipe as well as the view, or the next Add opens this recipe in Edit
+            // mode and a reload on the library reopens it.
+            onClose={() => setRoute({ view: 'library', activeRecipeId: null })}
             onUpdate={handleUpdateRecipe}
             onDelete={(id) => handleDeleteRecipe(id)}
             onToggleThisWeek={() => handleAddToWeek(selectedRecipe.id)}

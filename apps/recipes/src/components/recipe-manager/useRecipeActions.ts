@@ -5,7 +5,7 @@ import { confirm, alert } from '../../lib/dialogStore'
 
 interface UseRecipeActionsProps {
   recipe: Recipe
-  onUpdate: (recipe: Recipe, action: 'save' | 'edit' | 'silent') => void
+  onUpdate: (recipe: Recipe, action: 'save' | 'edit' | 'silent' | 'hydrate') => void
   onDelete: (id: string) => void
   onToggleThisWeek: (id?: string) => void
 }
@@ -146,7 +146,9 @@ export const useRecipeActions = ({
       return
     }
 
-    onUpdate(updated, 'save')
+    // Already saved above — only the local copy needs updating. Passing 'save' here wrote the
+    // recipe a second time and navigated to the library, out of the recipe being cooked.
+    onUpdate({ ...updated, updatedAt: new Date().toISOString() }, 'hydrate')
     setIsEditing(false)
   }
 
