@@ -141,3 +141,25 @@ export function getSessionFromCookies(cookies: AstroCookies): SessionPayload | n
 
   return null
 }
+
+/** Anything with Astro's cookie `delete` — both `Astro.cookies` and an API route's `cookies`. */
+interface DeletableCookies {
+  delete: (name: string, options?: { path?: string }) => void
+}
+
+/**
+ * Every cookie that identifies or greets a signed-in user, cleared together.
+ *
+ * Two logout paths existed and only one cleared the signed `site_session` — the one the Log Out
+ * menu item does *not* use. The page it does use cleared only the display cookies, so the
+ * session survived and the login page sent the user straight back into the app.
+ */
+export function clearSessionCookies(cookies: DeletableCookies): void {
+  cookies.delete(SESSION_COOKIE_NAME, { path: '/' })
+  cookies.delete('site_user', { path: '/' })
+  cookies.delete('site_username', { path: '/' })
+  // Legacy cookies from the pre-signed-session scheme — clear them so stale browsers don't keep
+  // sending them around.
+  cookies.delete('site_auth', { path: '/' })
+  cookies.delete('site_email', { path: '/' })
+}

@@ -1,5 +1,6 @@
 ---
-Astro.cookies.delete('site_auth', { path: '/' })
-Astro.cookies.delete('site_user', { path: '/' })
+import { clearSessionCookies } from '../lib/session'
+
+clearSessionCookies(Astro.cookies)
 return Astro.redirect('/protected/recipes/login')
 ---
