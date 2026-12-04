@@ -98,10 +98,12 @@ const RecipeManager: React.FC<RecipeManagerProps> = ({ user, isAdmin }) => {
     const family = $currentFamily.get()
     if (!family) return
 
-    // Initialize with current family's lastUpdated
-    if (!lastKnownUpdate && family.lastUpdated) {
-      setLastKnownUpdate(family.lastUpdated)
-    }
+    // Initialize with current family's lastUpdated. Deferred a tick rather than set in the effect
+    // body (react-hooks/set-state-in-effect), the same pattern as WeekWorkspace's stuck check.
+    const initial =
+      !lastKnownUpdate && family.lastUpdated
+        ? setTimeout(() => setLastKnownUpdate(family.lastUpdated ?? null), 0)
+        : undefined
 
     const checkForUpdates = async () => {
       try {
@@ -125,7 +127,10 @@ const RecipeManager: React.FC<RecipeManagerProps> = ({ user, isAdmin }) => {
 
     // Check every 30 seconds
     const interval = setInterval(checkForUpdates, 30000)
-    return () => clearInterval(interval)
+    return () => {
+      clearTimeout(initial)
+      clearInterval(interval)
+    }
   }, [loading, lastKnownUpdate, setShowSyncNotification])
 
   // Use new Router Hook
@@ -197,8 +202,8 @@ const RecipeManager: React.FC<RecipeManagerProps> = ({ user, isAdmin }) => {
 
   useEffect(() => {
     if (!useContainedScroll) {
-      setViewportHeight(undefined)
-      return
+      const reset = setTimeout(() => setViewportHeight(undefined), 0)
+      return () => clearTimeout(reset)
     }
 
     const handleResize = () => {
@@ -339,22 +344,12 @@ const RecipeManager: React.FC<RecipeManagerProps> = ({ user, isAdmin }) => {
     }
   }, [setView])
 
-  // Self-Correction: Clean up ghost recipes from week plan
-  // If a recipe is in the plan but not in the loaded recipes list, remove it.
-  useEffect(() => {
-    if (loading || recipes.length === 0) return
-
-    import('../../lib/weekStore').then(({ allPlannedRecipes, unplanRecipe }) => {
-      const allPlanned = allPlannedRecipes.get()
-      const recipeIds = new Set(recipes.map((r) => r.id))
-
-      allPlanned.forEach((p) => {
-        if (!recipeIds.has(p.recipeId)) {
-          unplanRecipe(p.recipeId)
-        }
-      })
-    })
-  }, [loading, recipes])
+  // There is deliberately no "ghost recipe" cleanup here. One used to delete, on the server, any
+  // planned meal missing from this phone's recipe list — but that list is a snapshot taken at
+  // launch, so a recipe a family member had just imported and planned looked like a ghost, and
+  // opening any recipe was enough to delete it from the shared week for both phones. Deleting a
+  // recipe already unplans it (useRecipeActions), and a plan entry with no recipe simply isn't
+  // rendered.
 
   // Actions & Handlers (Refactored to Hook)
   // Outstanding bulk photo imports. Drives the badge on Add, and the way through to the review
