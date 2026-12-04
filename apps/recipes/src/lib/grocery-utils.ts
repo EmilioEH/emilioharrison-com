@@ -196,7 +196,15 @@ export function buildRawShoppableIngredients(recipes: Recipe[]): ShoppableIngred
         if (!name) continue
         // A recognised unit wins even when it renders as nothing — `piece` is a bare count, and
         // falling through to the raw amount there printed the quantity twice ("1  1  large egg").
-        const unit = ing.unit ? unitLabel(ing.unit, ing.quantity) || 'unit' : ing.amount || 'unit'
+        // The same goes for a count with no unit at all ("1 carrot" is stored as quantity 1,
+        // amount "1"): the amount *is* the quantity, so using it as the unit printed "1 1 Carrot".
+        // The amount text is only a unit when there is no number to print beside it ("to taste").
+        const hasQuantity = typeof ing.quantity === 'number'
+        const unit = ing.unit
+          ? unitLabel(ing.unit, ing.quantity) || 'unit'
+          : hasQuantity
+            ? 'unit'
+            : ing.amount || 'unit'
         items.push({
           name: name.toLowerCase(),
           purchaseAmount: typeof ing.quantity === 'number' ? ing.quantity : 0,

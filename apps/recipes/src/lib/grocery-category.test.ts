@@ -161,6 +161,29 @@ describe('buildRawShoppableIngredients', () => {
     steps: ['Roast.'],
   } as unknown as Recipe
 
+  it('does not print a unitless count twice ("1 1 Carrot")', () => {
+    const bog = {
+      id: 'r2',
+      title: 'Chicken Bog',
+      servings: 4,
+      prepTime: 0,
+      cookTime: 0,
+      ingredients: [
+        { name: 'carrot', amount: '1', quantity: 1, original: '1 carrot' },
+        { name: 'salt', amount: 'to taste', original: 'salt, to taste' },
+      ],
+      steps: ['Cook.'],
+    } as unknown as Recipe
+
+    const [carrot, salt] = buildRawShoppableIngredients([bog])
+
+    expect(carrot.purchaseAmount).toBe(1)
+    expect(groceryUnitLabel(carrot.purchaseUnit, carrot.purchaseAmount)).toBe('')
+    // With no number to print, the amount text is still what the row shows.
+    expect(salt.purchaseAmount).toBe(0)
+    expect(salt.purchaseUnit).toBe('to taste')
+  })
+
   it('uses the clean structured ingredients when they are present', () => {
     const [item] = buildRawShoppableIngredients([tandoori])
 
