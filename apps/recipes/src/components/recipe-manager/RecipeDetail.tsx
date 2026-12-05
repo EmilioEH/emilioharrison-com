@@ -11,6 +11,7 @@ import { EditRecipeView } from '../recipe-details/EditRecipeView'
 import { OverviewMode } from '../recipe-details/OverviewMode'
 import { isPlannedForActiveWeek, allPlannedRecipes } from '../../lib/weekStore'
 import { alert } from '../../lib/dialogStore'
+import { useWakeLock } from '../../lib/hooks/useWakeLock'
 
 // Shown only for a recipe that arrived as a slim list-view record (see PERFORMANCE-PLAN.md P3 —
 // GET /api/recipes no longer ships `steps`/ingredient detail) and hasn't been hydrated into the
@@ -48,6 +49,29 @@ export const RecipeDetail: React.FC<RecipeDetailProps> = ({
   // — which renders directly from the `recipe` prop with no other local state — would show a
   // permanently ingredient-less, instruction-less view.
   const [isHydrating, setIsHydrating] = useState(() => recipe.steps === undefined)
+
+  // This is the page people cook from, phone propped on the counter — keep the screen on.
+  useWakeLock(true)
+
+  /**
+   * Saves the computed step→ingredient mapping, and nothing else.
+   *
+   * This runs on simply opening a recipe. It used to send the whole recipe back with a 'silent'
+   * save, so viewing a recipe overwrote whatever a family member had just edited with this
+   * phone's possibly older copy. The PUT merges, so sending only the field is enough.
+   */
+  const persistStepIngredients = async (stepIngredients: Array<{ indices: number[] }>) => {
+    const baseUrl = import.meta.env.BASE_URL.endsWith('/')
+      ? import.meta.env.BASE_URL
+      : `${import.meta.env.BASE_URL}/`
+    const res = await fetch(`${baseUrl}api/recipes/${recipe.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ stepIngredients }),
+    })
+    if (!res.ok) throw new Error(`Saving step ingredients failed (${res.status})`)
+    onUpdate({ ...recipe, stepIngredients }, 'hydrate')
+  }
 
   // SWR Revalidation: fetch the full document on mount, both to catch background AI updates and
   // to hydrate a slim list record into the full document before rendering.
@@ -236,14 +260,13 @@ export const RecipeDetail: React.FC<RecipeDetailProps> = ({
         cookingMode={false}
         setCookingMode={() => {}}
         onToggleThisWeek={onToggleThisWeek}
+        isPlanned={isPlanned}
         cookingStage={'idle'}
         setCookingStage={() => {}}
       />
       <OverviewMode
         recipe={recipe}
-        onPersistStepIngredients={(stepIngredients) =>
-          onUpdate({ ...recipe, stepIngredients }, 'silent')
-        }
+        onPersistStepIngredients={(stepIngredients) => persistStepIngredients(stepIngredients)}
         isRefreshing={isRefreshing}
         refreshProgress={refreshProgress}
         onRecipeRefresh={refreshRecipe}

@@ -10,6 +10,12 @@ vi.mock('../../lib/dialogStore', () => ({
   alert: vi.fn(),
 }))
 
+const planned = vi.hoisted(() => ({ value: false }))
+vi.mock('../../lib/weekStore', () => ({
+  isPlannedForActiveWeek: () => planned.value,
+  weekState: { get: () => ({ activeWeekStart: '2026-11-30' }) },
+}))
+
 const mockRecipe: Recipe = {
   id: 'recipe-123',
   title: 'Test Recipe',
@@ -35,6 +41,7 @@ describe('useRecipeActions', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    planned.value = false
     // Reset fetch mock
     global.fetch = vi.fn()
   })
@@ -104,6 +111,21 @@ describe('useRecipeActions', () => {
     expect(onDelete).not.toHaveBeenCalled()
   })
 
+  it('asks before removing a planned recipe, and keeps it when declined', async () => {
+    planned.value = true
+    vi.mocked(dialogStore.confirm).mockResolvedValue(false)
+    const { result } = renderHook(() =>
+      useRecipeActions({ recipe: mockRecipe, onUpdate, onDelete, onToggleThisWeek }),
+    )
+
+    await act(async () => {
+      await result.current.handleAction('addToWeek')
+    })
+
+    expect(dialogStore.confirm).toHaveBeenCalled()
+    expect(onToggleThisWeek).not.toHaveBeenCalled()
+  })
+
   it('handles addToWeek action', async () => {
     const { result } = renderHook(() =>
       useRecipeActions({
@@ -160,7 +182,11 @@ describe('useRecipeActions', () => {
       await result.current.handleSaveRecipe({ ...mockRecipe, title: 'Updated' })
     })
 
-    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ title: 'Updated' }), 'save')
+    // Saved once, by the PUT above; the parent only syncs its local copy ('hydrate') and does
+    // not write again or navigate away from the recipe.
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ title: 'Updated' }), 'hydrate')
+    expect(onUpdate).not.toHaveBeenCalledWith(expect.anything(), 'save')
     expect(result.current.state.isEditing).toBe(false)
   })
 

@@ -7,6 +7,7 @@ import { Button } from '../ui/button'
 import { Label } from '../ui/label'
 import { Plus, Trash2, GripVertical } from 'lucide-react'
 import { DISH_TYPE_OPTIONS } from '../../lib/dish-types'
+import { amountMeasure } from '../../lib/ingredient-parse'
 
 interface EditRecipeViewProps {
   recipe: Recipe
@@ -33,11 +34,15 @@ export const EditRecipeView: React.FC<EditRecipeViewProps> = ({ recipe, onSave, 
     const updated: Ingredient = { ...newIngredients[index], [field]: value }
 
     // Typing a new amount has to win over the normalised `quantity`/`unit`, which the row prefers
-    // when rendering. Leaving them in place would show the old measure back to whoever just
-    // edited it. Dropping them falls the row back to reading the text that was typed.
+    // when rendering — so they are re-read from what was typed. Just dropping them (as this used
+    // to) left the row unscalable: servings, gram weights and the grocery list all read the
+    // numeric fields, and nothing would ever put them back.
     if (field === 'amount') {
+      const measure = amountMeasure(value)
       delete updated.quantity
       delete updated.unit
+      if (measure.quantity !== undefined) updated.quantity = measure.quantity
+      if (measure.unit) updated.unit = measure.unit
     }
 
     newIngredients[index] = updated

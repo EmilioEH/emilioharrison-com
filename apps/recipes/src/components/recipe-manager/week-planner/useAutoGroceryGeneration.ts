@@ -1,5 +1,9 @@
 import { useEffect, useRef } from 'react'
-import { needsGroceryRegeneration, type GroceryScopeEntry } from '../../../lib/grocery-signature'
+import {
+  groceryListSignature,
+  needsGroceryRegeneration,
+  type GroceryScopeEntry,
+} from '../../../lib/grocery-signature'
 import { triggerGroceryGeneration } from '../../../lib/services/grocery-service'
 import type { GroceryList, Recipe } from '../../../lib/types'
 
@@ -60,6 +64,7 @@ export function useAutoGroceryGeneration({
   // generation now merges onto the existing list instead of replacing it: a wrong guess costs an
   // AI call, not the cook's work.
   const forcedAfterReadError = useRef<Set<string>>(new Set())
+  const attempted = useRef<Set<string>>(new Set())
 
   useEffect(() => {
     if (!active || !signedIn || !familyReady || !scopeId) return
@@ -73,9 +78,17 @@ export function useAutoGroceryGeneration({
       return
     }
 
-    if (needsGroceryRegeneration({ resolved, list, currentRecipeIds: scope })) {
-      triggerGroceryGeneration(weekStart, recipes, scopeId)
-    }
+    if (!needsGroceryRegeneration({ resolved, list, currentRecipeIds: scope })) return
+
+    // One automatic attempt per list per shopping scope. A failed run writes no signature — it
+    // has nothing to sign — so without this the rule above still says "regenerate" the moment
+    // the failure lands, and every failure immediately paid for another AI call until the
+    // app's own rate limit refused it and the Smart list was locked out for an hour. A change
+    // to the week is a new scope and gets its own attempt; anything else waits for Retry.
+    const attempt = `${listId ?? scopeId}|${groceryListSignature(scope).join(',')}`
+    if (attempted.current.has(attempt)) return
+    attempted.current.add(attempt)
+    triggerGroceryGeneration(weekStart, recipes, scopeId)
   }, [
     active,
     signedIn,

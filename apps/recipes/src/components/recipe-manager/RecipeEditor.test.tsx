@@ -188,4 +188,47 @@ describe('RecipeEditor', () => {
       expect(textarea.value).toBe('Preheat the oven.\nBake for 20 minutes.')
     })
   })
+
+  describe('saving ingredients', () => {
+    it('parses typed lines into name, quantity and unit instead of scrambling them', async () => {
+      const onSave = vi.fn()
+      render(<RecipeEditor {...defaultProps} onSave={onSave} />)
+
+      const textarea = screen.getByLabelText('Ingredients (One per line)')
+      fireEvent.change(textarea, {
+        target: { value: '1 carrot\n3 celery stalks\n½ cup sugar\n1 onion, chopped' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: /Save Recipe/ }))
+
+      const saved = onSave.mock.calls[0][0].ingredients
+      expect(saved[0]).toMatchObject({ name: 'carrot', quantity: 1, original: '1 carrot' })
+      expect(saved[1]).toMatchObject({ quantity: 3, original: '3 celery stalks' })
+      expect(saved[1].name).toContain('celery')
+      expect(saved[2]).toMatchObject({ name: 'sugar', quantity: 0.5, unit: 'cup' })
+      expect(saved[3]).toMatchObject({ name: 'onion', quantity: 1, prep: 'chopped' })
+    })
+
+    it('keeps an untouched normalised ingredient exactly as stored', () => {
+      const onSave = vi.fn()
+      const stored = {
+        name: 'canned tomatoes',
+        amount: '1 can',
+        quantity: 1,
+        unit: 'can',
+        note: '15-ounce',
+        original: '1 (15-ounce) can tomatoes',
+      }
+      render(
+        <RecipeEditor
+          {...defaultProps}
+          onSave={onSave}
+          recipe={{ id: 'r1', title: 'Soup', ingredients: [stored] } as unknown as Recipe}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: /Save Recipe/ }))
+
+      expect(onSave.mock.calls[0][0].ingredients).toEqual([stored])
+    })
+  })
 })

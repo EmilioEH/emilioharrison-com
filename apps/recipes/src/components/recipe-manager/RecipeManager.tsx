@@ -1,4 +1,6 @@
+import { format, startOfWeek } from 'date-fns'
 import React, { useState, useEffect, useRef, Suspense } from 'react'
+import { lazyWithReload } from '../../lib/lazy-with-reload'
 import { ViewSkeleton } from '../ui/ViewSkeleton'
 import { AnimatePresence, motion } from 'framer-motion'
 
@@ -27,11 +29,13 @@ import {
   addRecipeToWeek,
   removeRecipeFromWeek,
   isPlannedForActiveWeek,
+  plannedWeekFor,
   $weekOverlayOpen,
   weekState,
 } from '../../lib/weekStore'
 import { familyActions, $currentFamily } from '../../lib/familyStore'
 import { recipeActions } from '../../lib/recipeStore'
+import { confirm } from '../../lib/dialogStore'
 // --- Sub-Components ---
 import { RecipeManagerView } from './RecipeManagerView'
 import { RecipeLibrary } from './RecipeLibrary'
@@ -41,18 +45,19 @@ import { ShareRecipeDialog } from './dialogs/ShareRecipeDialog'
 
 import { CalendarPicker } from './week-planner/CalendarPicker'
 import { BottomTabBar } from './BottomTabBar'
-import { weekTabLabel } from '../../lib/week-labels'
+import { weekTabLabel, weekPhrase } from '../../lib/week-labels'
 
 import { ResponsiveModal } from '../ui/ResponsiveModal'
+import { LazyViewErrorBoundary } from '../ui/LazyViewErrorBoundary'
 
 // ViewMode is now imported from useRouter
 
 // Code-split: the week planner and the recipe editor are each only needed
 // once the user navigates away from the library view.
-const WeekWorkspace = React.lazy(() =>
+const WeekWorkspace = lazyWithReload(() =>
   import('./week-planner/WeekWorkspace').then((m) => ({ default: m.WeekWorkspace })),
 )
-const RecipeEditor = React.lazy(() =>
+const RecipeEditor = lazyWithReload(() =>
   import('./RecipeEditor').then((m) => ({ default: m.RecipeEditor })),
 )
 
@@ -98,10 +103,12 @@ const RecipeManager: React.FC<RecipeManagerProps> = ({ user, isAdmin }) => {
     const family = $currentFamily.get()
     if (!family) return
 
-    // Initialize with current family's lastUpdated
-    if (!lastKnownUpdate && family.lastUpdated) {
-      setLastKnownUpdate(family.lastUpdated)
-    }
+    // Initialize with current family's lastUpdated. Deferred a tick rather than set in the effect
+    // body (react-hooks/set-state-in-effect), the same pattern as WeekWorkspace's stuck check.
+    const initial =
+      !lastKnownUpdate && family.lastUpdated
+        ? setTimeout(() => setLastKnownUpdate(family.lastUpdated ?? null), 0)
+        : undefined
 
     const checkForUpdates = async () => {
       try {
@@ -125,7 +132,10 @@ const RecipeManager: React.FC<RecipeManagerProps> = ({ user, isAdmin }) => {
 
     // Check every 30 seconds
     const interval = setInterval(checkForUpdates, 30000)
-    return () => clearInterval(interval)
+    return () => {
+      clearTimeout(initial)
+      clearInterval(interval)
+    }
   }, [loading, lastKnownUpdate, setShowSyncNotification])
 
   // Use new Router Hook
@@ -197,8 +207,8 @@ const RecipeManager: React.FC<RecipeManagerProps> = ({ user, isAdmin }) => {
 
   useEffect(() => {
     if (!useContainedScroll) {
-      setViewportHeight(undefined)
-      return
+      const reset = setTimeout(() => setViewportHeight(undefined), 0)
+      return () => clearTimeout(reset)
     }
 
     const handleResize = () => {
@@ -286,9 +296,24 @@ const RecipeManager: React.FC<RecipeManagerProps> = ({ user, isAdmin }) => {
   const handleAddToWeek = async (recipeId: string) => {
     if (isPlannedForActiveWeek(recipeId)) {
       await removeRecipeFromWeek(recipeId)
-    } else {
-      await addRecipeToWeek(recipeId)
+      return
     }
+
+    // A recipe has a single plan slot, so adding it here silently took it off the week it was
+    // already on — usually this week's dinner, while someone planned next week. Ask first.
+    // A plan left over from a past week isn't worth asking about.
+    const activeWeek = weekState.get().activeWeekStart
+    const currentWeek = format(startOfWeek(new Date(), { weekStartsOn: 1 }), 'yyyy-MM-dd')
+    const otherWeek = plannedWeekFor(recipeId)
+    if (otherWeek && otherWeek !== activeWeek && otherWeek >= currentWeek) {
+      const title = recipes.find((r) => r.id === recipeId)?.title ?? 'This recipe'
+      const move = await confirm(
+        `"${title}" is already planned for ${weekPhrase(otherWeek)}. A recipe can only be on one week at a time — move it to ${weekPhrase(activeWeek)}?`,
+        'Move to another week?',
+      )
+      if (!move) return
+    }
+    await addRecipeToWeek(recipeId)
   }
 
   // `recipe` here comes straight from the library/week store, which since PERFORMANCE-PLAN.md P3
@@ -339,22 +364,12 @@ const RecipeManager: React.FC<RecipeManagerProps> = ({ user, isAdmin }) => {
     }
   }, [setView])
 
-  // Self-Correction: Clean up ghost recipes from week plan
-  // If a recipe is in the plan but not in the loaded recipes list, remove it.
-  useEffect(() => {
-    if (loading || recipes.length === 0) return
-
-    import('../../lib/weekStore').then(({ allPlannedRecipes, unplanRecipe }) => {
-      const allPlanned = allPlannedRecipes.get()
-      const recipeIds = new Set(recipes.map((r) => r.id))
-
-      allPlanned.forEach((p) => {
-        if (!recipeIds.has(p.recipeId)) {
-          unplanRecipe(p.recipeId)
-        }
-      })
-    })
-  }, [loading, recipes])
+  // There is deliberately no "ghost recipe" cleanup here. One used to delete, on the server, any
+  // planned meal missing from this phone's recipe list — but that list is a snapshot taken at
+  // launch, so a recipe a family member had just imported and planned looked like a ghost, and
+  // opening any recipe was enough to delete it from the shared week for both phones. Deleting a
+  // recipe already unplans it (useRecipeActions), and a plan entry with no recipe simply isn't
+  // rendered.
 
   // Actions & Handlers (Refactored to Hook)
   // Outstanding bulk photo imports. Drives the badge on Add, and the way through to the review
@@ -394,7 +409,10 @@ const RecipeManager: React.FC<RecipeManagerProps> = ({ user, isAdmin }) => {
         {/* Full-width Header Shell */}
         {!isSearchMode && (
           <RecipeHeader
-            onAddRecipe={() => setView('edit')}
+            // A new recipe, explicitly: closing a recipe leaves its id in the route, and the
+            // editor treats any active id as "edit this one" — so Add used to open the last
+            // recipe viewed, in Edit mode, with the importer hidden.
+            onAddRecipe={() => setRoute({ view: 'edit', activeRecipeId: null })}
             importsAwaitingReview={importSummary.needsReview}
           />
         )}
@@ -469,20 +487,22 @@ const RecipeManager: React.FC<RecipeManagerProps> = ({ user, isAdmin }) => {
             {/* Week View with slide-up animation */}
             <AnimatePresence>
               {view === 'week' && (
-                <Suspense fallback={<ViewSkeleton variant="week" />}>
-                  <WeekWorkspace
-                    recipes={processedRecipes}
-                    allRecipes={recipes}
-                    onClose={() => setView('library')}
-                    onMinimize={() => setView('library')}
-                    onOpenCalendar={() => setIsCalendarOpen(true)}
-                    onSelectRecipe={(r) => setRoute({ activeRecipeId: r.id, view: 'detail' })}
-                    scrollContainer={scrollContainer}
-                    onShare={handleShareRecipe}
-                    initialTab="plan"
-                    user={currentUser}
-                  />
-                </Suspense>
+                <LazyViewErrorBoundary>
+                  <Suspense fallback={<ViewSkeleton variant="week" />}>
+                    <WeekWorkspace
+                      recipes={processedRecipes}
+                      allRecipes={recipes}
+                      onClose={() => setView('library')}
+                      onMinimize={() => setView('library')}
+                      onOpenCalendar={() => setIsCalendarOpen(true)}
+                      onSelectRecipe={(r) => setRoute({ activeRecipeId: r.id, view: 'detail' })}
+                      scrollContainer={scrollContainer}
+                      onShare={handleShareRecipe}
+                      initialTab="plan"
+                      user={currentUser}
+                    />
+                  </Suspense>
+                </LazyViewErrorBoundary>
               )}
             </AnimatePresence>
           </main>
@@ -505,38 +525,40 @@ const RecipeManager: React.FC<RecipeManagerProps> = ({ user, isAdmin }) => {
         onClose={() => setView('library')}
         title={selectedRecipe?.id ? 'Edit Recipe' : 'New Recipe'}
       >
-        <Suspense fallback={<ViewSkeleton variant="form" />}>
-          {/* The badge marks the Add button; this is the way through from it. Shown first so a
+        <LazyViewErrorBoundary>
+          <Suspense fallback={<ViewSkeleton variant="form" />}>
+            {/* The badge marks the Add button; this is the way through from it. Shown first so a
               user who came back for their imports doesn't have to hunt for them. */}
-          {!selectedRecipe?.id && importSummary.needsReview > 0 && (
-            <button
-              type="button"
-              onClick={() => setView('import-review')}
-              className="mb-4 flex w-full cursor-pointer items-center gap-3 rounded-xl border border-primary/20 bg-primary/10 p-4 text-left transition-colors hover:bg-primary/15"
-            >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
-                {importSummary.needsReview}
-              </span>
-              <span className="text-sm font-medium text-foreground">
-                {importSummary.needsReview === 1
-                  ? 'An imported recipe is ready to check'
-                  : 'Imported recipes are ready to check'}
-              </span>
-            </button>
-          )}
-          <RecipeEditor
-            recipe={selectedRecipe || {}}
-            onSave={handleSaveRecipe}
-            onCancel={() => setView('library')}
-            onDelete={handleDeleteRecipe}
-            isEmbedded={true}
-            onView={(id) => setRoute({ activeRecipeId: id, view: 'detail' })}
-            onBatchQueued={() => {
-              setView('library')
-              void refreshImports()
-            }}
-          />
-        </Suspense>
+            {!selectedRecipe?.id && importSummary.needsReview > 0 && (
+              <button
+                type="button"
+                onClick={() => setView('import-review')}
+                className="mb-4 flex w-full cursor-pointer items-center gap-3 rounded-xl border border-primary/20 bg-primary/10 p-4 text-left transition-colors hover:bg-primary/15"
+              >
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
+                  {importSummary.needsReview}
+                </span>
+                <span className="text-sm font-medium text-foreground">
+                  {importSummary.needsReview === 1
+                    ? 'An imported recipe is ready to check'
+                    : 'Imported recipes are ready to check'}
+                </span>
+              </button>
+            )}
+            <RecipeEditor
+              recipe={selectedRecipe || {}}
+              onSave={handleSaveRecipe}
+              onCancel={() => setView('library')}
+              onDelete={handleDeleteRecipe}
+              isEmbedded={true}
+              onView={(id) => setRoute({ activeRecipeId: id, view: 'detail' })}
+              onBatchQueued={() => {
+                setView('library')
+                void refreshImports()
+              }}
+            />
+          </Suspense>
+        </LazyViewErrorBoundary>
       </ResponsiveModal>
 
       {/* Meal Planner Modals */}

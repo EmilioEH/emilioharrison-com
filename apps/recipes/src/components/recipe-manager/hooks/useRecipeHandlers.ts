@@ -74,11 +74,12 @@ export function useRecipeHandlers({
     const { success, savedRecipe: saved } = await saveRecipe(recipe)
 
     if (success) {
-      // ONLY navigate to library if it's an EXISTING recipe (edit mode)
-      // New recipes will stay on the "Success" screen handled by RecipeEditor
+      // An existing recipe goes back to that recipe — you were editing it, usually to fix
+      // something while cooking, and landing on the library meant finding it again.
+      // New recipes stay on the "Success" screen handled by RecipeEditor.
       if (recipe.id) {
-        setView('library')
-        setRecipe(null)
+        setRecipe(recipe.id)
+        setView('detail')
       }
       // If it's a new recipe, we do NOT change view here.
       // The RecipeEditor will handle the "Success" state.

@@ -12,6 +12,8 @@ interface DetailHeaderProps {
   cookingMode: boolean
   setCookingMode: (mode: boolean) => void
   onToggleThisWeek?: () => void
+  /** Whether the recipe is on the week being planned — read from the week store by the caller. */
+  isPlanned?: boolean
   cookingStage: CookingStage
   setCookingStage: (stage: CookingStage) => void
 }
@@ -23,6 +25,7 @@ export const DetailHeader: React.FC<DetailHeaderProps> = ({
   cookingMode,
   // setCookingMode, // Unused
   onToggleThisWeek,
+  isPlanned,
   cookingStage,
   setCookingStage,
 }) => (
@@ -41,7 +44,7 @@ export const DetailHeader: React.FC<DetailHeaderProps> = ({
       <DetailHeaderActions
         onAction={onAction}
         onToggleThisWeek={onToggleThisWeek}
-        isThisWeek={recipe.thisWeek}
+        isThisWeek={isPlanned}
         hasPreviousVersion={!!recipe.previousVersion}
       />
     </Inline>

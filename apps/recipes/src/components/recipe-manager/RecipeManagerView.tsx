@@ -1,4 +1,5 @@
 import React, { Suspense, useState } from 'react'
+import { lazyWithReload } from '../../lib/lazy-with-reload'
 import { ViewSkeleton, type SkeletonVariant } from '../ui/ViewSkeleton'
 
 /** Picks the placeholder shape matching the view being navigated to. */
@@ -15,19 +16,19 @@ import { LazyViewErrorBoundary } from '../ui/LazyViewErrorBoundary'
 
 // Non-library views are code-split: each is only fetched when the user actually
 // navigates to it, keeping the entry chunk limited to the library view.
-const RecipeDetail = React.lazy(() =>
+const RecipeDetail = lazyWithReload(() =>
   import('./RecipeDetail').then((m) => ({ default: m.RecipeDetail })),
 )
-const AdminDashboard = React.lazy(() =>
+const AdminDashboard = lazyWithReload(() =>
   import('../admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard })),
 )
-const InviteView = React.lazy(() =>
+const InviteView = lazyWithReload(() =>
   import('./views/InviteView').then((m) => ({ default: m.InviteView })),
 )
-const FamilyManagementView = React.lazy(() =>
+const FamilyManagementView = lazyWithReload(() =>
   import('./views/FamilyManagementView').then((m) => ({ default: m.FamilyManagementView })),
 )
-const ImportReviewView = React.lazy(() =>
+const ImportReviewView = lazyWithReload(() =>
   import('./views/ImportReviewView').then((m) => ({ default: m.ImportReviewView })),
 )
 
@@ -72,6 +73,7 @@ export const RecipeManagerView: React.FC<RecipeManagerViewProps> = ({
   handleAddToWeek,
   refreshRecipes,
   setView,
+  setRoute,
 
   children,
 }) => {
@@ -117,7 +119,9 @@ export const RecipeManagerView: React.FC<RecipeManagerViewProps> = ({
           <RecipeDetail
             key={selectedRecipe.id}
             recipe={selectedRecipe}
-            onClose={() => setView('library')}
+            // Clear the recipe as well as the view, or the next Add opens this recipe in Edit
+            // mode and a reload on the library reopens it.
+            onClose={() => setRoute({ view: 'library', activeRecipeId: null })}
             onUpdate={handleUpdateRecipe}
             onDelete={(id) => handleDeleteRecipe(id)}
             onToggleThisWeek={() => handleAddToWeek(selectedRecipe.id)}

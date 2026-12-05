@@ -108,3 +108,15 @@ describe('getSessionFromCookies', () => {
     expect(session).toMatchObject({ uid: 'TestUser', email: 'test@example.com' })
   })
 })
+
+describe('clearSessionCookies', () => {
+  it('clears the signed session cookie, not just the display cookies', async () => {
+    const { clearSessionCookies, SESSION_COOKIE_NAME } = await import('./session')
+    const deleted: string[] = []
+    clearSessionCookies({ delete: (name: string) => deleted.push(name) })
+    expect(deleted).toContain(SESSION_COOKIE_NAME)
+    expect(deleted).toEqual(
+      expect.arrayContaining(['site_user', 'site_username', 'site_auth', 'site_email']),
+    )
+  })
+})

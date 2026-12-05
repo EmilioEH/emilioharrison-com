@@ -2,10 +2,12 @@ import { useState } from 'react'
 import type { Recipe } from '../../lib/types'
 import type { HeaderAction } from '../recipe-details/types'
 import { confirm, alert } from '../../lib/dialogStore'
+import { isPlannedForActiveWeek, weekState } from '../../lib/weekStore'
+import { weekPhrase } from '../../lib/week-labels'
 
 interface UseRecipeActionsProps {
   recipe: Recipe
-  onUpdate: (recipe: Recipe, action: 'save' | 'edit' | 'silent') => void
+  onUpdate: (recipe: Recipe, action: 'save' | 'edit' | 'silent' | 'hydrate') => void
   onDelete: (id: string) => void
   onToggleThisWeek: (id?: string) => void
 }
@@ -33,9 +35,19 @@ export const useRecipeActions = ({
       case 'edit':
         setIsEditing(true)
         break
-      case 'addToWeek':
+      case 'addToWeek': {
+        // On the recipe page this is usually tonight's dinner, and the big "Added" button sits
+        // where a thumb rests — removing it took one tap with no way back.
+        if (isPlannedForActiveWeek(recipe.id)) {
+          const remove = await confirm(
+            `Remove "${recipe.title}" from ${weekPhrase(weekState.get().activeWeekStart)}?`,
+            'Remove from week?',
+          )
+          if (!remove) break
+        }
         onToggleThisWeek(recipe.id)
         break
+      }
       case 'move':
         onUpdate({ ...recipe }, 'edit')
         break
@@ -146,7 +158,9 @@ export const useRecipeActions = ({
       return
     }
 
-    onUpdate(updated, 'save')
+    // Already saved above — only the local copy needs updating. Passing 'save' here wrote the
+    // recipe a second time and navigated to the library, out of the recipe being cooked.
+    onUpdate({ ...updated, updatedAt: new Date().toISOString() }, 'hydrate')
     setIsEditing(false)
   }
 

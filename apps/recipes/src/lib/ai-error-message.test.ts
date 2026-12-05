@@ -22,10 +22,13 @@ describe('describeAiError', () => {
     }
   })
 
-  it('passes server reasons through unchanged', () => {
+  it("explains the app's own hourly limit in plain words", () => {
     expect(describeAiError('Too many requests. Please try again later.')).toBe(
-      'Too many requests. Please try again later.',
+      'This has been tried too many times in the last hour. It will work again within the hour.',
     )
+  })
+
+  it('passes server reasons through unchanged', () => {
     expect(describeAiError('AI request timed out after 25000ms')).toBe(
       'AI request timed out after 25000ms',
     )
