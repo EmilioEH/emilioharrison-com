@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, act } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import React from 'react'
 import { RecipeEditor } from './RecipeEditor'
@@ -23,9 +23,7 @@ vi.mock('./importer/AiImporter', () => ({
   }: {
     onRecipeParsed: (recipe: Recipe, candidateImages?: unknown[]) => void
   }) => (
-    <button onClick={() => onRecipeParsed(getNextParsedRecipe() as Recipe)}>
-      Simulate Parsed
-    </button>
+    <button onClick={() => onRecipeParsed(getNextParsedRecipe() as Recipe)}>Simulate Parsed</button>
   ),
 }))
 
@@ -230,5 +228,40 @@ describe('RecipeEditor', () => {
 
       expect(onSave.mock.calls[0][0].ingredients).toEqual([stored])
     })
+  })
+
+  it('ignores a second tap on Save while the first save is still running', async () => {
+    let finish: () => void = () => {}
+    const onSave = vi.fn(
+      () =>
+        new Promise<{ success: boolean }>((resolve) => (finish = () => resolve({ success: true }))),
+    )
+    render(<RecipeEditor {...defaultProps} recipe={{ id: 'r1', title: 'Soup' }} onSave={onSave} />)
+
+    const save = screen.getByRole('button', { name: /save recipe/i })
+    fireEvent.click(save)
+    fireEvent.click(save)
+    expect(onSave).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: /saving/i })).toBeDisabled()
+
+    await act(async () => finish())
+    expect(screen.getByRole('button', { name: /save recipe/i })).not.toBeDisabled()
+  })
+
+  it('reports unsaved changes only once something was actually edited', () => {
+    const onDirtyChange = vi.fn()
+    render(
+      <RecipeEditor
+        {...defaultProps}
+        recipe={{ id: 'r1', title: 'Soup', ingredients: [], steps: [] }}
+        onDirtyChange={onDirtyChange}
+      />,
+    )
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+
+    fireEvent.change(screen.getByPlaceholderText('e.g. Spicy Miso Ramen'), {
+      target: { value: 'Better Soup' },
+    })
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true)
   })
 })

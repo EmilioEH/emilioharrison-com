@@ -393,12 +393,24 @@ export class FirebaseRestService {
     return await res.json()
   }
 
-  async setDocument(collection: string, id: string, data: any, _merge = false) {
+  async setDocument(
+    collection: string,
+    id: string,
+    data: any,
+    _merge = false,
+    options: { deleteNulls?: boolean } = {},
+  ) {
     // Uses PATCH to update/create
     const token = await this.getAccessToken()
     let url = `https://firestore.googleapis.com/v1/projects/${this.projectId}/databases/(default)/documents/${collection}/${id}`
 
-    const fields = this.toFirestoreFields(data)
+    // A field named in the updateMask but absent from the body is deleted by Firestore. With
+    // `deleteNulls`, a top-level `null` means "remove this field" rather than "store null".
+    const body =
+      _merge && options.deleteNulls
+        ? Object.fromEntries(Object.entries(data ?? {}).filter(([, v]) => v !== null))
+        : data
+    const fields = this.toFirestoreFields(body)
 
     // Construct updateMask if merging
     if (_merge) {
@@ -438,8 +450,13 @@ export class FirebaseRestService {
     return await res.json()
   }
 
-  async updateDocument(collection: string, id: string, data: any) {
-    return this.setDocument(collection, id, data, true)
+  async updateDocument(
+    collection: string,
+    id: string,
+    data: any,
+    options?: { deleteNulls?: boolean },
+  ) {
+    return this.setDocument(collection, id, data, true, options)
   }
 
   async deleteDocument(collection: string, id: string) {

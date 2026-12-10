@@ -63,7 +63,7 @@ export function useBootstrap() {
 
         if (recipesRes.ok) {
           const data = await recipesRes.json()
-          recipeActions.setRecipes((data.recipes as Recipe[]) || [])
+          recipeActions.setListRecipes((data.recipes as Recipe[]) || [])
         } else if (!$recipesInitialized.get()) {
           recipeActions.setError(`Failed to fetch recipes: ${recipesRes.status}`)
         }
@@ -112,7 +112,7 @@ export function useBootstrap() {
 
         const data = (await res.json()) as BootstrapResponse
 
-        recipeActions.setRecipes(data.recipes || [])
+        recipeActions.setListRecipes(data.recipes || [])
         ;(data.planned || []).forEach((item) => familyActions.setRecipeFamilyData(item.id, item))
         familyActions.setFamily(data.family?.family ?? null)
         familyActions.setMembers(data.family?.members ?? [])

@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Loader2, ChefHat } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAiImporter } from '../../../lib/hooks/useAiImporter'
@@ -22,9 +22,15 @@ interface AiImporterProps {
   ) => void
   /** Called once a background batch has been queued, so the surrounding screen can close. */
   onBatchQueued?: (total: number) => void
+  /** Reports whether an import or upload is running, so closing the sheet can warn first. */
+  onBusyChange?: (busy: boolean) => void
 }
 
-export const AiImporter: React.FC<AiImporterProps> = ({ onRecipeParsed, onBatchQueued }) => {
+export const AiImporter: React.FC<AiImporterProps> = ({
+  onRecipeParsed,
+  onBatchQueued,
+  onBusyChange,
+}) => {
   const [mode, setMode] = useState<InputMode>('photo')
   const {
     url,
@@ -54,6 +60,11 @@ export const AiImporter: React.FC<AiImporterProps> = ({ onRecipeParsed, onBatchQ
     uploading: bulkUploading,
     startBulkUpload,
   } = useBulkPhotoUpload(setErrorMsg)
+
+  const busy = status === 'processing' || internalIsUploading || bulkUploading
+  useEffect(() => {
+    onBusyChange?.(busy)
+  }, [busy, onBusyChange])
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files || !e.target.files[0]) return

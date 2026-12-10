@@ -43,7 +43,7 @@ export const useRecipes = (options: UseRecipesOptions = {}) => {
       const res = await fetch(`${getBaseUrl()}api/recipes`)
       if (res.ok) {
         const data = await res.json()
-        recipeActions.setRecipes((data.recipes as Recipe[]) || [])
+        recipeActions.setListRecipes((data.recipes as Recipe[]) || [])
       } else {
         let errorMessage = `Failed to fetch recipes: ${res.status} ${res.statusText}`
         try {

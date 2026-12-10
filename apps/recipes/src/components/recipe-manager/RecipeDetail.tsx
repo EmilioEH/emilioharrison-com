@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useRecipeActions } from './useRecipeActions'
 import { computed } from 'nanostores'
 import { useStore } from '@nanostores/react'
@@ -75,8 +75,17 @@ export const RecipeDetail: React.FC<RecipeDetailProps> = ({
 
   // SWR Revalidation: fetch the full document on mount, both to catch background AI updates and
   // to hydrate a slim list record into the full document before rendering.
+  // The store can swap the open recipe for a slim list record after mount (the library list is
+  // refetched on bootstrap and on Refresh, and a family member's edit makes it the newer copy).
+  // Revalidating only on id change left the page on "No instructions listed yet", so this also
+  // re-runs when the steps go missing — but never twice for the same full recipe.
+  const isSlim = recipe.steps === undefined
+  const revalidatedFor = useRef<string | null>(null)
+
   useEffect(() => {
     const wasSlim = recipe.steps === undefined
+    if (!wasSlim && revalidatedFor.current === recipe.id) return
+    revalidatedFor.current = recipe.id
     setIsHydrating(wasSlim)
 
     let cancelled = false
@@ -120,7 +129,7 @@ export const RecipeDetail: React.FC<RecipeDetailProps> = ({
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recipe.id]) // Only run on mount/id change to prevent loop
+  }, [recipe.id, isSlim]) // id change, or the store swapped in a step-less record
 
   // Background Enhancement now runs server-side and has no live subscription (unlike grocery
   // lists) — poll briefly while it's in flight so this view picks up the "complete"/"error"

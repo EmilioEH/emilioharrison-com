@@ -2,6 +2,7 @@ import type { APIRoute, APIContext } from 'astro'
 import { db } from '../../../lib/firebase-server'
 import { loadAccessibleRecipe } from '../../../lib/recipe-access'
 import { setRequestContext } from '../../../lib/request-context'
+import { withMeasuredIngredients } from '../../../lib/ingredient-parse'
 
 export const GET: APIRoute = async (context: APIContext) => {
   setRequestContext(context)
@@ -32,12 +33,20 @@ export const PUT: APIRoute = async (context: APIContext) => {
     // (which would move the recipe out of, or into, someone else's scope).
     const updateData = {
       ...recipeData,
+      // Only when the caller sent ingredients: a PUT is a merge, and adding the key otherwise
+      // would wipe the stored list.
+      ...(Array.isArray(recipeData.ingredients)
+        ? { ingredients: withMeasuredIngredients(recipeData.ingredients) }
+        : {}),
       id: access.recipe.id,
       createdBy: access.recipe.createdBy,
       updatedAt: now,
     }
 
-    await db.updateDocument('recipes', access.recipe.id, updateData)
+    // A `null` from the client means the user cleared that field in Edit (a removed photo, an
+    // emptied cook time). Without deleting it, the merge left the old value in place and it came
+    // back on the next open.
+    await db.updateDocument('recipes', access.recipe.id, updateData, { deleteNulls: true })
 
     return new Response(JSON.stringify({ success: true }), {
       status: 200,

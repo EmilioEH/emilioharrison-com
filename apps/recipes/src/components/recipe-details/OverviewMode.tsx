@@ -424,7 +424,7 @@ export const OverviewMode: React.FC<OverviewModeProps> = ({
                 <MetadataCard
                   icon={Clock}
                   label="TOTAL"
-                  value={`${recipe.prepTime + recipe.cookTime}m`}
+                  value={totalTimeLabel(recipe.prepTime, recipe.cookTime)}
                 />
               </div>
               <div className="flex-1">
@@ -438,7 +438,7 @@ export const OverviewMode: React.FC<OverviewModeProps> = ({
                 />
               </div>
               <div className="flex-1">
-                <MetadataCard icon={Flame} label="LEVEL" value={recipe.difficulty || 'Easy'} />
+                <MetadataCard icon={Flame} label="LEVEL" value={recipe.difficulty || '—'} />
               </div>
             </div>
           </div>
@@ -619,4 +619,11 @@ export const OverviewMode: React.FC<OverviewModeProps> = ({
       )}
     </Stack>
   )
+}
+
+/** "45m", or a dash when neither time is known — never "NaNm" after a time is cleared in Edit. */
+function totalTimeLabel(prep?: number | null, cook?: number | null): string {
+  const parts = [prep, cook].filter((n): n is number => typeof n === 'number' && Number.isFinite(n))
+  const total = parts.reduce((a, b) => a + b, 0)
+  return total > 0 ? `${total}m` : '—'
 }

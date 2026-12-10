@@ -85,3 +85,59 @@ export async function reviewImportJob(
     return false
   }
 }
+
+// ---------------------------------------------------------------------------
+// Accepting without duplicates
+// ---------------------------------------------------------------------------
+//
+// Accepting a card is two requests: save the recipe, then mark the job accepted. If the second one
+// failed (a network blip), the card stayed "ready to check" and checking it again saved a second
+// copy. The saved recipe's id is remembered on this phone until the job is marked, so a retry only
+// finishes the marking.
+
+const SAVED_IMPORTS_KEY = 'chefboard:savedImportJobs'
+
+function readSavedImports(): Record<string, string> {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(SAVED_IMPORTS_KEY) : null
+    const parsed: unknown = raw ? JSON.parse(raw) : {}
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeSavedImports(map: Record<string, string>): void {
+  try {
+    localStorage.setItem(SAVED_IMPORTS_KEY, JSON.stringify(map))
+  } catch {
+    // Storage unavailable: the worst case is the old behaviour (a possible duplicate on retry).
+  }
+}
+
+/** The recipe already saved from this import job on this phone, if marking it accepted failed. */
+export function savedRecipeForImport(jobId: string): string | undefined {
+  return readSavedImports()[jobId]
+}
+
+/**
+ * Marks a job accepted, retrying briefly. Until it succeeds the saved recipe id is remembered, so
+ * accepting the card again won't create another recipe.
+ */
+export async function acceptImportJob(
+  jobId: string,
+  savedRecipeId: string | undefined,
+  retryDelayMs = 800,
+): Promise<boolean> {
+  if (savedRecipeId) writeSavedImports({ ...readSavedImports(), [jobId]: savedRecipeId })
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, retryDelayMs))
+    if (await reviewImportJob(jobId, 'accept', savedRecipeId)) {
+      const map = readSavedImports()
+      delete map[jobId]
+      writeSavedImports(map)
+      return true
+    }
+  }
+  return false
+}

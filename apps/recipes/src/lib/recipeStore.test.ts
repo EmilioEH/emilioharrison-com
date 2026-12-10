@@ -252,3 +252,42 @@ describe('recipeStore persistence (P2 — stale-while-revalidate)', () => {
     })
   })
 })
+
+describe('mergeListRecipes (steps survive a library refresh)', () => {
+  it('keeps the full record when the list record is the same version', async () => {
+    const { mergeListRecipes } = await import('./recipeStore')
+    const full = mockRecipe('r1', { steps: ['Chop', 'Cook'], updatedAt: '2026-12-01T00:00:00Z' })
+    const slim = { ...mockRecipe('r1', { title: 'Renamed', updatedAt: '2026-12-01T00:00:00Z' }) }
+    delete (slim as Partial<Recipe>).steps
+    const [merged] = mergeListRecipes([full], [slim])
+    expect(merged.steps).toEqual(['Chop', 'Cook'])
+    expect(merged.title).toBe('Renamed')
+  })
+
+  it('takes the slim record when someone else changed the recipe', async () => {
+    const { mergeListRecipes } = await import('./recipeStore')
+    const full = mockRecipe('r1', { steps: ['Old'], updatedAt: '2026-12-01T00:00:00Z' })
+    const slim = mockRecipe('r1', { updatedAt: '2026-12-02T00:00:00Z' })
+    delete (slim as Partial<Recipe>).steps
+    const [merged] = mergeListRecipes([full], [slim])
+    expect(merged.steps).toBeUndefined()
+  })
+
+  it('drops recipes that are no longer in the list and adds new ones', async () => {
+    const { mergeListRecipes } = await import('./recipeStore')
+    const gone = mockRecipe('gone', { updatedAt: 'x' })
+    const added = mockRecipe('new')
+    delete (added as Partial<Recipe>).steps
+    expect(mergeListRecipes([gone], [added]).map((r) => r.id)).toEqual(['new'])
+  })
+
+  it('setListRecipes merges into the store', async () => {
+    setUserCookie('user-a')
+    const { recipeActions, $recipes } = await import('./recipeStore')
+    recipeActions.setRecipes([mockRecipe('r1', { steps: ['Stir'], updatedAt: 'v1' })])
+    const slim = mockRecipe('r1', { updatedAt: 'v1' })
+    delete (slim as Partial<Recipe>).steps
+    recipeActions.setListRecipes([slim])
+    expect($recipes.get()[0].steps).toEqual(['Stir'])
+  })
+})

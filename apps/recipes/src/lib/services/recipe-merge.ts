@@ -1,3 +1,4 @@
+import { withMeasuredIngredients } from '../ingredient-parse'
 import type { Recipe } from '../types'
 import { normalizeCategory } from '../grocery-logic'
 import { DISH_TYPE_OPTIONS } from '../dish-types'
@@ -18,7 +19,6 @@ const PROTEIN_OPTIONS = [
   'Other',
 ]
 const MEAL_TYPE_OPTIONS = ['Breakfast', 'Brunch', 'Lunch', 'Dinner', 'Snack', 'Dessert']
-
 
 /** Case-insensitively matches `value` against `options`, returning the canonically-cased option.
  * An unrecognized (or absent) value resolves to `fallback` — `undefined` for fields with no
@@ -115,6 +115,20 @@ export function snapshotRecipe(recipe: Recipe, reason: 'refresh' | 'enhance'): R
 }
 
 /**
+ * True when a re-read came back with far fewer ingredients or steps than the recipe has.
+ *
+ * That's what re-reading only page 1 of a two-page recipe looks like (and what a truncated model
+ * response looks like). Taking it would silently delete the rest of the recipe, so the original
+ * list is kept. Short lists are exempt: going from 3 steps to 1 is too small a sample to judge.
+ */
+function looksTruncated(field: string, newValue: unknown, originalValue: unknown): boolean {
+  if (field !== 'ingredients' && field !== 'steps') return false
+  if (!Array.isArray(newValue) || !Array.isArray(originalValue)) return false
+  if (originalValue.length < 4) return false
+  return newValue.length < originalValue.length * 0.6
+}
+
+/**
  * Thrown when an AI reparse result is too sparse to safely merge (see mergeAiRecipeUpdate).
  * Callers should surface this to the user rather than writing a corrupted document.
  */
@@ -163,7 +177,7 @@ export function mergeAiRecipeUpdate(
     const originalValue = (original as any)[field]
     const hasOriginal = Array.isArray(originalValue) && originalValue.length > 0
 
-    if (hasNew) {
+    if (hasNew && !looksTruncated(field, newValue, originalValue)) {
       merged[field] = newValue
     } else if (hasOriginal) {
       merged[field] = originalValue
@@ -171,6 +185,9 @@ export function mergeAiRecipeUpdate(
   }
 
   merged.steps = cleanMergedSteps(merged.steps, merged.description)
+  // The AI schema is only {name, amount, prep}; without this a refresh stripped the numbers that
+  // Serves scaling and the Raw grocery list read.
+  merged.ingredients = withMeasuredIngredients(merged.ingredients)
 
   return clampRecipeEnums(merged as Recipe)
 }

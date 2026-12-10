@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Save, Trash2 } from 'lucide-react'
 import { Stack, Inline, Cluster } from '@/components/ui/layout'
 import { AiImporter } from './importer/AiImporter'
@@ -30,6 +30,11 @@ interface RecipeEditorProps {
   showImporter?: boolean
   /** A bulk photo batch was queued from inside the importer — the surrounding screen closes. */
   onBatchQueued?: (total: number) => void
+  /**
+   * Reports whether closing now would lose something: typed changes, or an import still running.
+   * The surrounding sheet uses it to ask before discarding.
+   */
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 /**
@@ -78,6 +83,7 @@ export const RecipeEditor: React.FC<RecipeEditorProps> = ({
   onView,
   showImporter,
   onBatchQueued,
+  onDirtyChange,
 }) => {
   const [formData, setFormData] = useState<Partial<Recipe>>(recipe)
   const [internalCandidateImages, setInternalCandidateImages] = useState<
@@ -171,8 +177,35 @@ export const RecipeEditor: React.FC<RecipeEditorProps> = ({
 
   const [showSuccess, setShowSuccess] = useState(false)
   const [savedId, setSavedId] = useState<string | null>(null)
+  // A second tap on Save while the first is still in flight used to POST a second copy.
+  const [isSaving, setIsSaving] = useState(false)
+  const savingRef = useRef(false)
+  const [importBusy, setImportBusy] = useState(false)
+
+  // What the form looked like when it opened, to tell real edits from a sheet merely opened.
+  const [initialSnapshot] = useState(() =>
+    JSON.stringify([recipe, ingredientsToText(recipe.ingredients), recipe.steps?.join('\n') || '']),
+  )
+  const hasEdits = JSON.stringify([formData, ingText, stepText]) !== initialSnapshot && !showSuccess
+  const dirty = hasEdits || importBusy
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
 
   const handleInternalSave = async () => {
+    if (savingRef.current) return
+    savingRef.current = true
+    setIsSaving(true)
+    try {
+      await saveForm()
+    } finally {
+      savingRef.current = false
+      setIsSaving(false)
+    }
+  }
+
+  const saveForm = async () => {
     const updatedFormData = {
       ...formData,
       ingredients: parseIngredients(ingText),
@@ -268,7 +301,11 @@ export const RecipeEditor: React.FC<RecipeEditorProps> = ({
       )}
 
       {showImporter !== false && !recipe.id && (
-        <AiImporter onRecipeParsed={handleRecipeParsed} onBatchQueued={onBatchQueued} />
+        <AiImporter
+          onRecipeParsed={handleRecipeParsed}
+          onBatchQueued={onBatchQueued}
+          onBusyChange={setImportBusy}
+        />
       )}
 
       <Stack spacing="md">
@@ -583,9 +620,10 @@ export const RecipeEditor: React.FC<RecipeEditorProps> = ({
       <Inline spacing="sm" className="pt-4">
         <button
           onClick={handleInternalSave}
-          className="flex flex-1 items-center justify-center gap-2 rounded-full bg-foreground py-3 font-bold text-background shadow-lg transition-transform hover:scale-[1.02]"
+          disabled={isSaving}
+          className="flex flex-1 items-center justify-center gap-2 rounded-full bg-foreground py-3 font-bold text-background shadow-lg transition-transform hover:scale-[1.02] disabled:opacity-60 disabled:hover:scale-100"
         >
-          <Save className="h-4 w-4" /> Save Recipe
+          <Save className="h-4 w-4" /> {isSaving ? 'Saving…' : 'Save Recipe'}
         </button>
 
         {recipe.id && (

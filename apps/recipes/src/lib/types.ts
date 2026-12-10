@@ -85,6 +85,11 @@ export interface Recipe {
   thisWeek?: boolean // Added for "This Week" folder logic
   sourceUrl?: string
   sourceImage?: string // Base64 or URL
+  /**
+   * Every photographed page, in order, when the recipe spans more than one. `sourceImage` is
+   * only the first page, so anything re-reading the source must not treat it as the whole recipe.
+   */
+  sourcePages?: string[]
   tags?: string[]
   metadata?: {
     dishesUsed?: number
@@ -121,6 +126,16 @@ export interface Recipe {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     data: Record<string, any>
   } | null
+  /**
+   * The recipe as it was before its first AI Refresh. Written once and never replaced, so a second
+   * refresh can't throw away the original transcription the way `previousVersion` alone did.
+   */
+  originalVersion?: {
+    savedAt: string
+    reason: 'refresh' | 'enhance'
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    data: Record<string, any>
+  }
 }
 
 /**
