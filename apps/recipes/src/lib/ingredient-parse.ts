@@ -20,18 +20,38 @@ import type { Ingredient } from './types'
 
 /** Single-character fractions as printed in cookbooks. */
 const VULGAR: Record<string, number> = {
-  '¼': 0.25, '½': 0.5, '¾': 0.75,
-  '⅓': 1 / 3, '⅔': 2 / 3,
-  '⅕': 0.2, '⅖': 0.4, '⅗': 0.6, '⅘': 0.8,
-  '⅙': 1 / 6, '⅚': 5 / 6,
-  '⅛': 0.125, '⅜': 0.375, '⅝': 0.625, '⅞': 0.875,
+  '¼': 0.25,
+  '½': 0.5,
+  '¾': 0.75,
+  '⅓': 1 / 3,
+  '⅔': 2 / 3,
+  '⅕': 0.2,
+  '⅖': 0.4,
+  '⅗': 0.6,
+  '⅘': 0.8,
+  '⅙': 1 / 6,
+  '⅚': 5 / 6,
+  '⅛': 0.125,
+  '⅜': 0.375,
+  '⅝': 0.625,
+  '⅞': 0.875,
 }
 const VULGAR_CLASS = Object.keys(VULGAR).join('')
 
 /** Number words that open a line: "One 14-ounce can of tomatoes". */
 const NUMBER_WORDS: Record<string, number> = {
-  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6,
-  seven: 7, eight: 8, nine: 9, ten: 10, a: 1, an: 1,
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  a: 1,
+  an: 1,
 }
 
 /** Hedges the page prints before the number. They qualify the amount, not the ingredient. */
@@ -204,7 +224,10 @@ function readUnit(text: string): { id: string; rest: string } | null {
     // Trailing punctuation has to come off before matching. "1/2 teaspoon, plus more to taste
     // Table salt" left the unit as "teaspoon," — unmatched — so it stayed in the name and the
     // ingredient ended up swallowed by the prep rule below.
-    const candidate = words.slice(0, take).join(' ').replace(/[,;:]+$/, '')
+    const candidate = words
+      .slice(0, take)
+      .join(' ')
+      .replace(/[,;:]+$/, '')
     if (take > 1 && /[()]/.test(candidate)) continue
     const normalized = normalizeUnit(candidate)
     if (!normalized.id) continue
@@ -241,7 +264,8 @@ const BARE_PACKAGE_SIZE =
 const DUAL_UNIT = /^([A-Za-z]+)\s*\/\s*(\d+(?:\.\d+)?\s*[A-Za-z]+)\s+/
 
 /** Imprecise amounts the page prints instead of a number. */
-const IMPRECISE = /^(a\s+)?(pinch|dash|handful|drizzle|sprinkle|grating|spoonful|few grinds)( of)?\b/i
+const IMPRECISE =
+  /^(a\s+)?(pinch|dash|handful|drizzle|sprinkle|grating|spoonful|few grinds)( of)?\b/i
 /**
  * A line that is *only* a qualifier, with no ingredient attached.
  *
@@ -267,10 +291,7 @@ const LEADING_QUALIFIER =
  * "to taste" and "as needed" describe the amount, so they become the unit. "for garnish" and its
  * relatives describe the role the ingredient plays, so they become prep.
  */
-function stripLeadingQualifier(
-  text: string,
-  preps: string[],
-): { rest: string; unit?: string } {
+function stripLeadingQualifier(text: string, preps: string[]): { rest: string; unit?: string } {
   const match = LEADING_QUALIFIER.exec(text)
   if (!match) return { rest: text }
 
@@ -331,7 +352,12 @@ export function parseIngredientLine(line: string): ParsedIngredient {
   if (!quantity) {
     const { name, prep } = splitNameAndPrep(stripParentheticals(working, notes, preps))
     const allPrep = [prep, ...preps].filter(Boolean).join(', ')
-    return { original, name, ...(allPrep ? { prep: allPrep } : {}), ...(notes.length ? { note: notes.join('; ') } : {}) }
+    return {
+      original,
+      name,
+      ...(allPrep ? { prep: allPrep } : {}),
+      ...(notes.length ? { note: notes.join('; ') } : {}),
+    }
   }
   if (quantity.hedge) notes.push(quantity.hedge)
   working = quantity.rest.trim()
@@ -390,7 +416,9 @@ export function parseIngredientLine(line: string): ParsedIngredient {
 
   if (unit) working = stripRestatedMeasure(working, total, unit.id, notes)
 
-  working = stripParentheticals(working, notes, preps).replace(/^of\s+/i, '').trim()
+  working = stripParentheticals(working, notes, preps)
+    .replace(/^of\s+/i, '')
+    .trim()
 
   // "1/2 teaspoon, plus more to taste Table salt" — the qualifier sits between the unit and the
   // ingredient, so it has to be pulled off here too, not only at the start of the line.
@@ -520,8 +548,20 @@ function stripLeadingParenthetical(text: string, notes: string[], preps: string[
 const LEADING_PREP_CLAUSE = new RegExp(
   '^(' +
     [
-      'divided', 'drained', 'rinsed', 'softened', 'melted', 'trimmed', 'peeled', 'halved',
-      'quartered', 'crumbled', 'packed', 'seeded', 'cored', 'thawed',
+      'divided',
+      'drained',
+      'rinsed',
+      'softened',
+      'melted',
+      'trimmed',
+      'peeled',
+      'halved',
+      'quartered',
+      'crumbled',
+      'packed',
+      'seeded',
+      'cored',
+      'thawed',
       'cut into \\d+ [a-z-]+',
       'cut into [a-z-]+ (?:pieces|cubes|slices|wedges|strips)',
     ].join('|') +
@@ -570,11 +610,17 @@ export function reconstructIngredientLine(stored: {
   // reassembling from the split fields. That makes re-running the migration idempotent, and means
   // a parser fix can be applied to already-migrated records instead of being stuck with whatever
   // the first pass produced.
-  const original = String(stored.original ?? '').replace(/\s+/g, ' ').trim()
+  const original = String(stored.original ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
   if (original) return original
 
-  const amount = String(stored.amount ?? '').replace(/\s+/g, ' ').trim()
-  const name = String(stored.name ?? '').replace(/\s+/g, ' ').trim()
+  const amount = String(stored.amount ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const name = String(stored.name ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
 
   if (!name) return amount
   if (!amount) return dedupeRepeatedPrefix(name)
@@ -615,7 +661,12 @@ function dedupeRepeatedPrefix(line: string): string {
     const head = words.slice(0, take).join(' ')
     if (!hasDigit.test(head)) continue
     for (let at = take + 1; at <= take + 3 && at + take <= words.length; at++) {
-      if (words.slice(at, at + take).join(' ').toLowerCase() === head.toLowerCase()) {
+      if (
+        words
+          .slice(at, at + take)
+          .join(' ')
+          .toLowerCase() === head.toLowerCase()
+      ) {
         return words.slice(at).join(' ')
       }
     }
@@ -662,12 +713,45 @@ export function ingredientFromLine(line: string): Ingredient {
  * A placeholder ingredient word is appended so the line parser sees a whole line; only the
  * quantity and unit it finds are returned.
  */
-export function amountMeasure(amount: string): { quantity?: number; unit?: string } {
+export function amountMeasure(amount: string): { quantity?: number; unit?: string; note?: string } {
   const text = String(amount ?? '').trim()
   if (!text) return {}
   const parsed = parseIngredientLine(`${text} ingredient`)
+  // Only trust the measure when the amount was read in full. "2 large" leaves "large" behind in
+  // the name; recording quantity 2 there would let scaling print "4" and silently lose the word.
+  if (parsed.name.trim().toLowerCase() !== 'ingredient') return {}
   return {
     ...(parsed.quantity !== undefined ? { quantity: parsed.quantity } : {}),
     ...(parsed.unit ? { unit: parsed.unit } : {}),
+    // The package size in "1 (15-ounce) can": scaling rebuilds the amount from quantity + unit,
+    // so without the note "2 cans" would forget how big the cans are.
+    ...(parsed.note ? { note: parsed.note } : {}),
   }
+}
+
+/**
+ * Fills in `quantity`/`unit` from `amount` on ingredients that don't have them yet.
+ *
+ * Servings scaling and gram weights only work on ingredients with a numeric quantity, and before
+ * this nothing but a one-off migration ever wrote one: every recipe imported, refreshed or saved
+ * since then silently ignored the Serves stepper. Run on every server write path. Ingredients that
+ * already carry a quantity, or whose amount isn't a clean measure ("to taste", "2 large"), are
+ * returned untouched.
+ */
+export function withMeasuredIngredients<T extends Partial<Ingredient>>(ingredients: T[]): T[]
+export function withMeasuredIngredients<T extends Partial<Ingredient>>(
+  ingredients: T[] | undefined,
+): T[] | undefined
+export function withMeasuredIngredients<T extends Partial<Ingredient>>(
+  ingredients: T[] | undefined,
+): T[] | undefined {
+  if (!Array.isArray(ingredients)) return ingredients
+  return ingredients.map((ing) => {
+    if (!ing || typeof ing !== 'object') return ing
+    if (typeof ing.quantity === 'number' || ing.unit) return ing
+    if (typeof ing.amount !== 'string' || !ing.amount.trim()) return ing
+    const measure = amountMeasure(ing.amount)
+    if (measure.quantity === undefined) return ing
+    return { ...ing, ...measure, ...(ing.note ? { note: ing.note } : {}) }
+  })
 }

@@ -142,7 +142,37 @@ if (typeof window !== 'undefined') {
   }
 }
 
+/**
+ * Folds a fresh library list into what this phone already holds.
+ *
+ * The list endpoint sends slim records (no `steps`, no step↔ingredient mapping — see
+ * `toListRecipe`). Replacing the store with them threw away every full recipe this phone had
+ * already opened, so a recipe you were cooking from reopened with "No instructions listed yet",
+ * and nothing could be read offline. Where the list record is the same version
+ * (`updatedAt` unchanged) as a full record we already hold, keep the full one and lay the list
+ * fields over it. A changed `updatedAt` means someone edited it, so the slim record wins and the
+ * recipe page fetches the new full document when it is opened.
+ */
+export function mergeListRecipes(current: Recipe[], incoming: Recipe[]): Recipe[] {
+  const fullById = new Map<string, Recipe>()
+  for (const r of current) {
+    if (r.steps !== undefined) fullById.set(r.id, r)
+  }
+  if (fullById.size === 0) return incoming
+  return incoming.map((listRecipe) => {
+    const full = fullById.get(listRecipe.id)
+    if (!full || listRecipe.steps !== undefined) return listRecipe
+    if (!full.updatedAt || full.updatedAt !== listRecipe.updatedAt) return listRecipe
+    return { ...full, ...listRecipe, steps: full.steps }
+  })
+}
+
 export const recipeActions = {
+  /** Applies a library list fetched from the server without dropping full records already held. */
+  setListRecipes: (recipes: Recipe[]) => {
+    recipeActions.setRecipes(mergeListRecipes($recipes.get(), recipes))
+  },
+
   setRecipes: (recipes: Recipe[]) => {
     $recipes.set(recipes)
     $recipesLoading.set(false)

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Recipe } from '../types'
 import { parseRecipe } from '../../components/recipe-manager/importer/api'
 import type { InputMode } from '../../components/recipe-manager/importer/SourceToggle'
@@ -36,10 +36,17 @@ export function useAiImporter({ onRecipeParsed, mode }: UseAiImporterProps) {
   const [isBlocked, setIsBlocked] = useState(false)
   const [pastedText, setPastedText] = useState('')
 
+  // Mirrors `abortController` so the unmount cleanup can reach the live request. Closing the Add
+  // sheet mid-import used to leave the request running: it still counted against the hourly
+  // import limit and its result was thrown away.
+  const controllerRef = useRef<AbortController | null>(null)
+  useEffect(() => () => controllerRef.current?.abort(), [])
+
   const handleProcess = async () => {
     if (abortController) abortController.abort()
 
     const newController = new AbortController()
+    controllerRef.current = newController
     setAbortController(newController)
     setStatus('processing')
     setErrorMsg('')
@@ -61,6 +68,7 @@ export function useAiImporter({ onRecipeParsed, mode }: UseAiImporterProps) {
     } catch (err: unknown) {
       handleParseError(err)
     } finally {
+      if (controllerRef.current === newController) controllerRef.current = null
       setAbortController(null)
     }
   }

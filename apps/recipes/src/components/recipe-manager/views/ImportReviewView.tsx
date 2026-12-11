@@ -16,9 +16,15 @@ import { ResponsiveModal } from '@/components/ui/ResponsiveModal'
 import { ViewSkeleton } from '@/components/ui/ViewSkeleton'
 import { RecipeEditor } from '../RecipeEditor'
 import { useImports } from '../../../lib/hooks/useImports'
-import { photoUrl, reviewImportJob } from '../../../lib/services/imports-api'
+import {
+  acceptImportJob,
+  photoUrl,
+  reviewImportJob,
+  savedRecipeForImport,
+} from '../../../lib/services/imports-api'
 import { describeTimeRemaining } from '../../../lib/services/import-batches'
-import { confirm } from '../../../lib/dialogStore'
+import { alert, confirm } from '../../../lib/dialogStore'
+import { useDiscardGuard } from '../../../lib/hooks/useDiscardGuard'
 import type { ImportJob, Recipe } from '../../../lib/types'
 
 interface ImportReviewViewProps {
@@ -37,6 +43,8 @@ export const ImportReviewView: React.FC<ImportReviewViewProps> = ({ onClose, onS
   const { jobs, summary, loading, error, refresh } = useImports()
   const [reviewing, setReviewing] = useState<ImportJob | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const { setDirty, guardClose } = useDiscardGuard()
+  const closeReview = () => guardClose(() => setReviewing(null))
 
   const act = async (job: ImportJob, action: 'discard' | 'retry') => {
     if (action === 'discard') {
@@ -56,13 +64,23 @@ export const ImportReviewView: React.FC<ImportReviewViewProps> = ({ onClose, onS
    * the card stops asking for attention. */
   const accept = async (recipe: Partial<Recipe>) => {
     const job = reviewing
-    const result = await onSaveRecipe(recipe)
+    // Already saved from this card on an earlier try whose "mark as done" step failed: finish
+    // that step instead of saving a second copy.
+    const alreadySaved = job ? savedRecipeForImport(job.id) : undefined
+    const result = alreadySaved
+      ? { success: true, savedId: alreadySaved }
+      : await onSaveRecipe(recipe)
     if (result && result.success === false) return result
 
     if (job) {
-      await reviewImportJob(job.id, 'accept', result?.savedId)
+      const marked = await acceptImportJob(job.id, result?.savedId)
       setReviewing(null)
       await refresh()
+      if (!marked) {
+        await alert(
+          'The recipe is in your library, but this photo couldn’t be marked as done. Check it again later to clear it — that won’t save a second copy.',
+        )
+      }
     }
     return result
   }
@@ -141,16 +159,13 @@ export const ImportReviewView: React.FC<ImportReviewViewProps> = ({ onClose, onS
         </Stack>
       </div>
 
-      <ResponsiveModal
-        isOpen={!!reviewing}
-        onClose={() => setReviewing(null)}
-        title="Check this recipe"
-      >
+      <ResponsiveModal isOpen={!!reviewing} onClose={closeReview} title="Check this recipe">
         {reviewing && (
           <RecipeEditor
             recipe={toDraftRecipe(reviewing)}
             onSave={accept}
-            onCancel={() => setReviewing(null)}
+            onCancel={closeReview}
+            onDirtyChange={setDirty}
             onDelete={() => setReviewing(null)}
             isEmbedded={true}
             // Without this the editor would offer to import a recipe *into* the recipe being
@@ -163,12 +178,14 @@ export const ImportReviewView: React.FC<ImportReviewViewProps> = ({ onClose, onS
   )
 }
 
-/** The parsed fields plus the photographed page as the recipe's source image. */
+/** The parsed fields plus the photographed page(s) as the recipe's source. */
 function toDraftRecipe(job: ImportJob): Partial<Recipe> {
   return {
     ...(job.parsedRecipe ?? {}),
     id: undefined,
     sourceImage: job.photoKeys[0] ? photoUrl(job.photoKeys[0]) : undefined,
+    // A recipe spread over several photos keeps all of them, so Refresh knows page 1 isn't all.
+    ...(job.photoKeys.length > 1 ? { sourcePages: job.photoKeys.map(photoUrl) } : {}),
   }
 }
 

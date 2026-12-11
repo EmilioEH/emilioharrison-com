@@ -1,10 +1,12 @@
 import { describe, it, expect } from 'vitest'
+import type { Ingredient } from './types'
 import {
   parseIngredientLine,
   reconstructIngredientLine,
   splitNameAndPrep,
   ingredientFromLine,
   amountMeasure,
+  withMeasuredIngredients,
 } from './ingredient-parse'
 
 describe('parseIngredientLine', () => {
@@ -26,7 +28,10 @@ describe('parseIngredientLine', () => {
   })
 
   it('collapses a range to its low end', () => {
-    expect(parseIngredientLine('3 to 4 cloves garlic')).toMatchObject({ quantity: 3, unit: 'clove' })
+    expect(parseIngredientLine('3 to 4 cloves garlic')).toMatchObject({
+      quantity: 3,
+      unit: 'clove',
+    })
     expect(parseIngredientLine('4-6 chicken thighs')).toMatchObject({ quantity: 4 })
   })
 
@@ -115,7 +120,9 @@ describe('parseIngredientLine', () => {
       name: 'shredded part-skim mozzarella cheese',
       prep: 'divided',
     })
-    expect(parseIngredientLine('1 (18-ounce) tube, cut into 24 slices cooked polenta')).toMatchObject({
+    expect(
+      parseIngredientLine('1 (18-ounce) tube, cut into 24 slices cooked polenta'),
+    ).toMatchObject({
       unit: 'tube',
       name: 'cooked polenta',
       prep: 'cut into 24 slices',
@@ -273,9 +280,9 @@ describe('reconstructIngredientLine', () => {
   })
 
   it('does not repeat an amount the name already carries', () => {
-    expect(
-      reconstructIngredientLine({ amount: '1 pound', name: '1 pound carrots, peeled' }),
-    ).toBe('1 pound carrots, peeled')
+    expect(reconstructIngredientLine({ amount: '1 pound', name: '1 pound carrots, peeled' })).toBe(
+      '1 pound carrots, peeled',
+    )
   })
 
   it('removes a measurement the stored name wrote twice', () => {
@@ -283,7 +290,10 @@ describe('reconstructIngredientLine', () => {
       reconstructIngredientLine({ amount: '', name: '¼ cup ¼ cup extra-virgin olive oil' }),
     ).toBe('¼ cup extra-virgin olive oil')
     expect(
-      reconstructIngredientLine({ amount: '', name: '1 fennel bulb 1 fennel bulb, stalks discarded' }),
+      reconstructIngredientLine({
+        amount: '',
+        name: '1 fennel bulb 1 fennel bulb, stalks discarded',
+      }),
     ).toBe('1 fennel bulb, stalks discarded')
   })
 
@@ -310,7 +320,9 @@ describe('reconstructIngredientLine', () => {
 
   it('does not treat a genuinely repeated number as a duplicate', () => {
     // "2 eggs, 2 yolks" repeats the 2 but says two different things.
-    expect(reconstructIngredientLine({ amount: '', name: '2 eggs, 2 yolks' })).toBe('2 eggs, 2 yolks')
+    expect(reconstructIngredientLine({ amount: '', name: '2 eggs, 2 yolks' })).toBe(
+      '2 eggs, 2 yolks',
+    )
   })
 })
 
@@ -337,5 +349,39 @@ describe('amountMeasure', () => {
     expect(amountMeasure('2 tbsp')).toEqual({ quantity: 2, unit: 'tbsp' })
     expect(amountMeasure('3')).toEqual({ quantity: 3 })
     expect(amountMeasure('')).toEqual({})
+  })
+})
+
+describe('withMeasuredIngredients', () => {
+  it('fills quantity and unit from a clean amount', () => {
+    const [ing] = withMeasuredIngredients([{ name: 'milk', amount: '1½ cups' }])
+    expect(ing).toMatchObject({ name: 'milk', amount: '1½ cups', quantity: 1.5, unit: 'cup' })
+  })
+
+  it('keeps the package size as a note', () => {
+    const [ing] = withMeasuredIngredients<Ingredient>([
+      { name: 'tomatoes', amount: '1 (15-ounce) can' },
+    ])
+    expect(ing.quantity).toBe(1)
+    expect(ing.unit).toBe('can')
+    expect(ing.note).toBeTruthy()
+  })
+
+  it('leaves amounts it cannot read in full alone', () => {
+    const input = [
+      { name: 'eggs', amount: '2 large' },
+      { name: 'salt', amount: 'to taste' },
+      { name: 'oil', amount: '' },
+    ]
+    expect(withMeasuredIngredients(input)).toEqual(input)
+  })
+
+  it('never overwrites an ingredient that already has a quantity', () => {
+    const ing = { name: 'butter', amount: '3 tbsp', quantity: 2, unit: 'tbsp' }
+    expect(withMeasuredIngredients([ing])[0]).toBe(ing)
+  })
+
+  it('passes undefined through', () => {
+    expect(withMeasuredIngredients(undefined)).toBeUndefined()
   })
 })

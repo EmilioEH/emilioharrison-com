@@ -3,6 +3,7 @@ import { db } from '../../../lib/firebase-server'
 import { isRecipe } from '../../../lib/type-guards'
 import { getAuthUser } from '../../../lib/api-helpers'
 import { clampRecipeEnums } from '../../../lib/services/recipe-merge'
+import { withMeasuredIngredients } from '../../../lib/ingredient-parse'
 import { listAccessibleRecipes } from '../../../lib/recipe-access'
 import type { Recipe, RecipeListItem } from '../../../lib/types'
 
@@ -97,6 +98,8 @@ export const POST: APIRoute = async (context: APIContext) => {
 
     const newRecipe = clampRecipeEnums({
       ...recipeData,
+      // Give each ingredient the numbers Serves scaling needs (see withMeasuredIngredients).
+      ingredients: withMeasuredIngredients(recipeData.ingredients),
       id,
       // Enforce Ownership
       createdBy: userId,

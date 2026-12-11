@@ -82,6 +82,17 @@ ${recipe.steps.join('\n')}
         request.signal,
       )
     }
+    // A multi-page recipe: `sourceImage` is page 1 only, and re-reading it alone replaced the
+    // whole recipe with page 1's half. The saved text already holds every page.
+    if ((recipe.sourcePages?.length ?? 0) > 1) {
+      console.log('[Refresh] Multi-page source, using saved text')
+      return await executeAiParse(
+        gemini,
+        { ...commonParams, text: buildTextPayload() },
+        origin,
+        request.signal,
+      )
+    }
     if (recipe.sourceImage) {
       console.log('[Refresh] Using sourceImage')
       return await executeAiParse(
@@ -128,7 +139,13 @@ ${recipe.steps.join('\n')}
     }
 
     const previousVersion = snapshotRecipe(recipe, 'refresh')
-    const updatedRecipe = { ...mergeAiRecipeUpdate(recipe, newData), previousVersion }
+    const updatedRecipe = {
+      ...mergeAiRecipeUpdate(recipe, newData),
+      previousVersion,
+      // Kept forever: Restore only goes back one refresh, so refreshing twice used to lose the
+      // recipe as it was first transcribed.
+      originalVersion: recipe.originalVersion ?? previousVersion,
+    }
 
     await db.updateDocument('recipes', id, updatedRecipe)
 

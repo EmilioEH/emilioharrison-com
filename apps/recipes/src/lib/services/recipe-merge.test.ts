@@ -39,8 +39,42 @@ describe('mergeAiRecipeUpdate', () => {
     }
     const merged = mergeAiRecipeUpdate(original, aiResult)
     expect(merged.title).toBe(aiResult.title)
-    expect(merged.ingredients).toEqual(aiResult.ingredients)
+    expect(merged.ingredients).toMatchObject(aiResult.ingredients)
     expect(merged.steps).toEqual(aiResult.steps)
+  })
+
+  it('keeps the full lists when a re-read comes back with only part of the recipe', () => {
+    // What re-reading page 1 of a two-page recipe looks like.
+    const original = makeRecipe({
+      ingredients: ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => ({ name, amount: '1' })),
+      steps: ['1', '2', '3', '4', '5', '6', '7', '8'],
+    })
+    const merged = mergeAiRecipeUpdate(original, {
+      ingredients: [
+        { name: 'a', amount: '1' },
+        { name: 'b', amount: '1' },
+      ],
+      steps: ['1', '2', '3'],
+    })
+    expect(merged.ingredients.map((i) => i.name)).toEqual(['a', 'b', 'c', 'd', 'e', 'f'])
+    expect(merged.steps).toHaveLength(8)
+  })
+
+  it('still accepts a re-read of about the same size', () => {
+    const original = makeRecipe({ steps: ['1', '2', '3', '4', '5'] })
+    const merged = mergeAiRecipeUpdate(original, { steps: ['one', 'two', 'three', 'four'] })
+    expect(merged.steps).toEqual(['one', 'two', 'three', 'four'])
+  })
+
+  it('gives refreshed ingredients the numbers Serves scaling needs', () => {
+    const merged = mergeAiRecipeUpdate(makeRecipe(), {
+      ingredients: [
+        { name: 'flour', amount: '1 1/2 cups' },
+        { name: 'salt', amount: 'to taste' },
+      ],
+    })
+    expect(merged.ingredients[0]).toMatchObject({ quantity: 1.5, unit: 'cup' })
+    expect(merged.ingredients[1].quantity).toBeUndefined()
   })
 
   it('never blanks out an existing title when the AI result omits one', () => {
@@ -121,7 +155,7 @@ describe('mergeAiRecipeUpdate', () => {
       ingredients: [],
       steps: ['A new step so the result is not wholly empty.'],
     })
-    expect(merged.ingredients).toEqual(original.ingredients)
+    expect(merged.ingredients).toMatchObject(original.ingredients)
   })
 
   it('keeps the original steps when the AI result returns an empty array', () => {

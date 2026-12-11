@@ -192,6 +192,37 @@ describe('FirebaseRestService', () => {
     })
   })
 
+  describe('updateDocument deleteNulls', () => {
+    it('names a null field in the updateMask but leaves it out of the body, so Firestore deletes it', async () => {
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) })
+      global.fetch = fetchMock
+
+      await service.updateDocument(
+        'recipes',
+        'r1',
+        { title: 'Soup', cookTime: null },
+        { deleteNulls: true },
+      )
+
+      const [url, init] = fetchMock.mock.calls[0]
+      expect(url).toContain('updateMask.fieldPaths=cookTime')
+      expect(url).toContain('updateMask.fieldPaths=title')
+      const body = JSON.parse(init.body)
+      expect(body.fields.cookTime).toBeUndefined()
+      expect(body.fields.title).toEqual({ stringValue: 'Soup' })
+    })
+
+    it('still stores null without the option', async () => {
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) })
+      global.fetch = fetchMock
+
+      await service.updateDocument('recipes', 'r1', { cookTime: null })
+
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+      expect(body.fields.cookTime).toEqual({ nullValue: null })
+    })
+  })
+
   describe('runQuery', () => {
     it('builds a structured query against :runQuery, not a full collection GET', async () => {
       const fetchMock = vi.fn().mockResolvedValue({

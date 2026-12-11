@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { Recipe } from '../../lib/types'
+import { recipeSavePayload } from '../../lib/recipe-payload'
 import type { HeaderAction } from '../recipe-details/types'
 import { confirm, alert } from '../../lib/dialogStore'
 import { isPlannedForActiveWeek, weekState } from '../../lib/weekStore'
@@ -150,7 +151,7 @@ export const useRecipeActions = ({
     const res = await fetch(`${baseUrl}api/recipes/${updated.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(updated),
+      body: JSON.stringify(recipeSavePayload(recipe, updated)),
     })
 
     if (!res.ok) {

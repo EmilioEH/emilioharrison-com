@@ -36,6 +36,7 @@ import {
 import { familyActions, $currentFamily } from '../../lib/familyStore'
 import { recipeActions } from '../../lib/recipeStore'
 import { confirm } from '../../lib/dialogStore'
+import { useDiscardGuard } from '../../lib/hooks/useDiscardGuard'
 // --- Sub-Components ---
 import { RecipeManagerView } from './RecipeManagerView'
 import { RecipeLibrary } from './RecipeLibrary'
@@ -193,6 +194,10 @@ const RecipeManager: React.FC<RecipeManagerProps> = ({ user, isAdmin }) => {
   // Mobile detection for contained scroll mode (fixes sticky headers with keyboard)
   const [isMobile, setIsMobile] = useState(false)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
+
+  // Asks before the Add/Edit sheet throws away typed work or a running import.
+  const { setDirty: setEditorDirty, guardClose } = useDiscardGuard()
+  const closeEditor = () => guardClose(() => setView('library'))
   const useContainedScroll = isSearchMode && isMobile
 
   useEffect(() => {
@@ -522,7 +527,7 @@ const RecipeManager: React.FC<RecipeManagerProps> = ({ user, isAdmin }) => {
 
       <ResponsiveModal
         isOpen={view === 'edit'}
-        onClose={() => setView('library')}
+        onClose={closeEditor}
         title={selectedRecipe?.id ? 'Edit Recipe' : 'New Recipe'}
       >
         <LazyViewErrorBoundary>
@@ -548,7 +553,8 @@ const RecipeManager: React.FC<RecipeManagerProps> = ({ user, isAdmin }) => {
             <RecipeEditor
               recipe={selectedRecipe || {}}
               onSave={handleSaveRecipe}
-              onCancel={() => setView('library')}
+              onCancel={closeEditor}
+              onDirtyChange={setEditorDirty}
               onDelete={handleDeleteRecipe}
               isEmbedded={true}
               onView={(id) => setRoute({ activeRecipeId: id, view: 'detail' })}
