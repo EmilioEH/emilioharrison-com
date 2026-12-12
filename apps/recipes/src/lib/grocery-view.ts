@@ -2,8 +2,10 @@ import type { ShoppableIngredient } from './types'
 import {
   categorizeShoppableIngredients,
   groceryItemKey,
+  isBareCount,
   mergeShoppableIngredients,
 } from './grocery-logic'
+import { nameForCount } from './grocery-names'
 import { groceryUnitLabel } from './grocery-utils'
 import { formatQuantity, normalizeUnit } from './units'
 
@@ -34,14 +36,26 @@ export function shoppableAmountLabel(amount: number, unit: string | null | undef
   return value > 0 ? formatQuantity(value) : ''
 }
 
+/**
+ * The row's name, agreeing with the number printed beside it when that number is a bare count:
+ * "1 lemon", "2 chicken breasts". Lists saved before the AI output was tidied still read right.
+ */
+export function groceryItemName(item: ShoppableIngredient): string {
+  const count = shoppableAmount(item.purchaseAmount, item.purchaseUnit)
+  return count > 0 && isBareCount(String(item.purchaseUnit ?? ''))
+    ? nameForCount(item.name, count)
+    : item.name
+}
+
 /** One row as a line of text: "2 cans chickpeas", "⅓ cup olive oil", "dill, to taste". */
 export function groceryLineText(item: ShoppableIngredient): string {
   const count = shoppableAmount(item.purchaseAmount, item.purchaseUnit)
   const amount = shoppableAmountLabel(item.purchaseAmount, item.purchaseUnit)
   const unit = groceryUnitLabel(item.purchaseUnit, count).trim()
   // With no number, the "unit" is a manner ("to taste", "a pinch"): it reads after the name.
-  if (!amount) return unit ? `${item.name}, ${unit}` : item.name
-  return [amount, unit, item.name].filter(Boolean).join(' ')
+  const name = groceryItemName(item)
+  if (!amount) return unit ? `${name}, ${unit}` : name
+  return [amount, unit, name].filter(Boolean).join(' ')
 }
 
 /**

@@ -129,7 +129,7 @@ function parseSources(sources: unknown): RecipeContribution[] {
 const NAME_COUNT_UNITS = new Set(['clove', 'stalk', 'sprig', 'leaf', 'head', 'bunch', 'slice'])
 
 /** True for a purchase unit that only says "a number of these" — "unit", "whole", "each", blank. */
-function isBareCount(unit: string): boolean {
+export function isBareCount(unit: string): boolean {
   const text = unit.trim()
   return !text || normalizeUnit(text).id === 'piece'
 }

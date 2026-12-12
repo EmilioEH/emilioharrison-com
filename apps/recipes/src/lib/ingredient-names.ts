@@ -49,7 +49,7 @@ const ALREADY_SINGULAR = new Set([
 ])
 
 /** Very light singularisation — enough for ingredient names, not a general stemmer. */
-function singularize(word: string): string {
+export function singularize(word: string): string {
   if (word.length <= 3) return word
   if (ALREADY_SINGULAR.has(word)) return word
   if (/(ss|us|is)$/.test(word)) return word

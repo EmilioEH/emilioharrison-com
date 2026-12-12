@@ -19,7 +19,8 @@ import {
   categorizeShoppableIngredients,
   groceryItemKey,
 } from '../../../lib/grocery-logic'
-import { shoppableAmount, shoppableAmountLabel } from '../../../lib/grocery-view'
+import { groceryItemName, shoppableAmount, shoppableAmountLabel } from '../../../lib/grocery-view'
+import { readableAmountText } from '../../../lib/grocery-names'
 import { confirm } from '../../../lib/dialogStore'
 import { groceryUnitLabel } from '../../../lib/grocery-utils'
 import type { Recipe, ShoppableIngredient } from '../../../lib/types'
@@ -773,7 +774,9 @@ export const GroceryList: React.FC<GroceryListProps> = ({
                                       shoppableAmount(item.purchaseAmount, item.purchaseUnit),
                                     )}
                                   </span>
-                                  <span className="font-medium capitalize">{item.name}</span>
+                                  <span className="font-medium capitalize">
+                                    {groceryItemName(item)}
+                                  </span>
                                   {/* Manual Item Badge */}
                                   {item.isManual && (
                                     <span className="ml-1 inline-flex items-center gap-0.5 rounded bg-blue-100 px-1 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-900/30 dark:text-blue-400">
@@ -792,7 +795,9 @@ export const GroceryList: React.FC<GroceryListProps> = ({
                                         e.stopPropagation()
                                         setActiveInfo({
                                           recipeTitle: source.recipeTitle,
-                                          ingredientAmount: source.originalAmount,
+                                          ingredientAmount: readableAmountText(
+                                            source.originalAmount,
+                                          ),
                                           ingredientName: item.name,
                                         })
                                       }}
@@ -803,7 +808,9 @@ export const GroceryList: React.FC<GroceryListProps> = ({
                                           e.stopPropagation()
                                           setActiveInfo({
                                             recipeTitle: source.recipeTitle,
-                                            ingredientAmount: source.originalAmount,
+                                            ingredientAmount: readableAmountText(
+                                              source.originalAmount,
+                                            ),
                                             ingredientName: item.name,
                                           })
                                         }
@@ -850,7 +857,7 @@ export const GroceryList: React.FC<GroceryListProps> = ({
                                         {source.recipeTitle}
                                       </button>
                                       <p className="ml-4 text-xs text-muted-foreground">
-                                        {source.originalAmount}
+                                        {readableAmountText(source.originalAmount)}
                                       </p>
                                     </div>
                                   )

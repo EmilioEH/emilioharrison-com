@@ -3,6 +3,7 @@ import { X, Minus, Plus, Trash2 } from 'lucide-react'
 import { cn } from '../../../lib/utils'
 import { CATEGORY_ORDER } from '../../../lib/grocery-utils'
 import type { ShoppableIngredient } from '../../../lib/types'
+import { readableAmountText } from '../../../lib/grocery-names'
 
 interface GroceryItemEditSheetProps {
   item: ShoppableIngredient
@@ -200,7 +201,9 @@ export const GroceryItemEditSheet: React.FC<GroceryItemEditSheetProps> = ({
                     className="flex items-baseline justify-between text-sm"
                   >
                     <span className="font-medium text-foreground">{source.recipeTitle}</span>
-                    <span className="text-xs text-muted-foreground">{source.originalAmount}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {readableAmountText(source.originalAmount)}
+                    </span>
                   </div>
                 ))}
               </div>
