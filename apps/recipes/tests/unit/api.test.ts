@@ -249,7 +249,8 @@ describe('API Tests', () => {
       // The endpoint now re-fetches each recipe server-side by id rather than trusting the
       // client-supplied payload — so the fake `getDocument` needs to actually return them.
       getDocument.mockImplementation((collection: string, id: string) => {
-        if (collection === 'recipes') return Promise.resolve(recipes.find((r) => r.id === id) ?? null)
+        if (collection === 'recipes')
+          return Promise.resolve(recipes.find((r) => r.id === id) ?? null)
         return Promise.resolve(null) // no family for users/families lookups
       })
 
@@ -288,7 +289,8 @@ describe('API Tests', () => {
       expect(finalCall).toBeDefined()
       const persisted = finalCall![2]
       expect(persisted.ingredients).toHaveLength(1)
-      expect(persisted.ingredients[0].name).toBe('Test Ingredient')
+      // Two of a bare count reads in the plural once the AI output is tidied.
+      expect(persisted.ingredients[0].name).toBe('Test Ingredients')
       expect(persisted.ingredients[0].purchaseAmount).toBe(2)
       expect(persisted.ingredients[0].sources).toHaveLength(2)
     })

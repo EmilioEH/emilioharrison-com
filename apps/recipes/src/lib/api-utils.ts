@@ -5,6 +5,7 @@ import {
   storedShoppingNameLookup,
   groceryUnitLabel,
 } from './grocery-utils'
+import { formatQuantity } from './units'
 
 /**
  * Cleans Gemini response by removing markdown blocks (e.g. ```json ... ```).
@@ -93,9 +94,11 @@ export function formatRecipesForPrompt(recipes: Recipe[]): string {
             if (!name) return null
             // An ingredient with no number ("to taste", "a pinch") keeps its own words rather
             // than being forced into a quantity it never had.
+            // Fractions as a cook writes them ("½ cup", not "0.5 cup"): the model copies this
+            // text into each row's source amount, which the list then shows as-is.
             const measure =
               typeof i.quantity === 'number'
-                ? `${i.quantity} ${groceryUnitLabel(i.unit, i.quantity)}`.trim()
+                ? `${formatQuantity(i.quantity)} ${groceryUnitLabel(i.unit, i.quantity)}`.trim()
                 : String(i.amount || '').trim()
             const category = storedCategory(name)
             const shopping = storedName(name) ?? name

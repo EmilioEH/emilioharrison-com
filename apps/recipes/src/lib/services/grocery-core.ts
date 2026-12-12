@@ -5,6 +5,7 @@ import { tryRepairJson } from './ai-parser'
 import { createTimeoutSignal } from './ai-timeout'
 import { GEMINI_TEXT_MODEL } from './ai-model-config'
 import { withTransientRetry } from './ai-retry'
+import { tidyGeneratedGroceryItems } from './grocery-tidy'
 import {
   detectAllNewGroceryStages,
   extractGeminiChunkText,
@@ -35,38 +36,56 @@ purchasable unit.
 
 **MANDATORY CONVERSION RULES - ALWAYS APPLY THESE:**
 
-PRODUCE - Convert to whole items:
+**ONE ITEM PER ROW — NEVER GROUP:**
+- Every row is exactly one thing you pick up off a shelf. Never put several ingredients in one row.
+- WRONG: "Fresh Herbs (Parsley, Thyme, Dill, Basil, Cilantro)". RIGHT: five rows — "fresh parsley",
+  "fresh thyme", "fresh dill", "fresh basil", "fresh cilantro" — each with its own amount and only
+  the recipes that use that herb as sources.
+- Never put a list, a choice or a note in the name: no commas, no parentheses, no "or".
+
+**KEEP THE RECIPE'S SPECIFIC NAME:**
+- Use the ingredient's own words, minus preparation ("diced", "chopped", "shredded"): "lean ground
+  turkey", "sharp cheddar cheese", "boneless skinless chicken thighs".
+- NEVER generalise: not "ground meat" for ground turkey, not "cheese" for cheddar, not "herbs".
+- Only combine rows that are the same product. Different cheeses, different meats, different herbs,
+  chicken breasts vs chicken thighs: separate rows.
+
+**PRODUCE - Convert to whole items:**
 - Any amount of garlic (cloves, minced, chopped) → "X heads" (10 cloves = 1 head, round UP)
 - Any amount of lemon/lime JUICE (tbsp, squeeze, wedges) → "X lemons" or "X limes" (3 tbsp juice = 1 fruit)
 - Lemon/lime wedges or zest → count as whole fruits
 - Onion amounts (diced, chopped, sliced, cups) → "X onions" (1 cup diced = 1 onion)
-- Fresh herb amounts (tbsp, sprigs, leaves, cups) → "X bunches" (1 bunch covers most recipe needs)
+- Each fresh herb → its own row in bunches. One bunch is about 2 cups of leaves, so one bunch covers
+  every recipe's tablespoons, sprigs and ¼–1 cup amounts put together. Only go above 1 bunch when
+  the recipes together need more than 2 cups of that herb.
+- Celery → "X bunches celery". A bunch is 8–10 stalks (about 4 cups chopped). Convert every recipe
+  to stalks first (1 cup chopped ≈ 2 stalks; a bare number like "3 celery" means 3 stalks), add the
+  stalks, then divide by 8 and round up. "½ cup celery" + "3 celery" = 4 stalks = 1 bunch.
+- Scallions/green onions → "X bunches" (a bunch is 6–8 scallions)
 - Ginger amounts → "X pieces" or "1 hand ginger"
 - Broccoli florets, crowns → "X heads broccoli"
 - Bell pepper pieces → "X bell peppers" (any fraction = 1 whole)
-- Scallions/green onions → "X bunches"
-- Celery stalks → "X bunches celery"
 - Carrots → count or "X bags" for many
 - Potatoes → count or "X lbs"
 - Mushrooms → "X packages" or "X oz"
 
-DAIRY & EGGS:
+**DAIRY & EGGS:**
 - Butter tbsp/cups → "X sticks" (1 stick = 8 tbsp = 1/2 cup)
 - Eggs → individual count (user decides on dozen)
-- Milk/cream amounts → "X cups" or "X pints/quarts"
-- Cheese amounts → "X oz" or "X cups shredded"
+- Milk/cream/half-and-half → cups, pints or quarts
+- Cheese → keep the variety in the name; amount in "oz" or "cups shredded"
 
-PANTRY:
+**PANTRY:**
 - Broth/stock cups → "X cartons" (1 carton = 4 cups) or "X cans" (1 can = 2 cups)
 - Tomato paste tbsp → "X cans" (1 small can = 6 tbsp)
 - Canned goods → count as cans
 - Coconut milk → "X cans" (1 can = ~14oz)
 
-MEAT & SEAFOOD:
-- Keep in pounds or ounces
+**MEAT & SEAFOOD:**
+- Keep in pounds or ounces, with the cut and animal in the name
 - Aggregate across recipes
 
-OMIT ENTIRELY:
+**OMIT ENTIRELY:**
 - Salt, pepper, cooking oil, olive oil, vegetable oil
 - Water
 - Ice
@@ -81,11 +100,18 @@ OMIT ENTIRELY:
 - "minced" → convert to whole items
 - "cups" of cut vegetables → convert to whole items
 
-**AGGREGATION:**
-First combine all amounts of the same ingredient, THEN convert to store units.
+**AMOUNTS:**
+- Convert each recipe's amount into the store unit FIRST, then add them. Never add numbers that are
+  in different units (cups + stalks, tbsp + whole).
+- Counted things (whole items, cans, bunches, heads, packages, sticks) are whole numbers: round up.
+- Measured things (cups, lb, oz) may be fractions; use common ones (¼, ⅓, ½, ⅔, ¾).
+- For a bare count (purchaseUnit "whole"), make the name agree with the number: 1 lemon, 2 lemons,
+  1 chicken breast, 2 chicken breasts.
 
 **SOURCE TRACKING:**
-Include ALL recipe IDs and titles that contributed, with their ORIGINAL recipe amounts.
+Include ALL recipe IDs and titles that contributed, with their ORIGINAL recipe amounts copied word
+for word from the input line (fractions as written: "½ cup celery", never "0.5 cup celery").
+List each recipe once per row.
 
 **CATEGORY ASSIGNMENT:**
 Assign each item to ONE of these 8 categories (in store-walk order):
@@ -268,7 +294,7 @@ export async function computeGroceryList(
       opts.timeoutMs,
       'Grocery',
     )
-    if (lastResult.length > 0 || !expectsOutput) return lastResult
+    if (lastResult.length > 0 || !expectsOutput) return tidyGeneratedGroceryItems(lastResult)
   }
 
   if (expectsOutput && lastResult.length === 0) {

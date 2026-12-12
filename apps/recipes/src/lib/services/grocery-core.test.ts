@@ -69,7 +69,8 @@ describe('computeGroceryList (shared core — no Firestore, no locals)', () => {
     const ingredients = await computeGroceryList(gemini, recipes, { timeoutMs: 25_000 })
 
     expect(ingredients).toHaveLength(1)
-    expect((ingredients[0] as { name: string }).name).toBe('limes')
+    // Tidied on the way out: one lime reads "lime", not "limes".
+    expect((ingredients[0] as { name: string }).name).toBe('lime')
   })
 
   it('reports progress as category stages appear in the stream', async () => {
