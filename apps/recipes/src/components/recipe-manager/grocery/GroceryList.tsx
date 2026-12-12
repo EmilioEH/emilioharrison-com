@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { cn } from '../../../lib/utils'
 import {
   Check,
-  Trash2,
   ArrowLeft,
   ShoppingBasket,
   ChevronRight,
@@ -18,7 +17,9 @@ import { Stack, Inline } from '@/components/ui/layout'
 import {
   mergeShoppableIngredients,
   categorizeShoppableIngredients,
+  groceryItemKey,
 } from '../../../lib/grocery-logic'
+import { shoppableAmount, shoppableAmountLabel } from '../../../lib/grocery-view'
 import { confirm } from '../../../lib/dialogStore'
 import { groceryUnitLabel } from '../../../lib/grocery-utils'
 import type { Recipe, ShoppableIngredient } from '../../../lib/types'
@@ -45,6 +46,13 @@ interface GroceryListProps {
   // WeekWorkspace.tsx) so it can share this component's full row/checkbox/category styling
   // without adopting Smart's cross-recipe aggregation.
   mergeIngredients?: boolean
+  /**
+   * Ticked-off rows, keyed by `groceryItemKey`, shared between phones (see useGroceryChecks).
+   * Without these the list keeps ticks on this phone only, for this session.
+   */
+  checkedKeys?: ReadonlySet<string>
+  onSetChecked?: (keys: string[], checked: boolean) => void
+  onClearChecked?: () => void
 }
 
 export const GroceryList: React.FC<GroceryListProps> = ({
@@ -58,6 +66,9 @@ export const GroceryList: React.FC<GroceryListProps> = ({
   userId,
   onItemAdded,
   mergeIngredients = true,
+  checkedKeys,
+  onSetChecked,
+  onClearChecked,
 }) => {
   // 1a. Filter mode: default (hide archived/unneeded) vs archived/unneeded views
   const [listFilter, setListFilter] = useState<ListFilterMode>('default')
@@ -84,20 +95,36 @@ export const GroceryList: React.FC<GroceryListProps> = ({
 
   // 1d. Merge (optional) & Categorize visible ingredients
   const categorizedList = useMemo(() => {
-    const base = mergeIngredients ? mergeShoppableIngredients(visibleIngredients) : visibleIngredients
+    const base = mergeIngredients
+      ? mergeShoppableIngredients(visibleIngredients)
+      : visibleIngredients
     return categorizeShoppableIngredients(base)
   }, [visibleIngredients, mergeIngredients])
 
-  // 2. Checked State (Persisted)
-  const [checkedItems, setCheckedItems] = useState<Set<string>>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('grocery-checked')
-      if (saved) {
-        return new Set(JSON.parse(saved))
-      }
+  // 2. Checked state. Owned by the caller when it passes `checkedKeys` (stored on this week's list
+  // document, so both phones agree and each week starts clean). The old single localStorage set
+  // of names was shared across every week, so next week opened with "onion" already ticked.
+  const [localChecked, setLocalChecked] = useState<Set<string>>(new Set())
+  const checkedItems: ReadonlySet<string> = checkedKeys ?? localChecked
+  const setChecked = useCallback(
+    (keys: string[], value: boolean) => {
+      if (onSetChecked) return onSetChecked(keys, value)
+      setLocalChecked((prev) => {
+        const next = new Set(prev)
+        keys.forEach((k) => (value ? next.add(k) : next.delete(k)))
+        return next
+      })
+    },
+    [onSetChecked],
+  )
+  useEffect(() => {
+    // Retire the old per-phone store so a stale set can't resurface.
+    try {
+      localStorage.removeItem('grocery-checked')
+    } catch {
+      // storage unavailable
     }
-    return new Set()
-  })
+  }, [])
 
   // 3. Expanded State for accordion items
   const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set())
@@ -117,20 +144,7 @@ export const GroceryList: React.FC<GroceryListProps> = ({
   const longPressTimer = useRef<NodeJS.Timeout | null>(null)
   const longPressTriggered = useRef(false)
 
-  // Persist effect
-  useEffect(() => {
-    localStorage.setItem('grocery-checked', JSON.stringify(Array.from(checkedItems)))
-  }, [checkedItems])
-
-  const toggleItem = (name: string) => {
-    const next = new Set(checkedItems)
-    if (next.has(name)) {
-      next.delete(name)
-    } else {
-      next.add(name)
-    }
-    setCheckedItems(next)
-  }
+  const toggleItem = (key: string) => setChecked([key], !checkedItems.has(key))
 
   const toggleExpanded = (itemKey: string, e: React.MouseEvent) => {
     e.stopPropagation() // Don't trigger check when expanding
@@ -144,8 +158,9 @@ export const GroceryList: React.FC<GroceryListProps> = ({
   }
 
   const clearChecked = async () => {
-    if (await confirm('Remove all checked items?')) {
-      setCheckedItems(new Set())
+    if (await confirm('Untick everything on this week’s list?', 'Untick all')) {
+      if (onClearChecked) onClearChecked()
+      else setLocalChecked(new Set())
     }
   }
 
@@ -294,13 +309,13 @@ export const GroceryList: React.FC<GroceryListProps> = ({
 
   const handleBulkShopped = useCallback(() => {
     if (selectedKeys.size === 0) return
-    setCheckedItems((prev) => {
-      const next = new Set(prev)
-      selectedKeys.forEach((name) => next.add(name))
-      return next
-    })
+    const keys = categorizedList
+      .flatMap((c) => c.items)
+      .filter((item) => selectedKeys.has(item.name))
+      .map(groceryItemKey)
+    setChecked(keys, true)
     exitSelectionMode()
-  }, [selectedKeys, exitSelectionMode])
+  }, [selectedKeys, exitSelectionMode, categorizedList, setChecked])
 
   const bulkPatchItems = useCallback(
     async (updates: Record<string, unknown>) => {
@@ -436,7 +451,7 @@ export const GroceryList: React.FC<GroceryListProps> = ({
       )}
 
       {/* Content */}
-      <Stack spacing="lg" className="flex-1 overflow-y-auto p-4 pb-20">
+      <Stack spacing="md" className="flex-1 overflow-y-auto p-4 pb-20">
         {/* Empty State */}
         {ingredients.length === 0 && (
           <div className="flex min-h-[200px] flex-col items-center justify-center text-center">
@@ -470,25 +485,32 @@ export const GroceryList: React.FC<GroceryListProps> = ({
           </div>
         )}
 
-        {/* Embedded-mode toolbar: Select + Recurring entry points */}
-        {embedded && userId && !isLoading && (
-          <div className="-mt-2 flex items-center gap-2">
-            {!selectionMode && listFilter === 'default' && (
+        {/* Add an item, with Select beside it. These were two stacked rows above the list; on a
+            phone that pushed the first grocery item most of the way down the screen. */}
+        {userId && !isLoading && (
+          <div className="flex items-center gap-2">
+            {weekStartDate && !selectionMode && (
+              <div className="min-w-0 flex-1">
+                <AddItemInput onAddItem={handleAddItem} isLoading={isLoading} />
+              </div>
+            )}
+            {embedded && !selectionMode && listFilter === 'default' && (
               <button
                 type="button"
                 onClick={() => setSelectionMode(true)}
-                className="flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-bold text-muted-foreground transition-colors hover:text-foreground"
+                className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-background text-muted-foreground transition-colors hover:text-foreground"
+                aria-label="Select items"
+                title="Select items"
               >
-                <ListChecks className="h-3.5 w-3.5" />
-                Select
+                <ListChecks className="h-4 w-4" />
               </button>
             )}
-            {selectionMode && (
+            {embedded && selectionMode && (
               <button
                 type="button"
                 onClick={handleSelectAll}
                 className={cn(
-                  'flex items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-bold transition-colors hover:text-foreground',
+                  'flex h-11 items-center gap-1.5 rounded-full border border-border bg-background px-4 text-xs font-bold transition-colors hover:text-foreground',
                   allSelected ? 'text-primary' : 'text-muted-foreground',
                 )}
                 aria-label={allSelected ? 'Deselect all' : 'Select all'}
@@ -498,11 +520,6 @@ export const GroceryList: React.FC<GroceryListProps> = ({
               </button>
             )}
           </div>
-        )}
-
-        {/* Add Item Input - always show when we have weekStartDate and userId */}
-        {weekStartDate && userId && !isLoading && !selectionMode && (
-          <AddItemInput onAddItem={handleAddItem} isLoading={isLoading} />
         )}
 
         {/* Category pill bar for quick navigation */}
@@ -633,9 +650,12 @@ export const GroceryList: React.FC<GroceryListProps> = ({
                     {category.name}
                   </h3>
                   <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-                    {category.items.map((item) => {
-                      const itemKey = `${item.name}-${item.purchaseUnit}`
-                      const isChecked = checkedItems.has(item.name)
+                    {category.items.map((item, index) => {
+                      // Same identity the merge uses, so a tick follows the item. The index only
+                      // keeps React keys unique for the rare row that can't be combined.
+                      const checkKey = groceryItemKey(item)
+                      const itemKey = `${checkKey}#${index}`
+                      const isChecked = checkedItems.has(checkKey)
                       const isSelected = selectedKeys.has(item.name)
                       const isExpanded = expandedItems.has(itemKey)
                       const sources = item.sources ?? []
@@ -676,10 +696,13 @@ export const GroceryList: React.FC<GroceryListProps> = ({
                               <button
                                 type="button"
                                 onClick={() =>
-                                  selectionMode ? toggleSelection(item.name) : toggleItem(item.name)
+                                  selectionMode ? toggleSelection(item.name) : toggleItem(checkKey)
                                 }
                                 aria-pressed={selectionMode ? isSelected : isChecked}
-                                className="mt-1 flex items-center gap-4"
+                                aria-label={`${isChecked ? 'Untick' : 'Tick off'} ${item.name}`}
+                                // The circle stays 24px; the button around it is a 44px target for
+                                // a thumb in a store aisle.
+                                className="-m-2.5 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center"
                               >
                                 <div
                                   className={cn(
@@ -742,12 +765,13 @@ export const GroceryList: React.FC<GroceryListProps> = ({
                               >
                                 <div className="flex flex-wrap items-baseline gap-1">
                                   <span className="font-display text-lg font-bold">
-                                    {item.purchaseAmount > 0
-                                      ? Math.round(item.purchaseAmount * 100) / 100
-                                      : ''}
+                                    {shoppableAmountLabel(item.purchaseAmount, item.purchaseUnit)}
                                   </span>
                                   <span className="text-sm font-medium opacity-80">
-                                    {groceryUnitLabel(item.purchaseUnit, item.purchaseAmount)}
+                                    {groceryUnitLabel(
+                                      item.purchaseUnit,
+                                      shoppableAmount(item.purchaseAmount, item.purchaseUnit),
+                                    )}
                                   </span>
                                   <span className="font-medium capitalize">{item.name}</span>
                                   {/* Manual Item Badge */}
@@ -858,7 +882,7 @@ export const GroceryList: React.FC<GroceryListProps> = ({
             onClick={clearChecked}
             className="pointer-events-auto flex items-center gap-2 rounded-full bg-foreground px-6 py-3 font-medium text-background shadow-lg transition-transform hover:scale-105"
           >
-            <Trash2 className="h-4 w-4" /> Uncheck All
+            <Undo2 className="h-4 w-4" /> Untick All
           </button>
         </div>
       )}

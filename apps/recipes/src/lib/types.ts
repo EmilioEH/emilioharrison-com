@@ -213,6 +213,10 @@ export interface GroceryList {
   // compares against — the worker only sees the accessible subset, and stamping that instead
   // would leave the two permanently disagreeing. Deleted on completion.
   inputRecipeIds?: string[]
+  // Rows ticked off while shopping, by `groceryItemKey`. Kept on this week's list document so both
+  // phones see the same ticks and next week starts clean — they used to live in one localStorage
+  // set per phone, carried into every later week.
+  checkedKeys?: string[]
 }
 
 /** A single recipe's contribution to a grocery item */

@@ -1,6 +1,7 @@
 import type { ShoppableIngredient, RecipeContribution } from './types'
 import { CATEGORY_ORDER } from './grocery-utils'
 import { normalizeUnit, convert, bestDisplayUnit, unitLabel } from './units'
+import { ingredientKey } from './ingredient-names'
 
 interface ShoppableCategory {
   name: string
@@ -124,24 +125,67 @@ function parseSources(sources: unknown): RecipeContribution[] {
   return []
 }
 
+/** Count words that turn up inside a name: "garlic cloves" is garlic, counted in cloves. */
+const NAME_COUNT_UNITS = new Set(['clove', 'stalk', 'sprig', 'leaf', 'head', 'bunch', 'slice'])
+
+/** True for a purchase unit that only says "a number of these" — "unit", "whole", "each", blank. */
+function isBareCount(unit: string): boolean {
+  const text = unit.trim()
+  return !text || normalizeUnit(text).id === 'piece'
+}
+
+/** The count unit hiding at the end of a name ("celery stalks" → stalk), if any. */
+function countUnitInName(name: string): string | null {
+  const last = name.toLowerCase().trim().split(/\s+/).pop() ?? ''
+  const id = normalizeUnit(last).id
+  return id && NAME_COUNT_UNITS.has(id) ? id : null
+}
+
 /**
  * How two lines for the same ingredient are combined.
  *
- * Volume and weight are exactly convertible within themselves, so two recipes wanting 2 tbsp and
- * ¼ cup of oil are asking for 6 tbsp of oil — one line, one number. Matching on the exact unit
- * spelling left those as two rows, which is a worse shopping list than the sum.
+ * The name part is `ingredientKey`, so "celery stalk" and "celery stalks", "garlic" and "garlic
+ * cloves", "large onion" and "onion" are one ingredient. Matching on the exact lowercase name left
+ * every one of those as separate rows to add up by hand in the store.
  *
- * Counts and imprecise amounts are combined only with their own unit: 2 cloves plus 1 head is not
- * a number anyone can add, and "a pinch" has nothing to add at all.
+ * Volume and weight are exactly convertible within themselves, so two recipes wanting 2 tbsp and
+ * ¼ cup of oil are asking for 6 tbsp of oil — one line, one number.
+ *
+ * Counts are combined only with their own unit: 2 cloves plus 1 head is not a number anyone can
+ * add. A bare count takes the unit its name carries, so "2 garlic cloves" and "3 cloves garlic"
+ * meet. A row with no number and no recognised measure ("2 cups" typed as free text, amount 0) is
+ * never combined: adding its 0 to another would silently drop one of the two amounts.
  */
-function mergeGroupFor(ing: ShoppableIngredient): { key: string; unitId: string | null } {
-  const name = ing.name.toLowerCase().trim()
-  const { id, family } = normalizeUnit(ing.purchaseUnit)
+function mergeGroupFor(ing: ShoppableIngredient): {
+  key: string
+  unitId: string | null
+  mergeable: boolean
+} {
+  const base = ingredientKey(ing.name) || ing.name.toLowerCase().trim()
+  const unitText = String(ing.purchaseUnit ?? '')
+  const { id, family } = normalizeUnit(unitText)
 
   if (id && (family === 'volume' || family === 'weight')) {
-    return { key: `${name}|${family}`, unitId: id }
+    return { key: `${base}|${family}`, unitId: id, mergeable: true }
   }
-  return { key: `${name}|${ing.purchaseUnit.toLowerCase().trim()}`, unitId: null }
+  if (isBareCount(unitText)) {
+    return { key: `${base}|${countUnitInName(ing.name) ?? 'piece'}`, unitId: null, mergeable: true }
+  }
+  if (id) return { key: `${base}|${id}`, unitId: null, mergeable: true }
+  return {
+    key: `${base}|${unitText.toLowerCase().trim()}`,
+    unitId: null,
+    mergeable: ing.purchaseAmount > 0,
+  }
+}
+
+/**
+ * A stable identity for one row of the list: what ticks, expands and React keys hang off. Two
+ * rows the list would combine get the same key, so a tick follows the item rather than the
+ * spelling of whichever recipe listed it first.
+ */
+export function groceryItemKey(ing: ShoppableIngredient): string {
+  return mergeGroupFor(ing).key
 }
 
 /**
@@ -153,8 +197,11 @@ export const mergeShoppableIngredients = (
 ): ShoppableIngredient[] => {
   const mergedMap = new Map<string, ShoppableIngredient>()
 
-  for (const ing of ingredients) {
-    const { key, unitId } = mergeGroupFor(ing)
+  ingredients.forEach((ing, index) => {
+    const group = mergeGroupFor(ing)
+    const { unitId } = group
+    // An unmergeable row still needs its own slot in the map.
+    const key = group.mergeable ? group.key : `${group.key}#${index}`
 
     // Safe access to sources - handles both arrays and JSON strings from Firestore
     const sources = parseSources(ing.sources)
@@ -180,6 +227,16 @@ export const mergeShoppableIngredients = (
         }
       } else {
         existing.purchaseAmount += ing.purchaseAmount
+        // "celery stalk" + "celery stalks" is one row now; read it in the plural once there's
+        // more than one.
+        if (
+          existing.purchaseAmount > 1 &&
+          ing.name !== existing.name &&
+          ing.name.endsWith('s') &&
+          !existing.name.endsWith('s')
+        ) {
+          existing.name = ing.name
+        }
       }
 
       // Merge sources, avoiding duplicates by recipeId
@@ -197,7 +254,7 @@ export const mergeShoppableIngredients = (
         sources: sources.map((s) => ({ ...s })),
       })
     }
-  }
+  })
 
   return Array.from(mergedMap.values())
 }

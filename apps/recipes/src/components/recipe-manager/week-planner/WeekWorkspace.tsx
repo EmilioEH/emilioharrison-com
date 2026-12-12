@@ -32,6 +32,8 @@ import { $currentFamily, $familyInitialized, $recipeFamilyData } from '../../../
 import { buildRawShoppableIngredients } from '../../../lib/grocery-utils'
 import { scaleRecipe } from '../../../lib/servings-scale'
 import { useFullRecipes } from '../../../lib/hooks/useFullRecipes'
+import { useGroceryChecks } from '../../../lib/hooks/useGroceryChecks'
+import { buildGroceryView, groceryListText } from '../../../lib/grocery-view'
 import { Button } from '../../ui/button'
 import { Stack, Inline } from '../../ui/layout'
 import {
@@ -387,25 +389,19 @@ export const WeekWorkspace: React.FC<WeekWorkspaceProps> = ({
     return 'raw'
   }, [userToggledRaw, hasSmartList, viewMode])
 
-  // Share/Copy grocery list — reflects whichever view is currently showing.
-  const buildGroceryText = () => {
-    if (effectiveViewMode === 'ai' && hasSmartList && aiGroceryList) {
-      return aiGroceryList.ingredients
-        .map((item) => `- ${item.purchaseAmount} ${item.purchaseUnit} ${item.name}`)
-        .join('\n')
-    }
-    return groceryRecipes
-      .map((recipe) => {
-        const lines =
-          Array.isArray(recipe.structuredIngredients) && recipe.structuredIngredients.length > 0
-            ? recipe.structuredIngredients.map(
-                (i) => i.original || `${i.amount} ${i.unit} ${i.name}`,
-              )
-            : (recipe.ingredients || []).map((i) => (i.amount ? `${i.amount} ${i.name}` : i.name))
-        return `${recipe.title}\n${lines.map((l) => `- ${l}`).join('\n')}`
-      })
-      .join('\n\n')
-  }
+  // Ticks, shared between both phones and kept per week (stored on this week's list document).
+  const groceryChecks = useGroceryChecks(activeWeekStart, aiGroceryList?.checkedKeys)
+
+  // Share/Copy: the list exactly as it's showing — the same rows, combined the same way, with the
+  // same shoppable amounts and the week's servings — under aisle headers, without what's already
+  // been ticked off. It used to dump the raw model output (or, for Raw, every recipe unscaled),
+  // so the text pasted into a curbside order disagreed with the screen.
+  const shownIngredients =
+    effectiveViewMode === 'ai' && hasSmartList && aiGroceryList
+      ? aiGroceryList.ingredients
+      : rawIngredients
+  const buildGroceryText = () =>
+    groceryListText(buildGroceryView(shownIngredients), groceryChecks.checked)
 
   const handleCopyGrocery = async () => {
     try {
@@ -518,10 +514,14 @@ export const WeekWorkspace: React.FC<WeekWorkspaceProps> = ({
             </Button>
           </Inline>
 
-          {/* Meals count - subtle secondary info */}
-          <div className="mt-1 text-center text-[11px] text-muted-foreground">
-            <span className="font-bold text-foreground">{currentRecipes.length}</span> meals planned
-          </div>
+          {/* Meals count - subtle secondary info. Not on the grocery tab: there every line of
+              height is one less item visible while copying the list into a curbside order. */}
+          {activeTab !== 'grocery' && (
+            <div className="mt-1 text-center text-[11px] text-muted-foreground">
+              <span className="font-bold text-foreground">{currentRecipes.length}</span>{' '}
+              {currentRecipes.length === 1 ? 'meal' : 'meals'} planned
+            </div>
+          )}
         </div>
       </div>
 
@@ -531,7 +531,7 @@ export const WeekWorkspace: React.FC<WeekWorkspaceProps> = ({
         groceryRecipes.length > 0 &&
         (() => {
           return (
-            <div className="touch-manipulation border-b border-border bg-muted/20 px-4 py-2.5">
+            <div className="touch-manipulation border-b border-border bg-muted/20 px-4 py-1">
               <Inline spacing="sm" justify="between" align="center" className="mx-auto max-w-2xl">
                 {/* Raw / Smart toggle */}
                 <div className="flex items-center rounded-full border border-border bg-background p-0.5">
@@ -540,7 +540,7 @@ export const WeekWorkspace: React.FC<WeekWorkspaceProps> = ({
                       setViewMode('raw')
                       setUserToggledRaw(true)
                     }}
-                    className={`rounded-full px-3 py-1 text-xs font-bold transition-all ${
+                    className={`h-9 rounded-full px-4 text-xs font-bold transition-all ${
                       effectiveViewMode === 'raw'
                         ? 'bg-foreground text-background shadow-sm'
                         : 'text-muted-foreground hover:text-foreground'
@@ -556,7 +556,7 @@ export const WeekWorkspace: React.FC<WeekWorkspaceProps> = ({
                       }
                     }}
                     disabled={!hasSmartList}
-                    className={`flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold transition-all ${
+                    className={`flex h-9 items-center gap-1 rounded-full px-4 text-xs font-bold transition-all ${
                       effectiveViewMode === 'ai'
                         ? 'bg-primary text-primary-foreground shadow-sm'
                         : 'text-muted-foreground'
@@ -764,6 +764,9 @@ export const WeekWorkspace: React.FC<WeekWorkspaceProps> = ({
                 embedded={true}
                 weekStartDate={activeWeekStart}
                 userId={scopeId ?? undefined}
+                checkedKeys={groceryChecks.checked}
+                onSetChecked={groceryChecks.setChecked}
+                onClearChecked={groceryChecks.clear}
                 onItemAdded={() => {
                   // Firestore real-time listener auto-updates aiGroceryList.
                   // Switch to Smart List view so the user sees the newly added item.
@@ -773,13 +776,17 @@ export const WeekWorkspace: React.FC<WeekWorkspaceProps> = ({
                 }}
               />
             ) : (
-              // Same component as Smart — same category headers, row layout, checkboxes — just
-              // fed uncombined per-recipe items (mergeIngredients={false}). weekStartDate/userId
+              // Same component as Smart — same category headers, row layout, checkboxes — fed the
+              // recipes' own ingredients, combined into one row per item ("celery stalk" + "celery
+              // stalks"); it used to list every recipe's line separately. weekStartDate/userId
               // deliberately omitted: editing/adding writes to the Firestore grocery_lists doc,
-              // which doesn't apply to Raw's on-the-fly-derived, non-persisted ingredients.
+              // which doesn't apply to Raw's on-the-fly-derived, non-persisted ingredients. Ticks
+              // are shared like Smart's.
               <GroceryList
                 ingredients={rawIngredients}
-                mergeIngredients={false}
+                checkedKeys={groceryChecks.checked}
+                onSetChecked={groceryChecks.setChecked}
+                onClearChecked={groceryChecks.clear}
                 isLoading={false}
                 onClose={() => setActiveTab('plan')}
                 recipes={groceryRecipes}
