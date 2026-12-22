@@ -712,12 +712,15 @@ export function createMockBackend(): MealsBackend {
 
     async applyGroceryPatch(familyId: string, weekId: string, patch: GroceryPatch, fallbackDoc) {
       const key = compositeKey(familyId, weekId)
-      const baseItems = clone(groceryLists.get(key)?.itemsByKey ?? fallbackDoc?.itemsByKey ?? {})
+      const existingDoc = groceryLists.get(key)
+      const baseItems = clone(existingDoc?.itemsByKey ?? fallbackDoc?.itemsByKey ?? {})
       const now = new Date().toISOString()
+      let mutated = false
 
       if (patch.set) {
         for (const [itemKey, item] of Object.entries(patch.set)) {
           baseItems[itemKey] = clone(item)
+          mutated = true
         }
       }
       if (patch.fields) {
@@ -733,13 +736,17 @@ export function createMockBackend(): MealsBackend {
             }
           }
           baseItems[entry.key] = updated
+          mutated = true
         }
       }
       if (patch.remove) {
         for (const removeKey of patch.remove) {
           delete baseItems[removeKey]
+          mutated = true
         }
       }
+
+      if (existingDoc && !mutated) return
 
       const next: GroceryListDoc = {
         weekStartDate: weekId,

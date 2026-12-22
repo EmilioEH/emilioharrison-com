@@ -5,13 +5,20 @@ export default {
     extend: {
       colors: {
         canvas: 'var(--bg-canvas)',
+        'canvas-bar': 'var(--bg-canvas-bar)',
         elevated: 'var(--bg-elevated)',
+        'elevated-card': 'var(--bg-elevated-card)',
+        'elevated-soft': 'var(--bg-elevated-soft)',
+        'elevated-subtle': 'var(--bg-elevated-subtle)',
         surface: 'var(--bg-surface)',
         ink: 'var(--ink-body)',
         heading: 'var(--ink-heading)',
         muted: 'var(--ink-muted)',
         copper: 'var(--accent-copper)',
+        'copper-tint': 'var(--bg-copper-tint)',
+        'copper-soft': 'var(--border-copper-soft)',
         sage: 'var(--accent-sage)',
+        'sage-soft': 'var(--border-sage-soft)',
         gold: 'var(--border-gold)',
       },
       fontFamily: {

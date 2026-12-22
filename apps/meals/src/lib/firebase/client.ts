@@ -611,34 +611,62 @@ const firestoreBackend: MealsBackend = {
       return
     }
 
-    const args: unknown[] = []
-    if (patch.set) {
-      for (const [key, item] of Object.entries(patch.set)) {
-        args.push(new FieldPath('itemsByKey', key), stripUndefined(item))
-      }
-    }
-    if (patch.fields) {
-      for (const entry of patch.fields) {
-        for (const [field, val] of Object.entries(entry.fields)) {
-          args.push(
-            new FieldPath('itemsByKey', entry.key, field),
-            val === undefined ? deleteField() : stripUndefined(val),
-          )
-        }
-      }
-    }
-    if (patch.remove) {
-      for (const key of patch.remove) {
-        args.push(new FieldPath('itemsByKey', key), deleteField())
-      }
-    }
+    const existingItemsByKey = (snap.data() as Partial<GroceryListDoc> | undefined)?.itemsByKey
+    const updateEntries = buildGroceryUpdateArgs(existingItemsByKey, patch)
 
-    if (args.length === 0) return
+    if (updateEntries.length === 0) return
+    const args: unknown[] = []
+    for (const [fieldPath, value] of updateEntries) {
+      args.push(fieldPath, value)
+    }
     args.push('weekStartDate', weekId, 'updatedAt', now)
 
     const [firstField, firstValue, ...rest] = args
     await updateDoc(ref, firstField as FieldPath | string, firstValue, ...rest)
   },
+}
+
+/**
+ * Builds Firestore `updateDoc` FieldPath/value pairs for a grocery patch while
+ * skipping partial field updates for keys that no longer exist in `itemsByKey`
+ * (preventing concurrent deletions from leaving behind partial stubs missing
+ * required fields like `displayName`).
+ */
+export function buildGroceryUpdateArgs(
+  existingItemsByKey: Record<string, GroceryItem> | undefined,
+  patch: GroceryPatch,
+): Array<[FieldPath, unknown]> {
+  const existing = existingItemsByKey ?? {}
+  const removedKeys = new Set(patch.remove ?? [])
+  const entries: Array<[FieldPath, unknown]> = []
+
+  if (patch.set) {
+    for (const [key, item] of Object.entries(patch.set)) {
+      if (removedKeys.has(key)) continue
+      entries.push([new FieldPath('itemsByKey', key), stripUndefined(item)])
+    }
+  }
+  if (patch.fields) {
+    for (const entry of patch.fields) {
+      if (removedKeys.has(entry.key)) continue
+      const existsInRemote =
+        Object.prototype.hasOwnProperty.call(existing, entry.key) && existing[entry.key] != null
+      if (!existsInRemote) continue
+      for (const [field, val] of Object.entries(entry.fields)) {
+        entries.push([
+          new FieldPath('itemsByKey', entry.key, field),
+          val === undefined ? deleteField() : stripUndefined(val),
+        ])
+      }
+    }
+  }
+  if (patch.remove) {
+    for (const key of patch.remove) {
+      entries.push([new FieldPath('itemsByKey', key), deleteField()])
+    }
+  }
+
+  return entries
 }
 
 let cachedMockBackend: MealsBackend | null = null

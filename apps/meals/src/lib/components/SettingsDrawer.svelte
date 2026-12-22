@@ -227,8 +227,8 @@
       <p
         role="status"
         class="rounded-lg border px-3 py-2 text-xs font-medium {feedbackTone === 'copper'
-          ? 'border-copper/40 bg-elevated text-copper'
-          : 'border-sage/40 bg-elevated text-sage'}"
+          ? 'border-copper-soft bg-elevated text-copper'
+          : 'border-sage-soft bg-elevated text-sage'}"
       >
         {feedbackMessage}
       </p>
@@ -265,7 +265,7 @@
       {#if householdStore.members.length > 0}
         <div class="space-y-1.5">
           <p class="text-xs font-medium uppercase tracking-[0.14em] text-muted">Members</p>
-          <ul class="divide-y divide-gold rounded-xl border border-gold bg-elevated/60">
+          <ul class="divide-y divide-gold rounded-xl border border-gold bg-elevated-soft">
             {#each householdStore.members as member (member.id)}
               <li class="flex items-center justify-between gap-3 px-3.5 py-2.5">
                 <div class="min-w-0">
@@ -301,8 +301,8 @@
             type="button"
             aria-pressed={option.active}
             class="flex min-h-[44px] flex-col items-center justify-center rounded-xl border px-2 py-2 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper {option.active
-              ? 'border-copper bg-copper/10 font-semibold text-heading'
-              : 'border-gold bg-elevated/60 text-muted hover:text-heading'}"
+              ? 'border-copper bg-copper-tint font-semibold text-heading'
+              : 'border-gold bg-elevated-soft text-muted hover:text-heading'}"
             onclick={() => themeStore.setPreference(option.value)}
           >
             <span class="text-sm">{option.label}</span>
@@ -335,7 +335,7 @@
             aria-pressed={category.active}
             class="min-h-[44px] rounded-full border px-3.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper {category.active
               ? 'border-copper bg-copper text-[#faf5e8]'
-              : 'border-gold bg-elevated/60 text-ink hover:bg-surface'}"
+              : 'border-gold bg-elevated-soft text-ink hover:bg-surface'}"
             onclick={() => toggleCuratedExclusion(category.id, category.label)}
           >
             {category.label}
@@ -365,12 +365,12 @@
         <div class="flex flex-wrap gap-2">
           {#each customExclusions as exclusion (exclusion)}
             <span
-              class="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-copper/40 bg-elevated pl-3 pr-1 text-xs font-medium text-heading"
+              class="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-copper-soft bg-elevated pl-3.5 pr-0.5 text-xs font-medium text-heading"
             >
               <span>{exclusion}</span>
               <button
                 type="button"
-                class="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-copper"
+                class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-muted transition-colors hover:bg-surface hover:text-copper focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
                 aria-label="Remove {exclusion}"
                 onclick={() => removeExclusion(exclusion)}
               >
@@ -393,7 +393,7 @@
         <p class="mt-0.5 text-xs text-muted">Order matches how you walk through the market.</p>
       </div>
 
-      <ol class="divide-y divide-gold rounded-xl border border-gold bg-elevated/50">
+      <ol class="divide-y divide-gold rounded-xl border border-gold bg-elevated-subtle">
         {#each householdStore.aisleOrder as aisle, idx (aisle)}
           <li class="flex items-center justify-between gap-2 px-3 py-1.5">
             <div class="flex min-w-0 items-center gap-2.5">
@@ -442,7 +442,7 @@
         </div>
         <button
           type="button"
-          class="min-h-[36px] shrink-0 text-xs font-medium text-sage underline-offset-4 hover:underline"
+          class="inline-flex min-h-[44px] shrink-0 items-center px-2 text-xs font-medium text-sage underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
           onclick={resetStaples}
         >
           Reset defaults
@@ -471,12 +471,12 @@
         <div class="flex flex-wrap gap-1.5">
           {#each householdStore.pantryStaples as staple (staple)}
             <span
-              class="inline-flex items-center gap-0.5 rounded-full border border-gold bg-elevated pl-3 pr-1 text-xs text-ink"
+              class="inline-flex min-h-[44px] items-center gap-0.5 rounded-full border border-gold bg-elevated pl-3.5 pr-0.5 text-xs text-ink"
             >
               <span>{staple}</span>
               <button
                 type="button"
-                class="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface hover:text-copper"
+                class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-muted transition-colors hover:bg-surface hover:text-copper focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
                 aria-label="Remove {staple}"
                 onclick={() => removeStaple(staple)}
               >
@@ -534,7 +534,7 @@
         </div>
         <button
           type="button"
-          class="min-h-[44px] shrink-0 rounded-lg border border-copper/40 bg-canvas px-4 text-sm font-medium text-copper transition-colors hover:bg-elevated"
+          class="min-h-[44px] shrink-0 rounded-lg border border-copper-soft bg-canvas px-4 text-sm font-medium text-copper transition-colors hover:bg-elevated"
           onclick={handleSignOut}
         >
           Sign out

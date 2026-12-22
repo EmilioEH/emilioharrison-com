@@ -37,7 +37,7 @@
 
 <div class="flex min-h-dvh flex-col bg-canvas text-ink">
   <header
-    class="sticky top-0 z-20 border-b border-gold bg-canvas/95 backdrop-blur-sm"
+    class="sticky top-0 z-20 border-b border-gold bg-canvas-bar backdrop-blur-sm"
   >
     <div class="mx-auto flex h-14 max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
       <a
@@ -107,7 +107,7 @@
 
   <nav
     aria-label="Primary"
-    class="fixed inset-x-0 bottom-0 z-20 border-t border-gold bg-canvas/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm md:hidden"
+    class="fixed inset-x-0 bottom-0 z-20 border-t border-gold bg-canvas-bar pb-[env(safe-area-inset-bottom)] backdrop-blur-sm md:hidden"
   >
     <ul class="grid grid-cols-3">
       {#each derivedNavItems as item (item.id)}

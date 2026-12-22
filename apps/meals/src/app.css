@@ -82,6 +82,14 @@
     color-scheme: light;
   }
 
+  --bg-canvas-bar: color-mix(in srgb, var(--bg-canvas) 95%, transparent);
+  --bg-elevated-card: color-mix(in srgb, var(--bg-elevated) 70%, transparent);
+  --bg-elevated-soft: color-mix(in srgb, var(--bg-elevated) 60%, transparent);
+  --bg-elevated-subtle: color-mix(in srgb, var(--bg-elevated) 50%, transparent);
+  --bg-copper-tint: color-mix(in srgb, var(--accent-copper) 10%, transparent);
+  --border-copper-soft: color-mix(in srgb, var(--accent-copper) 40%, transparent);
+  --border-sage-soft: color-mix(in srgb, var(--accent-sage) 40%, transparent);
+
   accent-color: var(--accent-copper);
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }

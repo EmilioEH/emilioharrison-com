@@ -18,7 +18,9 @@ let loading = $state<boolean>(false)
 let error = $state<string | null>(null)
 
 const items = $derived<GroceryItem[]>(
-  Object.values(list?.itemsByKey ?? {}).sort((a, b) => a.displayName.localeCompare(b.displayName)),
+  Object.values(list?.itemsByKey ?? {}).sort((a, b) =>
+    (a.displayName ?? '').localeCompare(b.displayName ?? ''),
+  ),
 )
 
 let unsubList: Unsubscribe | null = null

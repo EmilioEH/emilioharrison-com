@@ -4,7 +4,7 @@
 </script>
 
 <main class="mx-auto flex min-h-dvh w-full max-w-md flex-col items-center justify-center px-6 py-12">
-  <div class="w-full rounded-2xl border border-gold bg-elevated/70 px-7 py-10 text-center shadow-sm">
+  <div class="w-full rounded-2xl border border-gold bg-elevated-card px-7 py-10 text-center shadow-sm">
     <div class="mx-auto flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl border border-gold bg-canvas shadow-sm">
       <img
         src="{base}/icon-192.png"
@@ -28,7 +28,7 @@
     {#if authStore.error}
       <p
         role="alert"
-        class="mt-5 rounded-lg border border-copper/40 bg-canvas px-3.5 py-2.5 text-left text-sm text-copper"
+        class="mt-5 rounded-lg border border-copper-soft bg-canvas px-3.5 py-2.5 text-left text-sm text-copper"
       >
         {authStore.error}
       </p>
