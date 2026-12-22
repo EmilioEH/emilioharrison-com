@@ -149,7 +149,10 @@ describe('url-importer', () => {
       </html>
     `
 
-    const fetchMock = vi.fn(async () => new Response(html, { status: 200 }))
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(html, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } }),
+    )
     const result = await importRecipeFromUrl({
       url: 'https://kitchen.example.org/miso',
       fetchImpl: fetchMock,
@@ -190,7 +193,9 @@ describe('url-importer', () => {
       </html>
     `
 
-    const fetchMock = vi.fn(async () => new Response(html, { status: 200 }))
+    const fetchMock = vi.fn(
+      async () => new Response(html, { status: 200, headers: { 'Content-Type': 'text/html' } }),
+    )
     const result = await importRecipeFromUrl({
       url: 'https://blog.example.com/lemon-pasta',
       fetchImpl: fetchMock,
@@ -224,7 +229,7 @@ describe('url-importer', () => {
       if (String(input).includes('blocked.jpg')) {
         return new Response('Forbidden', { status: 403 })
       }
-      return new Response(html, { status: 200 })
+      return new Response(html, { status: 200, headers: { 'Content-Type': 'text/html' } })
     })
     const uploadMock = vi.fn()
 
@@ -242,7 +247,7 @@ describe('url-importer', () => {
       if (String(input).includes('blocked.jpg')) {
         throw new DOMException('The operation timed out.', 'TimeoutError')
       }
-      return new Response(html, { status: 200 })
+      return new Response(html, { status: 200, headers: { 'Content-Type': 'text/html' } })
     })
 
     const res2 = await importRecipeFromUrl({
@@ -274,7 +279,7 @@ describe('url-importer', () => {
           headers: { 'Content-Type': 'image/jpeg' },
         })
       }
-      return new Response(html, { status: 200 })
+      return new Response(html, { status: 200, headers: { 'Content-Type': 'text/html' } })
     })
     const uploadMock = vi.fn()
 
@@ -286,5 +291,145 @@ describe('url-importer', () => {
 
     expect(res.imageUrl).toBeUndefined()
     expect(uploadMock).not.toHaveBeenCalled()
+  })
+
+  it('rejects non-HTML/XML content types on the recipe page fetch and cancels the body', async () => {
+    let canceled = false
+    const stream = new ReadableStream({
+      cancel() {
+        canceled = true
+      },
+    })
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(stream, {
+          status: 200,
+          headers: { 'Content-Type': 'application/pdf' },
+        }),
+    )
+
+    await expect(
+      importRecipeFromUrl({ url: 'https://example.com/book.pdf', fetchImpl: fetchMock }),
+    ).rejects.toThrow(/unsupported content type/i)
+    expect(canceled).toBe(true)
+  })
+
+  it('cancels chunked HTML stream immediately once it exceeds 2 MB', async () => {
+    const chunk = new Uint8Array(512 * 1024).fill(0x61) // 512 KB
+    let pulled = 0
+    let canceled = false
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled++
+        controller.enqueue(chunk)
+        if (pulled >= 20) controller.close()
+      },
+      cancel() {
+        canceled = true
+      },
+    })
+
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(stream, {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' }, // no Content-Length
+        }),
+    )
+
+    await expect(
+      importRecipeFromUrl({ url: 'https://example.com/huge', fetchImpl: fetchMock }),
+    ).rejects.toThrow(/too large/i)
+    expect(canceled).toBe(true)
+    // 5 chunks (2.5 MB) exceed 2 MB + 1 prefetched chunk from default highWaterMark: 1
+    expect(pulled).toBeLessThanOrEqual(6)
+  })
+
+  it('cancels chunked image stream exceeding 10 MB without failing the recipe import', async () => {
+    const html = `
+      <script type="application/ld+json">
+        {
+          "@type": "Recipe",
+          "name": "Chunked Photo Soup",
+          "image": "https://cdn.example.com/huge-chunked.png",
+          "recipeIngredient": ["1 cup broth"],
+          "recipeInstructions": ["Heat broth."]
+        }
+      </script>
+    `
+    const chunk = new Uint8Array(2 * 1024 * 1024) // 2 MB
+    chunk.set(PNG_BYTES, 0)
+    let pulled = 0
+    let canceled = false
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled++
+        controller.enqueue(chunk)
+        if (pulled >= 20) controller.close()
+      },
+      cancel() {
+        canceled = true
+      },
+    })
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('huge-chunked.png')) {
+        return new Response(stream, {
+          status: 200,
+          headers: { 'Content-Type': 'image/png' }, // no Content-Length
+        })
+      }
+      return new Response(html, { status: 200, headers: { 'Content-Type': 'text/html' } })
+    })
+    const uploadMock = vi.fn()
+
+    const result = await importRecipeFromUrl({
+      url: 'https://example.com/soup',
+      fetchImpl: fetchMock,
+      uploadImage: uploadMock,
+    })
+
+    expect(result.title).toBe('Chunked Photo Soup')
+    expect(result.imageUrl).toBeUndefined()
+    expect(uploadMock).not.toHaveBeenCalled()
+    expect(canceled).toBe(true)
+    // 6 chunks (12 MB) exceed 10 MB + 1 prefetched chunk from default highWaterMark: 1
+    expect(pulled).toBeLessThanOrEqual(7)
+  })
+
+  it('cancels unconsumed redirect response bodies', async () => {
+    let redirectCanceled = false
+    const redirectBody = new ReadableStream({
+      cancel() {
+        redirectCanceled = true
+      },
+    })
+    const html = `
+      <script type="application/ld+json">
+        {
+          "@type": "Recipe",
+          "name": "Redirected Recipe",
+          "recipeIngredient": ["1 egg"],
+          "recipeInstructions": ["Cook egg."]
+        }
+      </script>
+    `
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === 'https://example.com/old') {
+        return new Response(redirectBody, {
+          status: 301,
+          headers: { Location: 'https://example.com/new' },
+        })
+      }
+      return new Response(html, { status: 200, headers: { 'Content-Type': 'text/html' } })
+    })
+
+    const result = await importRecipeFromUrl({
+      url: 'https://example.com/old',
+      fetchImpl: fetchMock,
+    })
+
+    expect(result.title).toBe('Redirected Recipe')
+    expect(redirectCanceled).toBe(true)
   })
 })

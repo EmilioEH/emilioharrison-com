@@ -13,7 +13,64 @@ const MAX_HTML_REDIRECTS = 5
 const MAX_IMAGE_REDIRECTS = 3
 const HTML_TIMEOUT_MS = 10_000
 const IMAGE_TIMEOUT_MS = 5_000
+const MAX_HTML_BYTES = 2 * 1024 * 1024
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024
+const ALLOWED_HTML_CONTENT_TYPE_RE = /^(text\/html|application\/xhtml\+xml|text\/xml|application\/xml)$/i
+
+function isAllowedHtmlContentType(rawHeader: string | null): boolean {
+  if (!rawHeader) return true
+  const mime = rawHeader.split(';')[0]?.trim().toLowerCase() ?? ''
+  if (!mime) return true
+  return ALLOWED_HTML_CONTENT_TYPE_RE.test(mime)
+}
+
+async function readBodyWithLimit(response: Response, maxBytes: number): Promise<Uint8Array> {
+  const rawLength = response.headers.get('content-length')
+  if (rawLength) {
+    const declared = Number(rawLength)
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      void response.body?.cancel().catch(() => {})
+      throw new Error(`Response body too large (max ${maxBytes} bytes)`)
+    }
+  }
+
+  if (!response.body) {
+    const buffer = await response.arrayBuffer()
+    if (buffer.byteLength > maxBytes) {
+      throw new Error(`Response body too large (max ${maxBytes} bytes)`)
+    }
+    return new Uint8Array(buffer)
+  }
+
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value || value.byteLength === 0) continue
+
+      total += value.byteLength
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {})
+        throw new Error(`Response body too large (max ${maxBytes} bytes)`)
+      }
+      chunks.push(value)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+
+  const merged = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    merged.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return merged
+}
 
 export interface ImportedRecipe {
   title: string
@@ -63,6 +120,7 @@ async function fetchSafeWithRedirects(
     })
 
     if (isRedirectStatus(response.status)) {
+      void response.body?.cancel().catch(() => {})
       const location = response.headers.get('location')
       if (!location || hop === options.maxRedirects) {
         throw new Error('Too many redirects or missing redirect target')
@@ -72,7 +130,12 @@ async function fetchSafeWithRedirects(
     }
 
     if (response.url) {
-      assertSafeExternalUrl(response.url)
+      try {
+        assertSafeExternalUrl(response.url)
+      } catch (err) {
+        void response.body?.cancel().catch(() => {})
+        throw err
+      }
     }
 
     return { response, finalUrl: response.url || currentUrl }
@@ -359,15 +422,14 @@ async function tryRehostImage(
       },
     })
 
-    if (!response.ok) return {}
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {})
+      return {}
+    }
 
-    const contentLength = Number(response.headers.get('content-length') || 0)
-    if (contentLength > MAX_IMAGE_BYTES) return {}
+    const bytes = await readBodyWithLimit(response, MAX_IMAGE_BYTES)
+    if (bytes.byteLength === 0) return {}
 
-    const buffer = await response.arrayBuffer()
-    if (buffer.byteLength === 0 || buffer.byteLength > MAX_IMAGE_BYTES) return {}
-
-    const bytes = new Uint8Array(buffer)
     const sniffed = sniffImageType(bytes.subarray(0, 16))
     if (!sniffed) return {}
 
@@ -399,10 +461,18 @@ export async function importRecipeFromUrl(options: ImportRecipeOptions): Promise
   })
 
   if (!response.ok) {
+    void response.body?.cancel().catch(() => {})
     throw new Error(`Failed to fetch recipe URL (HTTP ${response.status})`)
   }
 
-  const html = await response.text()
+  const contentType = response.headers.get('content-type')
+  if (!isAllowedHtmlContentType(contentType)) {
+    void response.body?.cancel().catch(() => {})
+    throw new Error(`Unsupported content type (${contentType})`)
+  }
+
+  const htmlBytes = await readBodyWithLimit(response, MAX_HTML_BYTES)
+  const html = new TextDecoder('utf-8', { fatal: false }).decode(htmlBytes)
   const $ = load(html)
   const recipeNode = findRecipeJsonLd($)
 
