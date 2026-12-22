@@ -61,6 +61,23 @@ export interface RecipeDataPatch {
   pinnedNote?: string | null
 }
 
+export type NullableRecipeFields =
+  | 'subtitle'
+  | 'description'
+  | 'servings'
+  | 'prepTime'
+  | 'cookTime'
+  | 'sourceUrl'
+  | 'sourceLabel'
+  | 'sourceImage'
+  | 'finishedImage'
+  | 'thumbUrl'
+  | 'cookingLayout'
+
+export type RecipeDocPatch = Omit<Partial<RecipeDoc>, NullableRecipeFields> & {
+  [K in NullableRecipeFields]?: RecipeDoc[K] | null
+}
+
 export interface SaveRecipeOptions {
   isCreate?: boolean
   familyId?: string
@@ -105,7 +122,7 @@ export interface MealsBackend {
   ): Unsubscribe
   saveRecipeDoc(
     recipeId: string,
-    patch: Partial<RecipeDoc>,
+    patch: RecipeDocPatch,
     options?: SaveRecipeOptions,
   ): Promise<RecipeDoc>
 

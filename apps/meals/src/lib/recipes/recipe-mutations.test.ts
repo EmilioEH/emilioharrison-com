@@ -4,10 +4,13 @@ import {
   createManualRecipe,
   createRecipeFromText,
   createRecipeFromUrl,
+  parseManualIngredientsText,
+  recipeDocToEditInput,
   savePinnedNote,
   saveRecipeEdits,
   triggerNormalization,
 } from './recipe-mutations'
+import { toRenderableRecipe } from './recipe-view-model'
 
 describe('recipe-mutations', () => {
   it('snapshots legacy ingredients/steps into sourceText ONCE before first edit, mirrors top-level fields, and updates meta/recipeIndex', async () => {
@@ -301,4 +304,127 @@ describe('recipe-mutations', () => {
     })
     expect((await backend.getRecipeData(TEST_FAMILY_ID, 'recipe-chicken'))?.pinnedNote).toBeNull()
   })
+
+  it('preserves blank step leadIn without injecting a literal "Step" prefix when editing legacy recipes', async () => {
+    const backend = createMockBackend()
+    const legacy = (await backend.getRecipeDoc('recipe-legacy'))!
+    const draft = recipeDocToEditInput(legacy)
+
+    // Edit only the title on a legacy recipe whose steps have no lead-ins
+    const saved = await saveRecipeEdits({
+      backend,
+      familyId: TEST_FAMILY_ID,
+      existing: legacy,
+      edits: {
+        ...draft,
+        title: 'Sheet Pan Sausage & Peppers (Updated)',
+      },
+    })
+
+    const layoutSteps = saved.cookingLayout?.stepPhases[0]?.steps ?? []
+    expect(layoutSteps.length).toBeGreaterThan(0)
+    expect(layoutSteps.every((step) => step.leadIn === '')).toBe(true)
+
+    // Mirrored top-level Chefboard steps[] must NOT be prefixed with "Step: "
+    expect(saved.steps?.[0]).toBe('Preheat the oven to 425°F and line a sheet pan.')
+    expect(saved.steps?.some((line) => line.startsWith('Step:'))).toBe(false)
+
+    // Rendered view model keeps leadIn undefined when blank
+    const view = toRenderableRecipe(saved, 1)
+    expect(view.stepPhases[0].steps[0].leadIn).toBeUndefined()
+  })
+
+  it('writes explicit nulls to clear prepTime, cookTime, servings, and cookingLayout on edit', async () => {
+    const backend = createMockBackend()
+    const saveSpy = vi.spyOn(backend, 'saveRecipeDoc')
+    const chicken = (await backend.getRecipeDoc('recipe-chicken'))!
+    expect(chicken.prepTime).toBe(20)
+    expect(chicken.cookTime).toBe(20)
+    expect(chicken.servings).toBe(4)
+    expect(chicken.cookingLayout).toBeTruthy()
+
+    const saved = await saveRecipeEdits({
+      backend,
+      familyId: TEST_FAMILY_ID,
+      existing: chicken,
+      edits: {
+        title: chicken.title,
+        activeMinutes: null,
+        totalMinutes: null,
+        servings: null,
+        equipment: [],
+        tags: [],
+        ingredientGroups: [{ label: 'Ingredients', items: [{ name: 'chicken', amount: '1 lb' }] }],
+        stepPhases: [], // clearing all steps clears cookingLayout
+      },
+    })
+
+    // Confirm updateDoc patch carries explicit nulls so Firestore clears stale fields
+    const patchArg = saveSpy.mock.calls[0]?.[1]
+    expect(patchArg).toMatchObject({
+      prepTime: null,
+      cookTime: null,
+      servings: null,
+      cookingLayout: null,
+    })
+
+    expect(saved.prepTime).toBeNull()
+    expect(saved.cookTime).toBeNull()
+    expect(saved.servings).toBeNull()
+    expect(saved.cookingLayout).toBeNull()
+
+    // View model and recipe index handle nulled fields cleanly
+    const view = toRenderableRecipe(saved, 1)
+    expect(view.activeMinutes).toBeNull()
+    expect(view.totalMinutes).toBeNull()
+    expect(view.baseServings).toBeNull()
+    expect(view.isNormalized).toBe(false)
+
+    const indexDoc = await backend.getIndexDoc(TEST_FAMILY_ID)
+    expect(indexDoc?.recipes[chicken.id]?.activeMinutes).toBeUndefined()
+    expect(indexDoc?.recipes[chicken.id]?.totalMinutes).toBeUndefined()
+    expect(indexDoc?.recipes[chicken.id]?.hasCookingLayout).toBe(false)
+  })
+
+  it('formats fractional quantities and preserves imprecise units in manual ingredient parsing', async () => {
+    const groups = parseManualIngredientsText(
+      [
+        '1/3 cup olive oil',
+        '2 cups all-purpose flour',
+        '1 1/2 lbs boneless chicken thighs',
+        'pinch of kosher salt',
+        'salt to taste',
+        'to taste black pepper',
+      ].join('\n'),
+    )
+
+    expect(groups).toHaveLength(1)
+    expect(groups[0].items.map((item) => ({ amount: item.amount, name: item.name }))).toEqual([
+      { amount: '⅓ cup', name: 'olive oil' },
+      { amount: '2 cups', name: 'all-purpose flour' },
+      { amount: '1½ lbs', name: 'boneless chicken thighs' },
+      { amount: 'pinch', name: 'kosher salt' },
+      { amount: 'to taste', name: 'salt' },
+      { amount: 'to taste', name: 'black pepper' },
+    ])
+
+    // Verify end-to-end manual creation preserves formatted amounts and renders cleanly
+    const backend = createMockBackend()
+    const created = await createManualRecipe({
+      backend,
+      familyId: TEST_FAMILY_ID,
+      createdBy: TEST_USER.id,
+      title: 'Manual Herb Oil',
+      equipment: [],
+      tags: [],
+      ingredientGroups: groups,
+      stepPhases: [{ title: 'Method', steps: [{ leadIn: '', markup: 'Whisk everything together.' }] }],
+    })
+
+    const view = toRenderableRecipe(created, 1)
+    expect(view.ingredientGroups[0].items[0].amountText).toBe('⅓ cup')
+    expect(view.ingredientGroups[0].items[3].amountText).toBe('pinch')
+    expect(view.ingredientGroups[0].items[4].amountText).toBe('to taste')
+  })
 })
+

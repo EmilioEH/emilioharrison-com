@@ -153,7 +153,7 @@ function toRenderableIngredient(
   fallbackId: string,
 ): RenderableIngredient {
   const [measured] = withMeasuredIngredients([item])
-  const scaled = scaleIngredient(measured, multiplier)
+  const scaled = Math.abs(multiplier - 1) < 1e-9 ? measured : scaleIngredient(measured, multiplier)
   const normalizedUnit = scaled.unit ? normalizeUnit(scaled.unit) : null
   const canonicalUnitId = normalizedUnit?.id ?? scaled.unit
   const amountText = formatScaledAmountText(item, scaled)
@@ -408,7 +408,10 @@ export function toRenderableRecipe(doc: RecipeDoc, multiplier = 1): RenderableRe
           id: `p${pIdx}-s${sIdx}`,
           number: stepCounter++,
           ...(step.leadIn?.trim() ? { leadIn: step.leadIn.trim() } : {}),
-          segments: scaleStepSegments(step.segments ?? [], safeMultiplier),
+          segments:
+            Math.abs(safeMultiplier - 1) < 1e-9
+              ? (step.segments ?? []).map((s) => ({ ...s }))
+              : scaleStepSegments(step.segments ?? [], safeMultiplier),
           ...(step.techniqueNote?.trim() ? { techniqueNote: step.techniqueNote.trim() } : {}),
         })),
       }))

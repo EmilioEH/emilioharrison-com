@@ -19,6 +19,7 @@ import type {
   MealsBackend,
   RecipeDataDoc,
   RecipeDataPatch,
+  RecipeDocPatch,
   SaveRecipeOptions,
   Unsubscribe,
 } from './client'
@@ -616,7 +617,7 @@ export function createMockBackend(): MealsBackend {
       return addListener(recipeListeners, recipeId, onNext, recipes.get(recipeId) ?? null)
     },
 
-    async saveRecipeDoc(recipeId: string, patch: Partial<RecipeDoc>, options?: SaveRecipeOptions) {
+    async saveRecipeDoc(recipeId: string, patch: RecipeDocPatch, options?: SaveRecipeOptions) {
       const now = new Date().toISOString()
       const existing = recipes.get(recipeId)
       const isCreate = options?.isCreate ?? !existing
@@ -624,7 +625,7 @@ export function createMockBackend(): MealsBackend {
       let next: RecipeDoc
       if (isCreate) {
         next = {
-          ...clone(patch),
+          ...(clone(patch) as Partial<RecipeDoc>),
           id: recipeId,
           familyId: options?.familyId ?? patch.familyId ?? TEST_FAMILY_ID,
           createdBy: options?.createdBy ?? patch.createdBy ?? TEST_USER.id,
@@ -640,7 +641,7 @@ export function createMockBackend(): MealsBackend {
             : patch.sourceText
         next = {
           ...clone(existing),
-          ...clone(patch),
+          ...(clone(patch) as Partial<RecipeDoc>),
           id: existing.id,
           familyId: existing.familyId,
           createdBy: existing.createdBy,

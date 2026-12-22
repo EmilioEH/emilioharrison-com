@@ -1,14 +1,13 @@
 <script lang="ts">
   import { goto } from '$app/navigation'
   import { base } from '$app/paths'
-  import { parseIngredientLine } from '@emilio/culinary'
   import { authStore } from '$lib/stores/auth.svelte'
   import {
     createManualRecipe,
     createRecipeFromText,
     createRecipeFromUrl,
-    type EditIngredientGroupInput,
-    type EditStepPhaseInput,
+    parseManualIngredientsText,
+    parseManualStepsText,
   } from '$lib/recipes/recipe-mutations'
   import Dialog from './Dialog.svelte'
 
@@ -96,66 +95,6 @@
     return Number.isFinite(parsed) && parsed >= 0 ? parsed : null
   }
 
-  function parseManualIngredients(raw: string): EditIngredientGroupInput[] {
-    const lines = raw
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-    if (lines.length === 0) return []
-
-    const groups: EditIngredientGroupInput[] = [{ label: 'Ingredients', items: [] }]
-    for (const line of lines) {
-      const headerMatch = /^##\s*(.+)$/.exec(line)
-      if (headerMatch) {
-        groups.push({ label: headerMatch[1].trim() || 'Ingredients', items: [] })
-        continue
-      }
-      const cleaned = line.replace(/^[-•*]\s*/, '').trim()
-      if (!cleaned) continue
-      const parsed = parseIngredientLine(cleaned)
-      const amount =
-        parsed.quantity !== undefined
-          ? [parsed.quantity, parsed.unit && parsed.unit !== 'piece' ? parsed.unit : '']
-              .filter(Boolean)
-              .join(' ')
-          : ''
-      groups[groups.length - 1].items.push({
-        name: parsed.name || cleaned,
-        amount,
-        prep: parsed.prep,
-        note: parsed.note,
-      })
-    }
-
-    return groups.filter((group) => group.items.length > 0)
-  }
-
-  function parseManualSteps(raw: string): EditStepPhaseInput[] {
-    const lines = raw
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-    if (lines.length === 0) return []
-
-    const phases: EditStepPhaseInput[] = [{ title: 'Method', steps: [] }]
-    for (const line of lines) {
-      const headerMatch = /^##\s*(.+)$/.exec(line)
-      if (headerMatch) {
-        phases.push({ title: headerMatch[1].trim() || 'Method', steps: [] })
-        continue
-      }
-      const cleaned = line.replace(/^\d+[.)]\s*/, '').trim()
-      if (!cleaned) continue
-      const colonIdx = cleaned.indexOf(':')
-      const hasShortLead = colonIdx > 0 && colonIdx <= 40
-      const leadIn = hasShortLead ? cleaned.slice(0, colonIdx).trim() : ''
-      const markup = hasShortLead ? cleaned.slice(colonIdx + 1).trim() : cleaned
-      phases[phases.length - 1].steps.push({ leadIn, markup })
-    }
-
-    return phases.filter((phase) => phase.steps.length > 0)
-  }
-
   async function handleUrlSubmit(event: SubmitEvent) {
     event.preventDefault()
     errorMessage = null
@@ -216,8 +155,8 @@
         servings: parseOptionalNumber(manualServings),
         equipment: parseCsvList(manualEquipment),
         tags: parseCsvList(manualTags),
-        ingredientGroups: parseManualIngredients(manualIngredientsText),
-        stepPhases: parseManualSteps(manualStepsText),
+        ingredientGroups: parseManualIngredientsText(manualIngredientsText),
+        stepPhases: parseManualStepsText(manualStepsText),
       })
       open = false
       resetState()

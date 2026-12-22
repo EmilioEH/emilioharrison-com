@@ -1,9 +1,12 @@
 import {
   buildRecipeIndexEntry,
   classifyAisle,
+  formatQuantity,
   formatStepMarkup,
   normalizeUnit,
+  parseIngredientLine,
   parseStepMarkup,
+  unitLabel,
   withMeasuredIngredients,
   type CookingLayout,
   type CookingStep,
@@ -14,7 +17,12 @@ import {
   type StepGroupRange,
   type StepPhase,
 } from '@emilio/culinary'
-import { getMealsBackend, mealsApiUrl, type MealsBackend } from '$lib/firebase/client'
+import {
+  getMealsBackend,
+  mealsApiUrl,
+  type MealsBackend,
+  type RecipeDocPatch,
+} from '$lib/firebase/client'
 import type { ImportedRecipe } from '$lib/server/url-importer'
 import {
   buildLegacySourceText,
@@ -117,7 +125,11 @@ function normalizeIngredientInput(raw: EditIngredientInput, index: number): Ingr
     },
   ])
 
-  const canonicalUnit = measured.unit ? normalizeUnit(measured.unit).id ?? measured.unit : undefined
+  const canonicalUnit = measured.unit
+    ? normalizeUnit(measured.unit).id ?? measured.unit
+    : typeof measured.quantity !== 'number' && amount
+      ? normalizeUnit(amount).id ?? undefined
+      : undefined
   const aisle = raw.aisle?.trim() || classifyAisle(measured.name)
   const lead = [amount, measured.name].filter(Boolean).join(' ')
   const original = [lead, prep].filter(Boolean).join(', ')
@@ -134,6 +146,100 @@ function normalizeIngredientInput(raw: EditIngredientInput, index: number): Ingr
     ...(raw.isOptional ? { isOptional: true } : {}),
     original,
   }
+}
+
+const TRAILING_IMPRECISE_RE = /^(.+?)\s+(to taste|as needed|as desired)$/i
+
+/**
+ * Formats a parsed ingredient's quantity and unit into human cookbook typography
+ * (`⅓ cup`, `2 cups`, `pinch`, `to taste`) without raw floating-point decimals.
+ */
+export function formatManualIngredientAmount(
+  quantity: number | undefined,
+  unit: string | undefined,
+): string {
+  const number = typeof quantity === 'number' && Number.isFinite(quantity) ? formatQuantity(quantity) : ''
+  const label = unit ? unitLabel(unit, quantity) || (unit === 'piece' ? '' : unit) : ''
+  return [number, label].filter(Boolean).join(' ')
+}
+
+/**
+ * Parses newline-delimited manual ingredient text (with optional `## Group` headers)
+ * into structured `EditIngredientGroupInput[]` preserving fractions and imprecise units.
+ */
+export function parseManualIngredientsText(raw: string): EditIngredientGroupInput[] {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+  if (lines.length === 0) return []
+
+  const groups: EditIngredientGroupInput[] = [{ label: 'Ingredients', items: [] }]
+  for (const line of lines) {
+    const headerMatch = /^##\s*(.+)$/.exec(line)
+    if (headerMatch) {
+      groups.push({ label: headerMatch[1].trim() || 'Ingredients', items: [] })
+      continue
+    }
+    const cleaned = line.replace(/^[-•*]\s*/, '').trim()
+    if (!cleaned) continue
+
+    const parsed = parseIngredientLine(cleaned)
+    let name = parsed.name || cleaned
+    let unit = parsed.unit
+    const quantity = parsed.quantity
+
+    if (quantity === undefined && !unit && !parsed.prep) {
+      const trailing = TRAILING_IMPRECISE_RE.exec(name)
+      if (trailing) {
+        const normalizedTrailing = normalizeUnit(trailing[2])
+        if (normalizedTrailing.id) {
+          name = trailing[1].trim()
+          unit = normalizedTrailing.id
+        }
+      }
+    }
+
+    const amount = formatManualIngredientAmount(quantity, unit)
+    groups[groups.length - 1].items.push({
+      name,
+      amount,
+      ...(parsed.prep ? { prep: parsed.prep } : {}),
+      ...(parsed.note ? { note: parsed.note } : {}),
+    })
+  }
+
+  return groups.filter((group) => group.items.length > 0)
+}
+
+/**
+ * Parses newline-delimited manual step text (with optional `## Phase` headers and
+ * optional `Lead-in: body` prefix) into structured `EditStepPhaseInput[]`.
+ */
+export function parseManualStepsText(raw: string): EditStepPhaseInput[] {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+  if (lines.length === 0) return []
+
+  const phases: EditStepPhaseInput[] = [{ title: 'Method', steps: [] }]
+  for (const line of lines) {
+    const headerMatch = /^##\s*(.+)$/.exec(line)
+    if (headerMatch) {
+      phases.push({ title: headerMatch[1].trim() || 'Method', steps: [] })
+      continue
+    }
+    const cleaned = line.replace(/^\d+[.)]\s*/, '').trim()
+    if (!cleaned) continue
+    const colonIdx = cleaned.indexOf(':')
+    const hasShortLead = colonIdx > 0 && colonIdx <= 40
+    const leadIn = hasShortLead ? cleaned.slice(0, colonIdx).trim() : ''
+    const markup = hasShortLead ? cleaned.slice(colonIdx + 1).trim() : cleaned
+    phases[phases.length - 1].steps.push({ leadIn, markup })
+  }
+
+  return phases.filter((phase) => phase.steps.length > 0)
 }
 
 function stepToPlainText(step: CookingStep): string {
@@ -209,7 +315,7 @@ function buildStructuredPayload(
       const segments = parseStepMarkup(markup || leadIn)
       const techniqueNote = rawStep.techniqueNote?.trim() || undefined
       const cookingStep: CookingStep = {
-        leadIn: leadIn || 'Step',
+        leadIn,
         segments,
         ...(techniqueNote ? { techniqueNote } : {}),
       }
@@ -500,21 +606,21 @@ export async function saveRecipeEdits(params: {
   const hasExistingSourceText =
     typeof existing.sourceText === 'string' && existing.sourceText.length > 0
 
-  const patch: Partial<RecipeDoc> = {
+  const patch: RecipeDocPatch = {
     title,
     ...(edits.sourceLabel !== undefined
       ? { sourceLabel: edits.sourceLabel.trim().slice(0, 200) }
       : {}),
-    ...(structured.prepTime !== undefined ? { prepTime: structured.prepTime } : {}),
-    ...(structured.cookTime !== undefined ? { cookTime: structured.cookTime } : {}),
-    ...(structured.servings !== undefined ? { servings: structured.servings } : {}),
+    prepTime: structured.prepTime ?? null,
+    cookTime: structured.cookTime ?? null,
+    servings: structured.servings ?? null,
     equipment: structured.equipment,
     tags: structured.tags,
     ingredients: structured.ingredients,
     ingredientGroups: structured.ingredientGroups,
     steps: structured.steps,
     stepGroups: structured.stepGroups,
-    ...(structured.cookingLayout ? { cookingLayout: structured.cookingLayout } : {}),
+    cookingLayout: structured.cookingLayout ?? null,
   }
 
   // Snapshot legacy recipes' original ingredients/steps into sourceText ONCE before first edit.
