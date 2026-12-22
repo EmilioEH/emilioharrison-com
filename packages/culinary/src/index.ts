@@ -1,0 +1,51 @@
+export type {
+  UnitFamily,
+  IngredientItem,
+  StructuredIngredient,
+  IngredientGroupRange,
+  StepGroupRange,
+  StepSegment,
+  CookingStep,
+  StepPhase,
+  IngredientGroupLayout,
+  CookingLayout,
+  NormalizationStatus,
+  RecipeDoc,
+  RecipeIndexEntry,
+  RecipeIndexDoc,
+  DayKey,
+  PlannedMeal,
+  WeeklyPlanDoc,
+  GrocerySourceBreakdown,
+  GroceryItem,
+  GroceryListDoc,
+  HouseholdDoc,
+  DietaryCategory,
+} from './types'
+
+export {
+  normalizeUnit,
+  convert,
+  bestDisplayUnit,
+  formatQuantity,
+  unitLabel,
+  canCombine,
+} from './units'
+export { ingredientKey } from './ingredient-names'
+export { parseIngredientLine, withMeasuredIngredients } from './ingredient-parse'
+export { gramsForIngredient } from './ingredient-weights'
+export { scaleIngredient, servingsFactor, roundQuantity } from './servings-scale'
+
+export { DEFAULT_AISLE_ORDER, classifyAisle } from './aisles'
+export { DEFAULT_PANTRY_STAPLES, isPantryStapleItem } from './pantry-staples'
+export { DIETARY_CATEGORIES, matchDietaryExclusions } from './dietary-exclusions'
+export {
+  COOKING_LAYOUT_SCHEMA,
+  parseStepMarkup,
+  formatStepMarkup,
+  scaleStepSegments,
+} from './cooking-layout'
+export { consolidateGroceryList, mergeGroceryItemsByKey } from './consolidate-grocery'
+export { GEMINI_TEXT_MODEL, normalizeRecipeCore } from './normalize-recipe-core'
+export { buildRecipeIndexEntry } from './recipe-index'
+export { assertSafeExternalUrl } from './url-safety'
