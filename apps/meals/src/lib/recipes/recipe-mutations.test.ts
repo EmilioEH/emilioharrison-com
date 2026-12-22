@@ -1,0 +1,304 @@
+import { describe, expect, it, vi } from 'vitest'
+import { createMockBackend, TEST_FAMILY_ID, TEST_USER } from '$lib/firebase/test-fixtures'
+import {
+  createManualRecipe,
+  createRecipeFromText,
+  createRecipeFromUrl,
+  savePinnedNote,
+  saveRecipeEdits,
+  triggerNormalization,
+} from './recipe-mutations'
+
+describe('recipe-mutations', () => {
+  it('snapshots legacy ingredients/steps into sourceText ONCE before first edit, mirrors top-level fields, and updates meta/recipeIndex', async () => {
+    const backend = createMockBackend()
+    const legacy = (await backend.getRecipeDoc('recipe-legacy'))!
+    expect(legacy.sourceText).toBeUndefined()
+
+    const saved = await saveRecipeEdits({
+      backend,
+      familyId: TEST_FAMILY_ID,
+      existing: legacy,
+      edits: {
+        title: 'Crispy Sheet Pan Sausage & Peppers',
+        sourceLabel: 'Family Notebook',
+        activeMinutes: 15,
+        totalMinutes: 45,
+        servings: 6,
+        equipment: ['Sheet Pan', 'Chef Knife'],
+        tags: ['Weeknight', 'Leftovers'],
+        ingredientGroups: [
+          {
+            label: 'Sheet Pan',
+            items: [
+              { name: 'italian sausage', amount: '1.5 lbs' },
+              { name: 'bell pepper', amount: '3', prep: 'sliced' },
+              { name: 'olive oil', amount: '2 tbsp' },
+            ],
+          },
+        ],
+        stepPhases: [
+          {
+            title: 'Roast',
+            steps: [
+              {
+                leadIn: 'Roast sausage and peppers',
+                markup:
+                  'Toss {{3}} sliced bell peppers and {{1.5 lbs}} Italian sausage with {{2 tbsp}} olive oil and roast until *deeply browned*.',
+                techniqueNote: 'Use a preheated sheet pan for better caramelization.',
+              },
+            ],
+          },
+        ],
+      },
+    })
+
+    // Immutable identity fields preserved
+    expect(saved.id).toBe(legacy.id)
+    expect(saved.familyId).toBe(legacy.familyId)
+    expect(saved.createdBy).toBe(legacy.createdBy)
+    expect(saved.createdAt).toBe(legacy.createdAt)
+
+    // Legacy original recipe was snapshotted ONCE into sourceText BEFORE edits replaced top-level arrays
+    expect(saved.sourceText).toBeTruthy()
+    expect(saved.sourceText).toContain('Sheet Pan Roasted Sausage & Peppers')
+    expect(saved.sourceText).toContain('1 lb italian sausage')
+    expect(saved.sourceText).toContain('2 bell peppers, sliced')
+    expect(saved.sourceText).toContain('Preheat the oven to 425°F')
+    expect(saved.sourceText).not.toContain('1.5 lbs')
+
+    // Top-level Chefboard-compatible fields mirrored from edits
+    expect(saved.title).toBe('Crispy Sheet Pan Sausage & Peppers')
+    expect(saved.prepTime).toBe(15)
+    expect(saved.cookTime).toBe(30)
+    expect(saved.servings).toBe(6)
+    expect(saved.equipment).toEqual(['Sheet Pan', 'Chef Knife'])
+    expect(saved.tags).toEqual(['Weeknight', 'Leftovers'])
+    expect(saved.ingredients).toHaveLength(3)
+    expect(saved.ingredients?.[0]).toMatchObject({
+      name: 'italian sausage',
+      quantity: 1.5,
+      unit: 'lb',
+    })
+    expect(saved.ingredientGroups).toEqual([{ header: 'Sheet Pan', startIndex: 0, endIndex: 2 }])
+    expect(saved.steps).toHaveLength(1)
+    expect(saved.steps?.[0]).toContain('Roast sausage and peppers')
+    expect(saved.stepGroups).toEqual([{ header: 'Roast', startIndex: 0, endIndex: 0 }])
+
+    // Structured cookingLayout saved with parsed StepSegments
+    expect(saved.cookingLayout?.stepPhases[0].steps[0].segments).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'amount', quantity: 1.5, unit: 'lb' }),
+        expect.objectContaining({ type: 'cue', value: 'deeply browned' }),
+      ]),
+    )
+
+    // meta/recipeIndex updated atomically
+    const indexDoc = await backend.getIndexDoc(TEST_FAMILY_ID)
+    expect(indexDoc?.recipes[legacy.id]).toMatchObject({
+      id: legacy.id,
+      title: 'Crispy Sheet Pan Sausage & Peppers',
+      activeMinutes: 15,
+      totalMinutes: 45,
+      equipment: ['Sheet Pan', 'Chef Knife'],
+      tags: ['Weeknight', 'Leftovers'],
+      hasCookingLayout: true,
+    })
+
+    // Second edit NEVER overwrites the snapshotted sourceText
+    const originalSnapshot = saved.sourceText
+    const savedAgain = await saveRecipeEdits({
+      backend,
+      familyId: TEST_FAMILY_ID,
+      existing: saved,
+      edits: {
+        title: 'Sheet Pan Sausage & Peppers v2',
+        activeMinutes: 15,
+        totalMinutes: 45,
+        servings: 6,
+        equipment: ['Sheet Pan'],
+        tags: ['Weeknight'],
+        ingredientGroups: [
+          { label: 'Sheet Pan', items: [{ name: 'italian sausage', amount: '2 lbs' }] },
+        ],
+        stepPhases: [
+          { title: 'Roast', steps: [{ leadIn: 'Roast', markup: 'Roast {{2 lbs}} sausage.' }] },
+        ],
+      },
+    })
+    expect(savedAgain.sourceText).toBe(originalSnapshot)
+  })
+
+  it('never overwrites existing sourceText on an already-captured recipe', async () => {
+    const backend = createMockBackend()
+    const chicken = (await backend.getRecipeDoc('recipe-chicken'))!
+    const originalSourceText = chicken.sourceText!
+    expect(originalSourceText.length).toBeGreaterThan(20)
+
+    const updated = await saveRecipeEdits({
+      backend,
+      familyId: TEST_FAMILY_ID,
+      existing: chicken,
+      edits: {
+        title: 'Crispy Skillet Lemon Chicken',
+        activeMinutes: 25,
+        totalMinutes: 45,
+        servings: 4,
+        equipment: ['Cast Iron Skillet'],
+        tags: ['Weeknight'],
+        ingredientGroups: [
+          {
+            label: 'Chicken',
+            items: [{ name: 'boneless chicken thighs', amount: '2 lbs' }],
+          },
+        ],
+        stepPhases: [
+          {
+            title: 'Sear',
+            steps: [
+              {
+                leadIn: 'Sear chicken',
+                markup: 'Sear {{2 lbs}} chicken until *crisp and golden*.',
+              },
+            ],
+          },
+        ],
+      },
+    })
+
+    expect(updated.sourceText).toBe(originalSourceText)
+    expect(updated.title).toBe('Crispy Skillet Lemon Chicken')
+  })
+
+  it('creates a pasted-text recipe with pending normalization and updates meta/recipeIndex', async () => {
+    const backend = createMockBackend()
+    const rawText = 'Grandma’s Braised Short Ribs\n\n3 lbs short ribs\n1 bottle red wine\nBraise 3 hours.'
+
+    const created = await createRecipeFromText({
+      backend,
+      familyId: TEST_FAMILY_ID,
+      createdBy: TEST_USER.id,
+      sourceText: rawText,
+      sourceLabel: 'Grandma’s Index Card',
+    })
+
+    expect(created.title).toBe('Grandma’s Braised Short Ribs')
+    expect(created.sourceText).toBe(rawText)
+    expect(created.sourceLabel).toBe('Grandma’s Index Card')
+    expect(created.normalizationStatus).toBe('pending')
+
+    const indexDoc = await backend.getIndexDoc(TEST_FAMILY_ID)
+    expect(indexDoc?.recipes[created.id]).toMatchObject({
+      id: created.id,
+      title: 'Grandma’s Braised Short Ribs',
+      normalizationStatus: 'pending',
+    })
+  })
+
+  it('creates a URL-imported recipe via /api/import-url and updates meta/recipeIndex', async () => {
+    const backend = createMockBackend()
+    const mockFetch = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          title: 'Roasted Carrots with Dill',
+          sourceUrl: 'https://example.com/carrots',
+          sourceLabel: 'Example Kitchen',
+          sourceText: 'Roasted Carrots with Dill\n- 1 lb carrots\n1. Roast at 425F.',
+          prepTime: 10,
+          cookTime: 25,
+          servings: 4,
+          ingredients: [{ name: 'carrots', amount: '1 lb', quantity: 1, unit: 'lb' }],
+          steps: ['Roast at 425F.'],
+          imageUrl: '/protected/meals/api/uploads/carrot.jpg',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+
+    const created = await createRecipeFromUrl({
+      backend,
+      fetchImpl: mockFetch,
+      familyId: TEST_FAMILY_ID,
+      createdBy: TEST_USER.id,
+      url: 'https://example.com/carrots',
+    })
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      '/protected/meals/api/import-url',
+      expect.objectContaining({ method: 'POST', credentials: 'include' }),
+    )
+    expect(created.title).toBe('Roasted Carrots with Dill')
+    expect(created.normalizationStatus).toBe('pending')
+    expect(created.images).toEqual(['/protected/meals/api/uploads/carrot.jpg'])
+
+    const indexDoc = await backend.getIndexDoc(TEST_FAMILY_ID)
+    expect(indexDoc?.recipes[created.id]?.title).toBe('Roasted Carrots with Dill')
+  })
+
+  it('creates a manual recipe with idle status and structured cookingLayout', async () => {
+    const backend = createMockBackend()
+    const created = await createManualRecipe({
+      backend,
+      familyId: TEST_FAMILY_ID,
+      createdBy: TEST_USER.id,
+      title: 'Simple Garlic Toast',
+      activeMinutes: 5,
+      totalMinutes: 10,
+      servings: 2,
+      equipment: ['Sheet Pan'],
+      tags: ['Quick'],
+      ingredientGroups: [
+        { label: 'Toast', items: [{ name: 'sourdough bread', amount: '2 slices' }] },
+      ],
+      stepPhases: [
+        {
+          title: 'Toast',
+          steps: [{ leadIn: 'Broil bread', markup: 'Toast {{2 slices}} bread until *golden*.' }],
+        },
+      ],
+    })
+
+    expect(created.normalizationStatus).toBe('idle')
+    expect(created.cookingLayout?.ingredientGroups).toHaveLength(1)
+    expect(created.ingredients).toHaveLength(1)
+    expect(created.steps).toHaveLength(1)
+  })
+
+  it('triggers normalization on a legacy recipe and snapshots sourceText when absent', async () => {
+    const backend = createMockBackend()
+    const legacy = (await backend.getRecipeDoc('recipe-legacy'))!
+
+    const updated = await triggerNormalization({
+      backend,
+      familyId: TEST_FAMILY_ID,
+      recipe: legacy,
+    })
+
+    expect(updated.normalizationStatus).toBe('pending')
+    expect(updated.sourceText).toContain('Sheet Pan Roasted Sausage & Peppers')
+
+    const indexDoc = await backend.getIndexDoc(TEST_FAMILY_ID)
+    expect(indexDoc?.recipes[legacy.id]?.normalizationStatus).toBe('pending')
+  })
+
+  it('saves and clears pinnedNote in recipeData', async () => {
+    const backend = createMockBackend()
+    await savePinnedNote({
+      backend,
+      familyId: TEST_FAMILY_ID,
+      recipeId: 'recipe-chicken',
+      pinnedNote: '  Kids loved extra lemon zest!  ',
+    })
+    expect((await backend.getRecipeData(TEST_FAMILY_ID, 'recipe-chicken'))?.pinnedNote).toBe(
+      'Kids loved extra lemon zest!',
+    )
+
+    await savePinnedNote({
+      backend,
+      familyId: TEST_FAMILY_ID,
+      recipeId: 'recipe-chicken',
+      pinnedNote: '   ',
+    })
+    expect((await backend.getRecipeData(TEST_FAMILY_ID, 'recipe-chicken'))?.pinnedNote).toBeNull()
+  })
+})

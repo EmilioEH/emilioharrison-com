@@ -87,6 +87,8 @@
   --bg-elevated-soft: color-mix(in srgb, var(--bg-elevated) 60%, transparent);
   --bg-elevated-subtle: color-mix(in srgb, var(--bg-elevated) 50%, transparent);
   --bg-copper-tint: color-mix(in srgb, var(--accent-copper) 10%, transparent);
+  --bg-sage-tint: color-mix(in srgb, var(--accent-sage) 12%, transparent);
+  --bg-callout: color-mix(in srgb, var(--bg-surface) 72%, var(--bg-canvas));
   --border-copper-soft: color-mix(in srgb, var(--accent-copper) 40%, transparent);
   --border-sage-soft: color-mix(in srgb, var(--accent-sage) 40%, transparent);
 
