@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { base } from '$app/paths'
   import { classifyAisle, type GroceryItem, type RecipeDoc } from '@emilio/culinary'
   import PantrySweepDialog from '$lib/components/PantrySweepDialog.svelte'
@@ -42,16 +43,17 @@
   const weekRangeLabel = $derived(formatWeekRange(activeWeekStart))
   const relativeWeekLabel = $derived(getWeekRelativeLabel(activeWeekStart, todayMonday))
 
-  const uncookedRecipeIds = $derived(
+  const uncookedIdsKey = $derived(
     Array.from(
       new Set(
         weeklyPlanStore.meals
           .filter((meal) => !meal.isCooked)
           .map((meal) => meal.recipeId),
       ),
-    ).sort(),
+    )
+      .sort()
+      .join('\0'),
   )
-  const uncookedIdsKey = $derived(uncookedRecipeIds.join('\0'))
 
   const availableAisles = $derived.by(() => {
     const seen = new Set<string>()
@@ -76,15 +78,15 @@
 
   const selectedManualAisle = $derived(manualAisleOverride ?? guessedAisle)
 
-  // Subscribe to the active week's planned recipe docs so edits & background normalizations live-sync
+  // Subscribe to the active week's planned recipe docs so edits & background normalizations live-sync.
+  // Tracks only primitive `uncookedIdsKey` so day pins or serving-scale edits never tear down listeners.
   $effect(() => {
     const ready = authStore.ready
     const familyId = authStore.familyId
     const planLoading = weeklyPlanStore.loading
-    const ids = uncookedRecipeIds
     const key = uncookedIdsKey
 
-    if (!ready || !familyId) {
+    if (!ready || !familyId || planLoading) {
       loadedRecipes = {}
       resolvedRecipeIds = []
       recipesSubKey = ''
@@ -92,10 +94,7 @@
       return
     }
 
-    if (planLoading) {
-      return
-    }
-
+    const ids = key ? key.split('\0') : []
     loadedRecipes = {}
     resolvedRecipeIds = []
     recipesSubKey = key
@@ -106,32 +105,34 @@
     }
 
     let cancelled = false
-    const backend = getMealsBackend()
+    const localRecipes: Record<string, RecipeDoc> = {}
+    const localResolved = new Set<string>()
     const unsubs: Unsubscribe[] = []
 
-    for (const id of ids) {
-      const unsub = backend.subscribeRecipe(
-        id,
-        (doc) => {
-          if (cancelled) return
-          if (doc) {
-            loadedRecipes = { ...loadedRecipes, [id]: doc }
-          } else {
-            const next = { ...loadedRecipes }
-            delete next[id]
-            loadedRecipes = next
-          }
-          if (!resolvedRecipeIds.includes(id)) {
-            resolvedRecipeIds = [...resolvedRecipeIds, id]
-          }
-        },
-        (err) => {
-          if (cancelled) return
-          recipeSubError = err.message
-        },
-      )
-      unsubs.push(unsub)
-    }
+    untrack(() => {
+      const backend = getMealsBackend()
+      for (const id of ids) {
+        const unsub = backend.subscribeRecipe(
+          id,
+          (doc) => {
+            if (cancelled) return
+            if (doc) {
+              localRecipes[id] = doc
+            } else {
+              delete localRecipes[id]
+            }
+            localResolved.add(id)
+            loadedRecipes = { ...localRecipes }
+            resolvedRecipeIds = [...localResolved]
+          },
+          (err) => {
+            if (cancelled) return
+            recipeSubError = err.message
+          },
+        )
+        unsubs.push(unsub)
+      }
+    })
 
     return () => {
       cancelled = true
@@ -145,28 +146,36 @@
   $effect(() => {
     if (!authStore.ready || !authStore.familyId) return
     if (weeklyPlanStore.loading || groceryListStore.loading) return
-    if (groceryListStore.weekStartDate !== weeklyPlanStore.weekStartDate) return
-    if (weeklyPlanStore.plan && weeklyPlanStore.plan.weekStartDate !== weeklyPlanStore.weekStartDate) {
+
+    const planWeek = weeklyPlanStore.weekStartDate
+    if (groceryListStore.weekStartDate !== planWeek) return
+    if (weeklyPlanStore.plan && weeklyPlanStore.plan.weekStartDate !== planWeek) {
       return
     }
-    if (groceryListStore.list && groceryListStore.list.weekStartDate !== weeklyPlanStore.weekStartDate) {
+    const currentList = groceryListStore.list
+    if (currentList && currentList.weekStartDate !== planWeek) {
       return
     }
     if (recipeSubError) return
-    if (recipesSubKey !== uncookedIdsKey) return
 
-    const allResolved = uncookedRecipeIds.every((id) => resolvedRecipeIds.includes(id))
+    const key = uncookedIdsKey
+    if (recipesSubKey !== key) return
+
+    const requiredIds = key ? key.split('\0') : []
+    const allResolved = requiredIds.every((id) => resolvedRecipeIds.includes(id))
     if (!allResolved) return
 
     const mealsSnapshot = weeklyPlanStore.meals
     const recipesSnapshot = loadedRecipes
     const staplesSnapshot = householdStore.pantryStaples
 
-    groceryListStore
-      .syncDerivedFromPlan(mealsSnapshot, recipesSnapshot, staplesSnapshot)
-      .catch(() => {
-        // Error surfaced via groceryListStore.error
-      })
+    untrack(() => {
+      groceryListStore
+        .syncDerivedFromPlan(mealsSnapshot, recipesSnapshot, staplesSnapshot, planWeek)
+        .catch(() => {
+          // Error surfaced via groceryListStore.error
+        })
+    })
   })
 
   const normalizingPlannedCount = $derived(

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SvelteSet } from 'svelte/reactivity'
   import { matchDietaryExclusions, type RecipeIndexEntry } from '@emilio/culinary'
   import Dialog from '$lib/components/Dialog.svelte'
   import { formatWeekRange } from '$lib/recipes/grocery-sync'
@@ -24,7 +25,7 @@
   let maxActiveMinutes = $state<number | null>(null)
   let selectedEquipment = $state<string | null>(null)
   let hideExcluded = $state(false)
-  let busyRecipeId = $state<string | null>(null)
+  const busyRecipeIds = new SvelteSet<string>()
   let actionError = $state<string | null>(null)
 
   const plannedRecipeIds = $derived(new Set(weeklyPlanStore.meals.map((meal) => meal.recipeId)))
@@ -121,16 +122,19 @@
 
   async function toggleRecipe(recipeId: string) {
     actionError = null
-    busyRecipeId = recipeId
+    const editedWeek = weeklyPlanStore.weekStartDate
+    busyRecipeIds.add(recipeId)
     try {
       const nextMeals = plannedRecipeIds.has(recipeId)
         ? await weeklyPlanStore.removeMeal(recipeId)
         : await weeklyPlanStore.addMeal(recipeId)
-      groceryListStore.syncFromPlan(nextMeals, householdStore.pantryStaples).catch(() => {})
+      groceryListStore
+        .syncFromPlan(nextMeals, householdStore.pantryStaples, editedWeek)
+        .catch(() => {})
     } catch (err) {
       actionError = err instanceof Error ? err.message : 'Could not update weekly lineup.'
     } finally {
-      busyRecipeId = null
+      busyRecipeIds.delete(recipeId)
     }
   }
 </script>
@@ -224,7 +228,7 @@
       {#if hasFilters}
         <button
           type="button"
-          class="min-h-[44px] px-2 text-xs font-medium text-sage underline-offset-4 hover:underline"
+          class="min-h-[44px] min-w-[44px] px-2 text-xs font-medium text-sage underline-offset-4 hover:underline"
           onclick={clearFilters}
         >
           Clear
@@ -270,7 +274,7 @@
           <li>
             <button
               type="button"
-              disabled={busyRecipeId === entry.id}
+              disabled={busyRecipeIds.has(entry.id)}
               aria-pressed={plannedRecipeIds.has(entry.id)}
               class="flex min-h-[64px] w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border p-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper disabled:cursor-not-allowed disabled:opacity-60 {plannedRecipeIds.has(entry.id)
                 ? 'border-sage-soft bg-sage-tint'

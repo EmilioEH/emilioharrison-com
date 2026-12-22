@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SvelteSet } from 'svelte/reactivity'
   import { base } from '$app/paths'
   import {
     formatQuantity,
@@ -58,7 +59,7 @@
   ] as const
 
   let drawerOpen = $state(false)
-  let busyRecipeId = $state<string | null>(null)
+  const busyRecipeIds = new SvelteSet<string>()
   let actionError = $state<string | null>(null)
 
   const todayMonday = getMondayIso()
@@ -121,61 +122,66 @@
     return MULTIPLIER_PRESETS.some((preset) => Math.abs(preset.value - value) < 1e-6)
   }
 
-  function syncGroceriesInBackground(nextMeals: PlannedMeal[]) {
-    groceryListStore.syncFromPlan(nextMeals, householdStore.pantryStaples).catch(() => {
-      // Shop will also reconcile on load if background sync hits a transient network error.
-    })
+  function syncGroceriesInBackground(nextMeals: PlannedMeal[], editedWeek: string) {
+    groceryListStore
+      .syncFromPlan(nextMeals, householdStore.pantryStaples, editedWeek)
+      .catch(() => {
+        // Shop will also reconcile on load if background sync hits a transient network error.
+      })
   }
 
   async function handleDayChange(recipeId: string, rawValue: string) {
     actionError = null
-    busyRecipeId = recipeId
+    busyRecipeIds.add(recipeId)
     try {
       const nextDay = (rawValue || null) as DayKey | null
       await weeklyPlanStore.setDay(recipeId, nextDay)
     } catch (err) {
       actionError = err instanceof Error ? err.message : 'Could not update pinned day.'
     } finally {
-      busyRecipeId = null
+      busyRecipeIds.delete(recipeId)
     }
   }
 
   async function handleMultiplierChange(recipeId: string, multiplier: number) {
     actionError = null
-    busyRecipeId = recipeId
+    const editedWeek = weeklyPlanStore.weekStartDate
+    busyRecipeIds.add(recipeId)
     try {
       const nextMeals = await weeklyPlanStore.setMultiplier(recipeId, multiplier)
-      syncGroceriesInBackground(nextMeals)
+      syncGroceriesInBackground(nextMeals, editedWeek)
     } catch (err) {
       actionError = err instanceof Error ? err.message : 'Could not update servings scale.'
     } finally {
-      busyRecipeId = null
+      busyRecipeIds.delete(recipeId)
     }
   }
 
   async function handleToggleCooked(recipeId: string) {
     actionError = null
-    busyRecipeId = recipeId
+    const editedWeek = weeklyPlanStore.weekStartDate
+    busyRecipeIds.add(recipeId)
     try {
       const nextMeals = await weeklyPlanStore.toggleCooked(recipeId)
-      syncGroceriesInBackground(nextMeals)
+      syncGroceriesInBackground(nextMeals, editedWeek)
     } catch (err) {
       actionError = err instanceof Error ? err.message : 'Could not update cooked status.'
     } finally {
-      busyRecipeId = null
+      busyRecipeIds.delete(recipeId)
     }
   }
 
   async function handleRemoveMeal(recipeId: string) {
     actionError = null
-    busyRecipeId = recipeId
+    const editedWeek = weeklyPlanStore.weekStartDate
+    busyRecipeIds.add(recipeId)
     try {
       const nextMeals = await weeklyPlanStore.removeMeal(recipeId)
-      syncGroceriesInBackground(nextMeals)
+      syncGroceriesInBackground(nextMeals, editedWeek)
     } catch (err) {
       actionError = err instanceof Error ? err.message : 'Could not remove meal from lineup.'
     } finally {
-      busyRecipeId = null
+      busyRecipeIds.delete(recipeId)
     }
   }
 </script>
@@ -402,7 +408,7 @@
                 <div class="flex items-start justify-between gap-3">
                   <a
                     href="{base}/recipes/{meal.recipeId}?scale={meal.servingsMultiplier}"
-                    class="group flex min-w-0 flex-1 items-center gap-3.5 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
+                    class="group flex min-h-[44px] min-w-0 flex-1 items-center gap-3.5 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
                   >
                     {#if thumbSrc}
                       <img
@@ -462,7 +468,7 @@
 
                   <button
                     type="button"
-                    disabled={busyRecipeId === meal.recipeId}
+                    disabled={busyRecipeIds.has(meal.recipeId)}
                     aria-label="Remove {title} from lineup"
                     class="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface hover:text-copper focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper disabled:opacity-50"
                     onclick={() => handleRemoveMeal(meal.recipeId)}
@@ -494,7 +500,7 @@
                     </label>
                     <select
                       id="day-pin-{meal.recipeId}"
-                      disabled={busyRecipeId === meal.recipeId}
+                      disabled={busyRecipeIds.has(meal.recipeId)}
                       value={meal.day ?? ''}
                       onchange={(e) => handleDayChange(meal.recipeId, e.currentTarget.value)}
                       class="min-h-[44px] cursor-pointer rounded-xl border border-gold bg-canvas px-3 text-xs font-medium text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper disabled:opacity-50"
@@ -513,7 +519,7 @@
                       {#each MULTIPLIER_PRESETS as preset (preset.value)}
                         <button
                           type="button"
-                          disabled={busyRecipeId === meal.recipeId}
+                          disabled={busyRecipeIds.has(meal.recipeId)}
                           aria-pressed={Math.abs(meal.servingsMultiplier - preset.value) < 1e-6}
                           class="min-h-[44px] min-w-[44px] px-2.5 text-xs font-semibold tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-copper disabled:opacity-50 {Math.abs(meal.servingsMultiplier - preset.value) < 1e-6
                             ? 'bg-copper text-[#faf5e8]'
@@ -529,7 +535,7 @@
                   <!-- Cooked Toggle -->
                   <button
                     type="button"
-                    disabled={busyRecipeId === meal.recipeId}
+                    disabled={busyRecipeIds.has(meal.recipeId)}
                     aria-pressed={meal.isCooked}
                     class="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-sage-soft bg-canvas px-4 text-xs font-semibold text-sage transition-colors hover:bg-sage-tint focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper disabled:opacity-50"
                     onclick={() => handleToggleCooked(meal.recipeId)}
@@ -573,7 +579,7 @@
             >
               <a
                 href="{base}/recipes/{meal.recipeId}?scale={meal.servingsMultiplier}"
-                class="min-w-0 flex-1 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
+                class="inline-flex min-h-[44px] min-w-0 flex-1 items-center rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
               >
                 <div class="flex flex-wrap items-center gap-2">
                   <span
@@ -612,7 +618,7 @@
               <div class="flex items-center gap-1.5">
                 <button
                   type="button"
-                  disabled={busyRecipeId === meal.recipeId}
+                  disabled={busyRecipeIds.has(meal.recipeId)}
                   class="min-h-[44px] rounded-full border border-gold bg-canvas px-3.5 text-xs font-medium text-muted transition-colors hover:bg-surface hover:text-heading focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper disabled:opacity-50"
                   onclick={() => handleToggleCooked(meal.recipeId)}
                 >
@@ -620,7 +626,7 @@
                 </button>
                 <button
                   type="button"
-                  disabled={busyRecipeId === meal.recipeId}
+                  disabled={busyRecipeIds.has(meal.recipeId)}
                   aria-label="Remove {title} from lineup"
                   class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-muted transition-colors hover:bg-surface hover:text-copper focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper disabled:opacity-50"
                   onclick={() => handleRemoveMeal(meal.recipeId)}

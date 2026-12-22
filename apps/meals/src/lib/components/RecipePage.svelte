@@ -174,11 +174,14 @@
   async function handleTogglePlan() {
     planBusy = true
     actionError = null
+    const editedWeek = weeklyPlanStore.weekStartDate
     try {
       const nextMeals = inPlan
         ? await weeklyPlanStore.removeMeal(recipe.id)
         : await weeklyPlanStore.addMeal(recipe.id, null, multiplier)
-      groceryListStore.syncFromPlan(nextMeals, householdStore.pantryStaples).catch(() => {})
+      groceryListStore
+        .syncFromPlan(nextMeals, householdStore.pantryStaples, editedWeek)
+        .catch(() => {})
     } catch (err) {
       actionError = err instanceof Error ? err.message : 'Could not update weekly plan.'
     } finally {
