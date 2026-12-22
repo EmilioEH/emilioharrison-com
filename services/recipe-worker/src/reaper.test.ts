@@ -22,16 +22,21 @@ describe('isStale', () => {
 })
 
 describe('sweepStuckJobs', () => {
-  it('sweeps both queues', async () => {
+  it('sweeps all three queues and logs rescued counts', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const store = {
       reapStuckGrocery: vi.fn(async () => 1),
       reapStuckImports: vi.fn(async () => 2),
+      reapStuckNormalizations: vi.fn(async () => 3),
     } as unknown as WorkerStore
 
     await sweepStuckJobs(store, 600_000, 1234)
 
     expect(store.reapStuckGrocery).toHaveBeenCalledWith(600_000, 1234)
     expect(store.reapStuckImports).toHaveBeenCalledWith(600_000, 1234)
+    expect(store.reapStuckNormalizations).toHaveBeenCalledWith(600_000, 1234)
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('3 stuck normalization job(s)'))
+    warnSpy.mockRestore()
   })
 
   it('does not throw when the reaper query fails', async () => {
@@ -40,22 +45,43 @@ describe('sweepStuckJobs', () => {
         throw new Error('firestore blip')
       }),
       reapStuckImports: vi.fn(async () => 0),
+      reapStuckNormalizations: vi.fn(async () => 0),
     } as unknown as WorkerStore
 
     await expect(sweepStuckJobs(store, 600_000, Date.now())).resolves.toBeUndefined()
     expect(store.reapStuckGrocery).toHaveBeenCalledWith(600_000, expect.any(Number))
   })
 
-  it('still sweeps imports when the grocery sweep throws — one queue must not strand the other', async () => {
+  it('still sweeps imports and normalizations when the grocery sweep throws — one queue must not strand the others', async () => {
     const store = {
       reapStuckGrocery: vi.fn(async () => {
         throw new Error('firestore blip')
       }),
       reapStuckImports: vi.fn(async () => 1),
+      reapStuckNormalizations: vi.fn(async () => 2),
     } as unknown as WorkerStore
 
     await sweepStuckJobs(store, 600_000, Date.now())
 
     expect(store.reapStuckImports).toHaveBeenCalled()
+    expect(store.reapStuckNormalizations).toHaveBeenCalled()
+  })
+
+  it('does not throw when normalization sweep throws and still sweeps earlier queues', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const store = {
+      reapStuckGrocery: vi.fn(async () => 0),
+      reapStuckImports: vi.fn(async () => 0),
+      reapStuckNormalizations: vi.fn(async () => {
+        throw new Error('normalization query failed')
+      }),
+    } as unknown as WorkerStore
+
+    await expect(sweepStuckJobs(store, 600_000, Date.now())).resolves.toBeUndefined()
+    expect(errorSpy).toHaveBeenCalledWith(
+      '[worker] reaper normalization sweep failed:',
+      expect.any(Error),
+    )
+    errorSpy.mockRestore()
   })
 })

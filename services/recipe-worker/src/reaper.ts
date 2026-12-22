@@ -20,9 +20,9 @@ export function isStale(
 }
 
 /**
- * One reaper sweep: flip grocery and photo-import docs stuck in `processing` past the deadline to
- * `error`. Never throws — a failed sweep just logs and the next tick retries. The two queues are
- * swept independently so one failing query can't stop the other from being rescued.
+ * One reaper sweep: flip grocery, photo-import, and recipe-normalization docs stuck in `processing`
+ * past the deadline to `error`. Never throws — a failed sweep just logs and the next tick retries.
+ * Each queue is swept independently so one failing query can't stop the others from being rescued.
  */
 export async function sweepStuckJobs(
   store: WorkerStore,
@@ -45,5 +45,14 @@ export async function sweepStuckJobs(
     }
   } catch (e) {
     console.error('[worker] reaper import sweep failed:', e)
+  }
+
+  try {
+    const normalizations = await store.reapStuckNormalizations(deadlineMs, now)
+    if (normalizations > 0) {
+      console.warn(`[worker] reaper flipped ${normalizations} stuck normalization job(s) to error`)
+    }
+  } catch (e) {
+    console.error('[worker] reaper normalization sweep failed:', e)
   }
 }
