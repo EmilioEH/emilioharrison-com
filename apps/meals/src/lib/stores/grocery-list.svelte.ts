@@ -1,14 +1,13 @@
 import {
   classifyAisle,
-  consolidateGroceryList,
   ingredientKey,
-  mergeGroceryItemsByKey,
   type GroceryItem,
   type GroceryListDoc,
   type PlannedMeal,
   type RecipeDoc,
 } from '@emilio/culinary'
 import { getMealsBackend, isValidWeekId, type Unsubscribe } from '$lib/firebase/client'
+import { buildGroceryPatch, fetchPlannedRecipes } from '$lib/recipes/grocery-sync'
 import { getMondayIso } from './weekly-plan.svelte'
 
 let activeFamilyId = $state<string | null>(null)
@@ -24,6 +23,7 @@ const items = $derived<GroceryItem[]>(
 )
 
 let unsubList: Unsubscribe | null = null
+let syncRequestSeq = 0
 
 function clearListener() {
   unsubList?.()
@@ -33,9 +33,10 @@ function clearListener() {
 function subscribe() {
   clearListener()
   error = null
+  list = null
+  syncRequestSeq += 1
 
   if (!activeFamilyId) {
-    list = null
     loading = false
     return
   }
@@ -71,6 +72,7 @@ function bind(familyId: string | null, isoMonday?: string) {
 
 function reset() {
   clearListener()
+  syncRequestSeq += 1
   activeFamilyId = null
   weekStartDate = getMondayIso()
   list = null
@@ -144,6 +146,39 @@ async function setPantrySkipped(key: string, skipped: boolean): Promise<void> {
     )
   } catch (err) {
     error = err instanceof Error ? err.message : 'Failed to update pantry item.'
+    throw err
+  }
+}
+
+async function setPantrySweepBatch(
+  updates: ReadonlyArray<{ key: string; skipped: boolean }>,
+): Promise<void> {
+  if (!activeFamilyId) {
+    throw new Error('Cannot update pantry status without an active household.')
+  }
+  const now = new Date().toISOString()
+  const fields = updates
+    .filter((entry) => Boolean(list?.itemsByKey[entry.key]))
+    .map((entry) => ({
+      key: entry.key,
+      fields: {
+        isPantrySkipped: entry.skipped,
+        pantrySweepReviewed: true,
+        updatedAt: now,
+      },
+    }))
+  if (fields.length === 0) return
+
+  error = null
+  try {
+    await getMealsBackend().applyGroceryPatch(
+      activeFamilyId,
+      weekStartDate,
+      { fields },
+      list,
+    )
+  } catch (err) {
+    error = err instanceof Error ? err.message : 'Failed to update pantry items.'
     throw err
   }
 }
@@ -230,30 +265,9 @@ async function syncDerivedFromPlan(
     throw new Error('Cannot sync grocery list without an active household.')
   }
 
-  const planMeals: Array<{ recipe: RecipeDoc; servingsMultiplier: number; isCooked: boolean }> = []
-  for (const meal of meals) {
-    const recipe = recipesById[meal.recipeId]
-    if (!recipe) continue
-    planMeals.push({
-      recipe,
-      servingsMultiplier: meal.servingsMultiplier,
-      isCooked: meal.isCooked,
-    })
-  }
-
-  const derived = consolidateGroceryList(planMeals, { householdStaples: staples })
-  const { nextItemsByKey, changedKeys, removedKeys } = mergeGroceryItemsByKey(
-    list?.itemsByKey,
-    derived,
-  )
-
-  if (changedKeys.length === 0 && removedKeys.length === 0 && list !== null) {
+  const patch = buildGroceryPatch(list?.itemsByKey, meals, recipesById, staples)
+  if (!patch.hasChanges) {
     return
-  }
-
-  const setMap: Record<string, GroceryItem> = {}
-  for (const key of changedKeys) {
-    setMap[key] = nextItemsByKey[key]
   }
 
   error = null
@@ -262,8 +276,8 @@ async function syncDerivedFromPlan(
       activeFamilyId,
       weekStartDate,
       {
-        ...(changedKeys.length > 0 ? { set: setMap } : {}),
-        ...(removedKeys.length > 0 ? { remove: removedKeys } : {}),
+        ...(patch.set ? { set: patch.set } : {}),
+        ...(patch.remove ? { remove: patch.remove } : {}),
       },
       list,
     )
@@ -271,6 +285,32 @@ async function syncDerivedFromPlan(
     error = err instanceof Error ? err.message : 'Failed to sync grocery list.'
     throw err
   }
+}
+
+/**
+ * Fetches the active week's uncooked planned recipes (3–7 docs) and applies a targeted
+ * atomic grocery patch. Ignores stale completions if the active week or a newer sync supersedes it.
+ */
+async function syncFromPlan(
+  meals: readonly PlannedMeal[],
+  staples: readonly string[],
+): Promise<void> {
+  const familyId = activeFamilyId
+  const targetWeek = weekStartDate
+  if (!familyId) return
+
+  const requestId = ++syncRequestSeq
+  const recipesById = await fetchPlannedRecipes(meals)
+
+  if (
+    requestId !== syncRequestSeq ||
+    activeFamilyId !== familyId ||
+    weekStartDate !== targetWeek
+  ) {
+    return
+  }
+
+  await syncDerivedFromPlan(meals, recipesById, staples)
 }
 
 export const groceryListStore = {
@@ -294,7 +334,9 @@ export const groceryListStore = {
   setWeek,
   setChecked,
   setPantrySkipped,
+  setPantrySweepBatch,
   addManualItem,
   removeManualItem,
   syncDerivedFromPlan,
+  syncFromPlan,
 }

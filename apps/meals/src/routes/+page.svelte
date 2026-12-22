@@ -2,6 +2,7 @@
   import { matchDietaryExclusions, type RecipeIndexEntry } from '@emilio/culinary'
   import CaptureDialog from '$lib/components/CaptureDialog.svelte'
   import RecipeCard from '$lib/components/RecipeCard.svelte'
+  import { groceryListStore } from '$lib/stores/grocery-list.svelte'
   import { householdStore } from '$lib/stores/household.svelte'
   import { recipeIndexStore } from '$lib/stores/recipe-index.svelte'
   import { weeklyPlanStore } from '$lib/stores/weekly-plan.svelte'
@@ -140,11 +141,10 @@
     planError = null
     busyRecipeId = recipeId
     try {
-      if (plannedRecipeIds.has(recipeId)) {
-        await weeklyPlanStore.removeMeal(recipeId)
-      } else {
-        await weeklyPlanStore.addMeal(recipeId)
-      }
+      const nextMeals = plannedRecipeIds.has(recipeId)
+        ? await weeklyPlanStore.removeMeal(recipeId)
+        : await weeklyPlanStore.addMeal(recipeId)
+      groceryListStore.syncFromPlan(nextMeals, householdStore.pantryStaples).catch(() => {})
     } catch (err) {
       planError = err instanceof Error ? err.message : 'Could not update weekly plan.'
     } finally {

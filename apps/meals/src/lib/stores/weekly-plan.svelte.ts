@@ -31,9 +31,9 @@ function clearListener() {
 function subscribe() {
   clearListener()
   error = null
+  plan = null
 
   if (!activeFamilyId) {
-    plan = null
     loading = false
     return
   }
@@ -85,13 +85,14 @@ function setWeek(isoMonday: string) {
   subscribe()
 }
 
-async function persistMeals(nextMeals: PlannedMeal[]): Promise<void> {
+async function persistMeals(nextMeals: PlannedMeal[]): Promise<PlannedMeal[]> {
   if (!activeFamilyId) {
     throw new Error('Cannot save weekly plan without an active household.')
   }
   error = null
   try {
     await getMealsBackend().saveWeeklyPlan(activeFamilyId, weekStartDate, nextMeals)
+    return nextMeals
   } catch (err) {
     error = err instanceof Error ? err.message : 'Failed to save weekly plan.'
     throw err
@@ -102,14 +103,14 @@ async function addMeal(
   recipeId: string,
   day: DayKey | null = null,
   servingsMultiplier = 1,
-): Promise<void> {
+): Promise<PlannedMeal[]> {
   const current = plan?.meals ?? []
   const existing = current.find((meal) => meal.recipeId === recipeId)
   if (existing) {
     if (day !== null && existing.day !== day) {
-      await setDay(recipeId, day)
+      return setDay(recipeId, day)
     }
-    return
+    return current
   }
   const safeMultiplier =
     Number.isFinite(servingsMultiplier) && servingsMultiplier > 0
@@ -125,41 +126,41 @@ async function addMeal(
       addedAt: new Date().toISOString(),
     },
   ]
-  await persistMeals(next)
+  return persistMeals(next)
 }
 
-async function removeMeal(recipeId: string): Promise<void> {
+async function removeMeal(recipeId: string): Promise<PlannedMeal[]> {
   const current = plan?.meals ?? []
   const next = current.filter((meal) => meal.recipeId !== recipeId)
-  if (next.length === current.length) return
-  await persistMeals(next)
+  if (next.length === current.length) return current
+  return persistMeals(next)
 }
 
-async function setDay(recipeId: string, day: DayKey | null): Promise<void> {
+async function setDay(recipeId: string, day: DayKey | null): Promise<PlannedMeal[]> {
   const current = plan?.meals ?? []
-  if (!current.some((meal) => meal.recipeId === recipeId)) return
+  if (!current.some((meal) => meal.recipeId === recipeId)) return current
   const next = current.map((meal) => (meal.recipeId === recipeId ? { ...meal, day } : meal))
-  await persistMeals(next)
+  return persistMeals(next)
 }
 
-async function setMultiplier(recipeId: string, multiplier: number): Promise<void> {
+async function setMultiplier(recipeId: string, multiplier: number): Promise<PlannedMeal[]> {
   const current = plan?.meals ?? []
-  if (!current.some((meal) => meal.recipeId === recipeId)) return
+  if (!current.some((meal) => meal.recipeId === recipeId)) return current
   const safeMultiplier =
     Number.isFinite(multiplier) && multiplier > 0 ? Math.min(multiplier, 100) : 1
   const next = current.map((meal) =>
     meal.recipeId === recipeId ? { ...meal, servingsMultiplier: safeMultiplier } : meal,
   )
-  await persistMeals(next)
+  return persistMeals(next)
 }
 
-async function toggleCooked(recipeId: string): Promise<void> {
+async function toggleCooked(recipeId: string): Promise<PlannedMeal[]> {
   const current = plan?.meals ?? []
-  if (!current.some((meal) => meal.recipeId === recipeId)) return
+  if (!current.some((meal) => meal.recipeId === recipeId)) return current
   const next = current.map((meal) =>
     meal.recipeId === recipeId ? { ...meal, isCooked: !meal.isCooked } : meal,
   )
-  await persistMeals(next)
+  return persistMeals(next)
 }
 
 export const weeklyPlanStore = {

@@ -6,6 +6,7 @@
   import { savePinnedNote, triggerNormalization } from '$lib/recipes/recipe-mutations'
   import { formatMinutesLabel, toRenderableRecipe } from '$lib/recipes/recipe-view-model'
   import { authStore } from '$lib/stores/auth.svelte'
+  import { groceryListStore } from '$lib/stores/grocery-list.svelte'
   import { householdStore } from '$lib/stores/household.svelte'
   import { weeklyPlanStore } from '$lib/stores/weekly-plan.svelte'
   import OriginalTextDrawer from './OriginalTextDrawer.svelte'
@@ -174,11 +175,10 @@
     planBusy = true
     actionError = null
     try {
-      if (inPlan) {
-        await weeklyPlanStore.removeMeal(recipe.id)
-      } else {
-        await weeklyPlanStore.addMeal(recipe.id, null, multiplier)
-      }
+      const nextMeals = inPlan
+        ? await weeklyPlanStore.removeMeal(recipe.id)
+        : await weeklyPlanStore.addMeal(recipe.id, null, multiplier)
+      groceryListStore.syncFromPlan(nextMeals, householdStore.pantryStaples).catch(() => {})
     } catch (err) {
       actionError = err instanceof Error ? err.message : 'Could not update weekly plan.'
     } finally {
