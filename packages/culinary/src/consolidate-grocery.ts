@@ -347,32 +347,108 @@ export function consolidateGroceryList(
     })
 }
 
-function quantityDelta(prev: GroceryItem, next: GroceryItem): { increased: boolean; deltaText?: string } {
-  if (
-    typeof prev.quantity !== 'number' ||
-    typeof next.quantity !== 'number' ||
-    !Number.isFinite(prev.quantity) ||
-    !Number.isFinite(next.quantity)
-  ) {
-    return { increased: false }
+function addedBreakdownDeltaText(
+  prev: readonly GrocerySourceBreakdown[],
+  next: readonly GrocerySourceBreakdown[],
+): string | undefined {
+  const remaining = new Map<string, number>()
+  for (const src of prev) {
+    const id = `${src.recipeId}\0${src.amountText}`
+    remaining.set(id, (remaining.get(id) ?? 0) + 1)
   }
-
-  if (prev.unit === next.unit) {
-    const diff = next.quantity - prev.quantity
-    if (diff > 1e-6) {
-      return { increased: true, deltaText: `+${formatAmount(diff, next.unit)}` }
+  const added: GrocerySourceBreakdown[] = []
+  for (const src of next) {
+    const id = `${src.recipeId}\0${src.amountText}`
+    const count = remaining.get(id) ?? 0
+    if (count > 0) {
+      remaining.set(id, count - 1)
+    } else {
+      added.push(src)
     }
-    return { increased: false }
   }
+  if (added.length === 1 && added[0].amountText.trim()) {
+    return `+${added[0].amountText.trim()}`
+  }
+  return undefined
+}
 
-  if (prev.unit && next.unit && prev.family && prev.family === next.family) {
-    const prevInNext = convert(prev.quantity, prev.unit, next.unit)
-    if (prevInNext !== null) {
-      const diff = next.quantity - prevInNext
+function toGramsWithDensity(
+  quantity: number,
+  unit: string,
+  family: UnitFamily,
+  gramsPerCup: number,
+): number | null {
+  if (family === 'weight') return convert(quantity, unit, 'g')
+  if (family === 'volume') {
+    const cups = convert(quantity, unit, 'cup')
+    return cups !== null ? cups * gramsPerCup : null
+  }
+  return null
+}
+
+function quantityDelta(prev: GroceryItem, next: GroceryItem): { increased: boolean; deltaText?: string } {
+  const hasPrevQty = typeof prev.quantity === 'number' && Number.isFinite(prev.quantity)
+  const hasNextQty = typeof next.quantity === 'number' && Number.isFinite(next.quantity)
+
+  if (hasPrevQty && hasNextQty) {
+    if (prev.unit === next.unit) {
+      const diff = next.quantity! - prev.quantity!
       if (diff > 1e-6) {
         return { increased: true, deltaText: `+${formatAmount(diff, next.unit)}` }
       }
+      return { increased: false }
     }
+
+    if (prev.unit && next.unit && prev.family && prev.family === next.family) {
+      const prevInNext = convert(prev.quantity!, prev.unit, next.unit)
+      if (prevInNext !== null) {
+        const diff = next.quantity! - prevInNext
+        if (diff > 1e-6) {
+          return { increased: true, deltaText: `+${formatAmount(diff, next.unit)}` }
+        }
+        return { increased: false }
+      }
+    }
+
+    const gramsPerCup = GRAMS_PER_CUP[next.key] ?? GRAMS_PER_CUP[prev.key]
+    if (
+      gramsPerCup &&
+      prev.unit &&
+      next.unit &&
+      prev.family &&
+      next.family &&
+      ((prev.family === 'volume' && next.family === 'weight') ||
+        (prev.family === 'weight' && next.family === 'volume'))
+    ) {
+      const prevGrams = toGramsWithDensity(prev.quantity!, prev.unit, prev.family, gramsPerCup)
+      const nextGrams = toGramsWithDensity(next.quantity!, next.unit, next.family, gramsPerCup)
+      if (prevGrams !== null && nextGrams !== null) {
+        const diffGrams = nextGrams - prevGrams
+        if (diffGrams > 0.5) {
+          const roundedGrams =
+            diffGrams < 100 ? Math.round(diffGrams) : Math.round(diffGrams / 5) * 5
+          if (next.family === 'weight') {
+            const diffInNext = convert(roundedGrams, 'g', next.unit)
+            if (diffInNext !== null) {
+              return { increased: true, deltaText: `+${formatAmount(diffInNext, next.unit)}` }
+            }
+          }
+          return { increased: true, deltaText: `+${formatAmount(roundedGrams, 'g')}` }
+        }
+        return { increased: false }
+      }
+    }
+  }
+
+  // Fallback for mixed/unbridged items or incomparable unit families: uncheck when new sources
+  // were added to an item (or when amountText changed alongside a newly added recipeId).
+  const hasAddedSource = next.sourceBreakdown.length > prev.sourceBreakdown.length
+  const hasNewRecipeWithAmountChange =
+    next.amountText !== prev.amountText &&
+    next.sourceRecipeIds.some((id) => !prev.sourceRecipeIds.includes(id))
+  if (hasAddedSource || hasNewRecipeWithAmountChange) {
+    const deltaText = addedBreakdownDeltaText(prev.sourceBreakdown, next.sourceBreakdown)
+    return { increased: true, ...(deltaText ? { deltaText } : {}) }
   }
 
   return { increased: false }

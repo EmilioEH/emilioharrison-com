@@ -180,15 +180,21 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-function matchesKeyword(haystack: string, keyword: string): boolean {
+function matchesKeyword(haystack: string, keyword: string, ignoreFreeNegation = false): boolean {
   if (!haystack || !keyword) return false
   const kwKey = ingredientKey(keyword)
   if (!kwKey) return false
-  if (kwKey === 'butter' && NON_DAIRY_BUTTERS.test(haystack)) {
-    const withoutNonDairy = haystack.replace(NON_DAIRY_BUTTERS, ' ')
-    return new RegExp(`\\b${escapeRegExp(kwKey)}\\b`, 'i').test(withoutNonDairy)
+  let target = haystack
+  if (ignoreFreeNegation) {
+    target = target.replace(
+      new RegExp(`\\b${escapeRegExp(kwKey)}s?(?:-|\\s+)free\\b`, 'gi'),
+      ' ',
+    )
   }
-  return new RegExp(`\\b${escapeRegExp(kwKey)}\\b`, 'i').test(haystack)
+  if (kwKey === 'butter' && NON_DAIRY_BUTTERS.test(target)) {
+    target = target.replace(NON_DAIRY_BUTTERS, ' ')
+  }
+  return new RegExp(`\\b${escapeRegExp(kwKey)}\\b`, 'i').test(target)
 }
 
 /**
@@ -225,11 +231,13 @@ export function matchDietaryExclusions(
     const hitAllergen = normalizedAllergens.some(
       (a) => a === lookup || (category ? a === category.id.toLowerCase() : false),
     )
-    const hitTag = normalizedTags.some((tag) =>
-      category
-        ? tag === lookup || tag === category.id.toLowerCase() || keywords.some((kw) => matchesKeyword(tag, kw))
-        : matchesKeyword(tag, exclusion),
-    )
+    const hitTag = normalizedTags.some((tag) => {
+      if (category) {
+        if (tag === lookup || tag === category.id.toLowerCase()) return true
+        return keywords.some((kw) => matchesKeyword(tag, kw, true))
+      }
+      return matchesKeyword(tag, exclusion, true)
+    })
     const hitIngredient = normalizedIngredients.some((ing) =>
       keywords.some((kw) => matchesKeyword(ing, kw)),
     )

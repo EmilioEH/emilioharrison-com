@@ -44,6 +44,13 @@ describe('cooking-layout', () => {
       { type: 'amount', value: '1 cup', quantity: 1, unit: 'cup', family: 'volume' },
       { type: 'text', value: ' stock.' },
     ])
+
+    const bareCount = parseStepMarkup('Crack {{2}} eggs.')
+    expect(scaleStepSegments(bareCount, 2)).toEqual([
+      { type: 'text', value: 'Crack ' },
+      { type: 'amount', value: '4', quantity: 4, unit: 'piece', family: 'count' },
+      { type: 'text', value: ' eggs.' },
+    ])
   })
 
   it('handles malformed unclosed markup without throwing or dropping prose', () => {

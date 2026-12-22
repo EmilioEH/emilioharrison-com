@@ -103,6 +103,38 @@ describe('normalizeRecipeCore', () => {
     )
   })
 
+  it('omits internal piece unit label for bare-count inline markup', async () => {
+    const gemini = mockGemini({
+      equipment: [],
+      tags: [],
+      allergens: ['Eggs'],
+      ingredientGroups: [
+        {
+          label: 'Main',
+          items: [{ name: 'eggs', amount: '2', quantity: 2, unit: 'piece', aisle: 'Dairy & Eggs' }],
+        },
+      ],
+      stepPhases: [
+        {
+          title: 'Cook',
+          steps: [{ leadIn: 'Crack', markup: 'Crack {{2}} eggs into the bowl.' }],
+        },
+      ],
+    })
+
+    const result = await normalizeRecipeCore(
+      gemini,
+      { sourceText: 'Crack 2 eggs into the bowl.' },
+      { timeoutMs: 5000 },
+    )
+
+    expect(result.cookingLayout.stepPhases[0].steps[0].segments).toEqual([
+      { type: 'text', value: 'Crack ' },
+      { type: 'amount', value: '2', quantity: 2, unit: 'piece', family: 'count' },
+      { type: 'text', value: ' eggs into the bowl.' },
+    ])
+  })
+
   it('rejects empty ingredientGroups or stepPhases', async () => {
     const gemini = mockGemini({
       equipment: [],

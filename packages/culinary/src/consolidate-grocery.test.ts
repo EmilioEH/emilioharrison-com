@@ -297,4 +297,77 @@ describe('mergeGroceryItemsByKey', () => {
     expect(result.nextItemsByKey['carrot']).toBeUndefined()
     expect(result.removedKeys).toEqual(['carrot'])
   })
+
+  it('unchecks checked items when a second meal causes a cross-family bridged or mixed-unit increase', () => {
+    const previous: Record<string, GroceryItem> = {
+      'all purpose flour': baseItem({
+        key: 'all purpose flour',
+        name: 'all purpose flour',
+        displayName: 'all-purpose flour',
+        aisle: 'Pantry',
+        quantity: 1,
+        unit: 'cup',
+        family: 'volume',
+        amountText: '1 cup',
+        sourceRecipeIds: ['r1'],
+        sourceBreakdown: [{ recipeId: 'r1', recipeTitle: 'Loaf', amountText: '1 cup' }],
+        isChecked: true,
+      }),
+      'mystery powder': baseItem({
+        key: 'mystery powder',
+        name: 'mystery powder',
+        displayName: 'mystery powder',
+        aisle: 'Pantry',
+        quantity: 1,
+        unit: 'cup',
+        family: 'volume',
+        amountText: '1 cup',
+        sourceRecipeIds: ['r1'],
+        sourceBreakdown: [{ recipeId: 'r1', recipeTitle: 'Loaf', amountText: '1 cup' }],
+        isChecked: true,
+      }),
+    }
+
+    const derived: GroceryItem[] = [
+      baseItem({
+        key: 'all purpose flour',
+        name: 'all purpose flour',
+        displayName: 'all-purpose flour',
+        aisle: 'Pantry',
+        quantity: 250,
+        unit: 'g',
+        family: 'weight',
+        amountText: '250 g',
+        sourceRecipeIds: ['r1', 'r2'],
+        sourceBreakdown: [
+          { recipeId: 'r1', recipeTitle: 'Loaf', amountText: '1 cup' },
+          { recipeId: 'r2', recipeTitle: 'Sauce', amountText: '125 g' },
+        ],
+      }),
+      {
+        key: 'mystery powder',
+        name: 'mystery powder',
+        displayName: 'mystery powder',
+        aisle: 'Pantry',
+        amountText: '1 cup + 200 g',
+        sourceRecipeIds: ['r1', 'r2'],
+        sourceBreakdown: [
+          { recipeId: 'r1', recipeTitle: 'Loaf', amountText: '1 cup' },
+          { recipeId: 'r2', recipeTitle: 'Sauce', amountText: '200 g' },
+        ],
+        isPantryStaple: false,
+        pantrySweepReviewed: false,
+        isPantrySkipped: false,
+        isChecked: false,
+        isManual: false,
+      },
+    ]
+
+    const result = mergeGroceryItemsByKey(previous, derived)
+    expect(result.nextItemsByKey['all purpose flour'].isChecked).toBe(false)
+    expect(result.nextItemsByKey['all purpose flour'].addedDeltaText).toBe('+125 g')
+    expect(result.nextItemsByKey['mystery powder'].isChecked).toBe(false)
+    expect(result.nextItemsByKey['mystery powder'].addedDeltaText).toBe('+200 g')
+    expect(result.changedKeys).toEqual(expect.arrayContaining(['all purpose flour', 'mystery powder']))
+  })
 })

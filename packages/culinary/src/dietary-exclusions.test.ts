@@ -41,6 +41,22 @@ describe('dietary-exclusions', () => {
     expect(matchDietaryExclusions(['tofu'], [], ['Peanuts'], ['peanuts'])).toEqual(['Peanuts'])
   })
 
+  it('does not trigger exclusions on negated -free or space-free tags', () => {
+    expect(
+      matchDietaryExclusions(
+        ['rice', 'broccoli'],
+        ['soy-free', 'egg-free', 'fish-free', 'peanut-free', 'pork-free', 'cilantro-free', 'soy free'],
+        ['Soy', 'Eggs', 'Fish', 'Peanuts', 'Pork', 'cilantro'],
+      ),
+    ).toEqual([])
+    expect(
+      matchDietaryExclusions(['tofu'], ['soy-free'], ['Soy']),
+    ).toEqual(['Soy'])
+    expect(
+      matchDietaryExclusions(['rice'], ['soy-free soy sauce'], ['Soy']),
+    ).toEqual(['Soy'])
+  })
+
   it('returns an empty array when nothing matches', () => {
     expect(
       matchDietaryExclusions(['olive oil', 'lemon juice', 'zucchini'], ['weeknight'], [

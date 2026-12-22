@@ -111,7 +111,7 @@ export function formatAmountSegmentValue(quantity: number, unit?: string): strin
   const rounded = roundQuantity(quantity)
   const qtyText = formatQuantity(rounded)
   if (!unit) return qtyText
-  const label = unitLabel(unit, rounded) || unit
+  const label = unitLabel(unit, rounded) || (unit === 'piece' ? '' : unit)
   return label ? `${qtyText} ${label}` : qtyText
 }
 
