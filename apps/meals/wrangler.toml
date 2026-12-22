@@ -1,0 +1,8 @@
+name = "emilioharrison-meals"
+pages_build_output_dir = ".svelte-kit/cloudflare"
+compatibility_date = "2026-12-22"
+compatibility_flags = ["nodejs_compat"]
+
+[[kv_namespaces]]
+binding = "SESSION"
+id = "47c74c58b25e4147984b57d677370493"

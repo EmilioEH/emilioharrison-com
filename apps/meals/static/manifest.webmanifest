@@ -1,0 +1,22 @@
+{
+  "name": "Family Meals",
+  "short_name": "Meals",
+  "description": "Heirloom household cookbook, weekly meal planner, and grocery list.",
+  "start_url": "/protected/meals/",
+  "scope": "/protected/meals/",
+  "display": "standalone",
+  "theme_color": "#123726",
+  "background_color": "#FAF5E8",
+  "icons": [
+    {
+      "src": "/protected/meals/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/protected/meals/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
