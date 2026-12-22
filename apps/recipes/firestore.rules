@@ -1,53 +1,715 @@
 rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Prototype Firestore Security Rules for `recipes-app-fc6f1` (Standard `(default)` DB).
+// Shared by legacy Chefboard (`apps/recipes`) and Family Meal App (`apps/meals`).
+// Backend APIs (Cloudflare Workers) and `services/recipe-worker` use a Service Account
+// and bypass these rules.
+//
+// Collection: users/{uid}
+// Document ID: Firebase Auth UID
+// Fields (server-managed; all client writes denied):
+//   - id: string (matches uid)
+//   - email: string (PII - exposed only to self or active members of same non-null familyId)
+//   - displayName: string
+//   - photoURL: string (optional)
+//   - role: 'creator' | 'admin' | 'user' (optional, immutable by client)
+//   - status: 'pending' | 'approved' | 'rejected' | null (optional, immutable by client;
+//     NOTE: active primary owners currently have status: null, so rules intentionally do
+//     NOT gate on status == 'approved' and rely on active families/{familyId}.members)
+//   - familyId: string | null (optional, immutable by client; server-side member removal
+//     MUST atomically remove the UID from families/{familyId}.members AND clear users/{uid}.familyId)
+//   - joinedAt: string (ISO date)
+//
+// Collection: families/{familyId}
+// Document ID: Family UUID / ID (^[A-Za-z0-9_-]{1,128}$)
+// Fields:
+//   - id: string (immutable)
+//   - name: string (1..120 chars; client-editable, cannot delete)
+//   - members: list<string> (immutable by client; authority for isHouseholdMember)
+//   - createdBy: string (immutable)
+//   - createdAt: string (immutable)
+//   - lastUpdated: string (optional, ISO date/datetime <= 64 chars; client-editable)
+//   - dietaryExclusions: list<string> (optional, <= 50 items, joined <= 4000 chars; client-editable)
+//   - aisleOrder: list<string> (optional, <= 30 items, joined <= 2000 chars; client-editable)
+//   - pantryStaples: list<string> (optional, <= 200 items, joined <= 12000 chars; client-editable)
+//   - Updates validate affectedKeys() only (no full-doc keys().hasOnly() trap on legacy fields).
+//
+// Collection: families/{familyId}/meta/{docId}
+// Document ID: 'recipeIndex' for client writes (other meta docs read-only for members)
+// Fields (meta/recipeIndex):
+//   - lastSyncedAt: string (required, non-empty ISO date/datetime <= 64 chars)
+//   - recipes: map<string, RecipeIndexEntry> (required, <= 1000 entries)
+//   NOTE: CEL cannot iterate dynamic map keys, so per-entry RecipeIndexEntry schema
+//   cannot be deeply inspected in rules; top-level keys and map entry count are capped.
+//
+// Collection: families/{familyId}/recipeData/{recipeId}
+// Document ID: matches recipeId
+// Client-writable fields (create AND update restricted strictly to these keys):
+//   - id: string (optional, must match recipeId; immutable once set)
+//   - pinnedNote: string | null (optional, <= 2000 chars; null/'' clears note)
+//   - updatedAt: string | null (optional, ISO date/datetime <= 64 chars)
+// Server-managed legacy fields preserved untouched on update (not client-creatable or
+// modifiable; updates validate affectedKeys() only without full-doc keys().hasOnly()):
+//   - notes, ratings, reviews (32 prod docs), weekPlan, cookingHistory,
+//     ingredientNotes, stepNotes, difficultyRatings
+//
+// Collection: families/{familyId}/weeklyPlans/{weekId}
+// Document ID: Monday ISO date ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+// Fields:
+//   - weekStartDate: string (required, must equal weekId)
+//   - updatedAt: string (required, ISO date/datetime <= 64 chars)
+//   - meals: list<PlannedMeal> (required, <= 50 items; meals[0] validated when non-empty)
+//
+// Collection: families/{familyId}/groceryLists/{weekId}
+// Document ID: Monday ISO date ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+// Fields:
+//   - weekStartDate: string (required, must equal weekId)
+//   - updatedAt: string (required, ISO date/datetime <= 64 chars)
+//   - itemsByKey: map<string, GroceryItem> (required, <= 500 entries; supports dot-path updates)
+//
+// Collection: recipes/{recipeId}
+// Document ID: Recipe ID (^[A-Za-z0-9_-]{1,128}$ required on create)
+// Client delete: DENIED (prevents bypassing sourceText immutability via delete + recreate).
+// Fields:
+//   - id: string (optional, must match recipeId on create, immutable once set)
+//   - familyId: string (required, valid ID, immutable; MUST match caller's household)
+//   - createdBy: string (required on create == request.auth.uid; immutable once set)
+//   - title: string (required on create, 1..300 chars; cannot delete/empty when updated)
+//   - subtitle: string | null (optional, <= 300 chars)
+//   - description: string | null (optional, <= 5000 chars)
+//   - servings: number | null (optional, 0..500)
+//   - prepTime: number | null (optional, 0..10080 minutes)
+//   - cookTime: number | null (optional, 0..10080 minutes)
+//   - equipment: list<string> | null (optional, <= 50 items, joined <= 3000 chars)
+//   - tags: list<string> | null (optional, <= 50 items, joined <= 3000 chars)
+//   - dietary: list<string> | null (optional, <= 30 items, joined <= 2000 chars)
+//   - protein, mealType, dishType, cuisine: string | null (optional, <= 100 chars)
+//   - difficulty: 'Easy' | 'Medium' | 'Hard' | '' | null (optional)
+//   - creationMethod: 'manual' | 'ai-parse' | null (optional; create only)
+//   - ingredients: list | null (optional, <= 200 items)
+//   - structuredIngredients: list | null (optional, <= 200 items)
+//   - ingredientGroups: list | null (optional, <= 50 items)
+//   - steps: list<string> | null (optional, <= 200 items, joined <= 100000 chars)
+//   - stepGroups: list | null (optional, <= 50 items)
+//   - sourceUrl: string | null (optional, <= 2048 chars, http/https or '')
+//   - sourceLabel: string | null (optional, <= 200 chars)
+//   - sourceText: string | null (optional, <= 100000 chars; IMMUTABLE once non-empty)
+//   - sourceImage, finishedImage, thumbUrl: string | null (optional, <= 2048 chars, http/https
+//     or /protected/{recipes,meals}/api/uploads/... without '..' or percent-encoded '%2e%2e')
+//   - images: list<string> | null (optional, <= 20 items, joined <= 40960 chars; images[0] checked)
+//   - normalizationStatus: 'idle' | 'pending' | 'processing' | 'complete' | 'error'
+//     (client create: absent or 'idle'/'pending'; client update: unchanged, or non-'processing' -> 'idle'/'pending')
+//   - normalizationError, normalizedAt, normalizationClaimedAt: worker-only (denied to client)
+//   - cookingLayout: map | null (optional, strict keys & bounded lists/numbers)
+//   - createdAt: string | null (optional, ISO date/datetime <= 64 chars, immutable once set)
+//   - updatedAt: string | null (optional, ISO date/datetime <= 64 chars)
+//   - Updates validate affectedKeys() only so legacy fields on existing 473 recipes
+//     (versions, previousVersion, originalVersion, etc.) never block valid edits.
+//
+// Collection: grocery_lists/{listId} (legacy Chefboard)
+// Document ID: "{scopeId}_{YYYY-MM-DD}" where scopeId = familyId ?? userId
+//   - Client reads (get only; no list) authorized strictly from doc fields (familyId/userId)
+//     when doc exists with scope fields; non-empty familyId requires active household membership
+//     (userId branch restricted strictly to solo lists). Prefix fallback applies only when doc
+//     does not exist or lacks both scope fields, stripping only the trailing date suffix.
+//   - Client writes denied (all Chefboard writes run via Service Account API routes).
+//
+// Subcollection: grocery_lists/{listId}/product_matches/{matchId} (legacy Chefboard)
+//   - Same strict read authorization derived from parent grocery_lists/{listId}; writes denied.
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    // Default: Deny all access
-    // Backend uses Service Account which bypasses these rules.
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string &&
+        id.size() > 0 &&
+        id.size() <= 128 &&
+        id.matches('^[A-Za-z0-9_-]+$');
+    }
+
+    // Only call after isAuthenticated() && isValidId(familyId) so the path is
+    // never constructed from null, oversized, or traversal-containing strings.
+    // Intentionally does NOT require users/{uid}.status == 'approved' because active
+    // primary owners currently have status: null in production.
+    function isMemberOfValidFamily(familyId) {
+      let familyPath = /databases/$(database)/documents/families/$(familyId);
+      return exists(familyPath) &&
+        ('members' in get(familyPath).data) &&
+        get(familyPath).data.members is list &&
+        request.auth.uid in get(familyPath).data.members;
+    }
+
+    function isHouseholdMember(familyId) {
+      return isAuthenticated() &&
+        isValidId(familyId) &&
+        isMemberOfValidFamily(familyId);
+    }
+
+    // Server-side member removal MUST atomically remove the UID from
+    // families/{familyId}.members AND clear users/{uid}.familyId.
+    // Intentionally omits status == 'approved' (active primary owners have status: null).
+    function callerSharesFamilyId(familyId) {
+      let myPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      return exists(myPath) &&
+        ('familyId' in get(myPath).data) &&
+        get(myPath).data.familyId is string &&
+        get(myPath).data.familyId == familyId &&
+        isMemberOfValidFamily(familyId);
+    }
+
+    // Guards against null/missing familyId and stale users/{uid}.familyId after removal.
+    function sharesHouseholdWith(targetData) {
+      return isAuthenticated() &&
+        ('familyId' in targetData) &&
+        isValidId(targetData.familyId) &&
+        callerSharesFamilyId(targetData.familyId);
+    }
+
+    function isValidWeekId(weekId) {
+      return weekId is string &&
+        weekId.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidDateTimeString(val) {
+      return val is string &&
+        val.size() > 0 &&
+        val.size() <= 64 &&
+        val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9:.+Z-]+)?$');
+    }
+
+    function isValidNullableDateTime(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidDateTimeString(data[field]);
+    }
+
+    function isValidNullableString(data, field, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidNullableNumber(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    // Using join() guarantees every element is a string and bounds total serialized size.
+    function isValidStringList(val, maxItems, maxJoinedChars) {
+      return val is list &&
+        val.size() <= maxItems &&
+        val.join(',').size() <= maxJoinedChars;
+    }
+
+    function isValidNullableStringList(data, field, maxItems, maxJoinedChars) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidStringList(data[field], maxItems, maxJoinedChars);
+    }
+
+    function isValidNullableList(data, field, maxItems) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is list && data[field].size() <= maxItems);
+    }
+
+    function isValidHttpUrl(url) {
+      return url is string &&
+        url.size() <= 2048 &&
+        (url == '' || url.matches('^https?://.*'));
+    }
+
+    function isValidImageRef(url) {
+      return url is string &&
+        url.size() <= 2048 &&
+        (url == '' ||
+         url.matches('^https?://.*') ||
+         (url.matches('^/protected/(recipes|meals)/api/uploads/.*') &&
+          !url.matches('.*\\.\\..*') &&
+          !url.matches('(?i).*%2e%2e.*')));
+    }
+
+    function isValidNullableImageList(data, field, maxItems, maxJoinedChars) {
+      return !(field in data) ||
+        data[field] == null ||
+        (isValidStringList(data[field], maxItems, maxJoinedChars) &&
+         (data[field].size() == 0 || isValidImageRef(data[field][0])));
+    }
+
+    function isImmutableIfPresentPair(data, prev, field) {
+      return !(field in prev) ||
+        (field in data && data[field] == prev[field]);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidFamilySettingsPatch(data, affected) {
+      return (!affected.hasAny(['name']) || ('name' in data && data.name is string && data.name.size() > 0 && data.name.size() <= 120)) &&
+        (!affected.hasAny(['dietaryExclusions']) || ('dietaryExclusions' in data && isValidStringList(data.dietaryExclusions, 50, 4000))) &&
+        (!affected.hasAny(['aisleOrder']) || ('aisleOrder' in data && isValidStringList(data.aisleOrder, 30, 2000))) &&
+        (!affected.hasAny(['pantryStaples']) || ('pantryStaples' in data && isValidStringList(data.pantryStaples, 200, 12000))) &&
+        (!affected.hasAny(['lastUpdated']) || ('lastUpdated' in data && isValidDateTimeString(data.lastUpdated)));
+    }
+
+    // Validates affectedKeys() only so unexpected legacy fields never block settings edits.
+    function isValidFamilyUpdate(data, prev) {
+      let affected = data.diff(prev).affectedKeys();
+      return affected.hasOnly([
+          'name',
+          'dietaryExclusions',
+          'aisleOrder',
+          'pantryStaples',
+          'lastUpdated'
+        ]) &&
+        !affected.hasAny(['id', 'members', 'createdBy', 'createdAt']) &&
+        isValidFamilySettingsPatch(data, affected);
+    }
+
+    function isValidRecipeIndex(data) {
+      return data.keys().hasOnly(['lastSyncedAt', 'recipes']) &&
+        data.keys().hasAll(['lastSyncedAt', 'recipes']) &&
+        isValidDateTimeString(data.lastSyncedAt) &&
+        data.recipes is map &&
+        data.recipes.size() <= 1000;
+    }
+
+    function isValidRecipeDataCreate(data, recipeId) {
+      return data.keys().hasOnly(['id', 'pinnedNote', 'updatedAt']) &&
+        (!('id' in data) || (data.id is string && data.id == recipeId)) &&
+        (!('pinnedNote' in data) || data.pinnedNote == null || (data.pinnedNote is string && data.pinnedNote.size() <= 2000)) &&
+        isValidNullableDateTime(data, 'updatedAt');
+    }
+
+    // Validates affectedKeys() only so legacy Chefboard fields (reviews, notes,
+    // weekPlan, cookingHistory, etc.) remain untouched without blocking pinnedNote edits.
+    function isValidRecipeDataUpdate(data, prev, recipeId) {
+      let affected = data.diff(prev).affectedKeys();
+      return isImmutableIfPresentPair(data, prev, 'id') &&
+        affected.hasOnly(['id', 'pinnedNote', 'updatedAt']) &&
+        (!affected.hasAny(['id']) || (data.id is string && data.id == recipeId)) &&
+        (!affected.hasAny(['pinnedNote']) || !('pinnedNote' in data) || data.pinnedNote == null || (data.pinnedNote is string && data.pinnedNote.size() <= 2000)) &&
+        (!affected.hasAny(['updatedAt']) || isValidNullableDateTime(data, 'updatedAt'));
+    }
+
+    function isValidPlannedMeal(meal) {
+      return meal is map &&
+        meal.keys().hasOnly(['recipeId', 'day', 'servingsMultiplier', 'isCooked', 'addedAt']) &&
+        meal.keys().hasAll(['recipeId', 'servingsMultiplier', 'isCooked', 'addedAt']) &&
+        isValidId(meal.recipeId) &&
+        (!('day' in meal) || meal.day == null || meal.day in ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']) &&
+        meal.servingsMultiplier is number && meal.servingsMultiplier > 0 && meal.servingsMultiplier <= 100 &&
+        meal.isCooked is bool &&
+        isValidDateTimeString(meal.addedAt);
+    }
+
+    function isValidWeeklyPlan(data, weekId) {
+      return isValidWeekId(weekId) &&
+        data.keys().hasOnly(['weekStartDate', 'updatedAt', 'meals']) &&
+        data.keys().hasAll(['weekStartDate', 'updatedAt', 'meals']) &&
+        data.weekStartDate is string &&
+        data.weekStartDate == weekId &&
+        isValidDateTimeString(data.updatedAt) &&
+        data.meals is list &&
+        data.meals.size() <= 50 &&
+        (data.meals.size() == 0 || isValidPlannedMeal(data.meals[0]));
+    }
+
+    function isValidGroceryList(data, weekId) {
+      return isValidWeekId(weekId) &&
+        data.keys().hasOnly(['weekStartDate', 'updatedAt', 'itemsByKey']) &&
+        data.keys().hasAll(['weekStartDate', 'updatedAt', 'itemsByKey']) &&
+        data.weekStartDate is string &&
+        data.weekStartDate == weekId &&
+        isValidDateTimeString(data.updatedAt) &&
+        data.itemsByKey is map &&
+        data.itemsByKey.size() <= 500;
+    }
+
+    function isValidCookingLayout(layout) {
+      return layout is map &&
+        layout.keys().hasOnly([
+          'activeMinutes',
+          'totalMinutes',
+          'servings',
+          'equipment',
+          'tags',
+          'allergens',
+          'ingredientGroups',
+          'stepPhases'
+        ]) &&
+        isValidNullableNumber(layout, 'activeMinutes', 0, 10080) &&
+        isValidNullableNumber(layout, 'totalMinutes', 0, 10080) &&
+        isValidNullableNumber(layout, 'servings', 0, 500) &&
+        isValidNullableStringList(layout, 'equipment', 50, 3000) &&
+        isValidNullableStringList(layout, 'tags', 50, 3000) &&
+        isValidNullableStringList(layout, 'allergens', 50, 3000) &&
+        isValidNullableList(layout, 'ingredientGroups', 30) &&
+        isValidNullableList(layout, 'stepPhases', 30);
+    }
+
+    function isValidRecipeFields(data) {
+      return isValidNullableString(data, 'id', 128) &&
+        (!('title' in data) || (data.title is string && data.title.size() > 0 && data.title.size() <= 300)) &&
+        isValidNullableString(data, 'subtitle', 300) &&
+        isValidNullableString(data, 'description', 5000) &&
+        isValidNullableNumber(data, 'servings', 0, 500) &&
+        isValidNullableNumber(data, 'prepTime', 0, 10080) &&
+        isValidNullableNumber(data, 'cookTime', 0, 10080) &&
+        isValidNullableStringList(data, 'equipment', 50, 3000) &&
+        isValidNullableStringList(data, 'tags', 50, 3000) &&
+        isValidNullableStringList(data, 'dietary', 30, 2000) &&
+        isValidNullableString(data, 'protein', 100) &&
+        isValidNullableString(data, 'mealType', 100) &&
+        isValidNullableString(data, 'dishType', 100) &&
+        isValidNullableString(data, 'cuisine', 100) &&
+        (!('difficulty' in data) || data.difficulty == null || data.difficulty in ['Easy', 'Medium', 'Hard', '']) &&
+        (!('creationMethod' in data) || data.creationMethod == null || data.creationMethod in ['manual', 'ai-parse']) &&
+        isValidNullableList(data, 'ingredients', 200) &&
+        isValidNullableList(data, 'structuredIngredients', 200) &&
+        isValidNullableList(data, 'ingredientGroups', 50) &&
+        isValidNullableStringList(data, 'steps', 200, 100000) &&
+        isValidNullableList(data, 'stepGroups', 50) &&
+        isValidNullableString(data, 'sourceUrl', 2048) &&
+        isValidNullableString(data, 'sourceLabel', 200) &&
+        isValidNullableString(data, 'sourceText', 100000) &&
+        isValidNullableString(data, 'sourceImage', 2048) &&
+        isValidNullableString(data, 'finishedImage', 2048) &&
+        isValidNullableString(data, 'thumbUrl', 2048) &&
+        isValidNullableImageList(data, 'images', 20, 40960) &&
+        (!('cookingLayout' in data) || data.cookingLayout == null || isValidCookingLayout(data.cookingLayout)) &&
+        isValidNullableDateTime(data, 'createdAt') &&
+        isValidNullableDateTime(data, 'updatedAt');
+    }
+
+    function isValidRecipeUrlsOnCreate(data) {
+      return (!('sourceUrl' in data) || data.sourceUrl == null || isValidHttpUrl(data.sourceUrl)) &&
+        (!('sourceImage' in data) || data.sourceImage == null || isValidImageRef(data.sourceImage)) &&
+        (!('finishedImage' in data) || data.finishedImage == null || isValidImageRef(data.finishedImage)) &&
+        (!('thumbUrl' in data) || data.thumbUrl == null || isValidImageRef(data.thumbUrl));
+    }
+
+    function isValidRecipeCreate(data, recipeId) {
+      let allowedCreateKeys = [
+        'id',
+        'familyId',
+        'createdBy',
+        'title',
+        'subtitle',
+        'description',
+        'servings',
+        'prepTime',
+        'cookTime',
+        'equipment',
+        'tags',
+        'dietary',
+        'protein',
+        'mealType',
+        'dishType',
+        'cuisine',
+        'difficulty',
+        'creationMethod',
+        'ingredients',
+        'structuredIngredients',
+        'ingredientGroups',
+        'steps',
+        'stepGroups',
+        'sourceUrl',
+        'sourceLabel',
+        'sourceText',
+        'sourceImage',
+        'finishedImage',
+        'images',
+        'thumbUrl',
+        'normalizationStatus',
+        'cookingLayout',
+        'createdAt',
+        'updatedAt'
+      ];
+      return isValidId(recipeId) &&
+        data.keys().hasOnly(allowedCreateKeys) &&
+        data.keys().hasAll(['familyId', 'createdBy', 'title']) &&
+        (!('id' in data) || data.id == recipeId) &&
+        isHouseholdMember(data.familyId) &&
+        data.createdBy == request.auth.uid &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 300 &&
+        (!('normalizationStatus' in data) || data.normalizationStatus in ['idle', 'pending']) &&
+        isValidRecipeFields(data) &&
+        isValidRecipeUrlsOnCreate(data);
+    }
+
+    // Per-field affected-only validators prevent untouched legacy Chefboard fields
+    // from blocking edits on the 473 existing recipes while still validating every write.
+    function isRecipeAffectedCoreValid(data, affected) {
+      return (!affected.hasAny(['title']) || ('title' in data && data.title is string && data.title.size() > 0 && data.title.size() <= 300)) &&
+        (!affected.hasAny(['subtitle']) || isValidNullableString(data, 'subtitle', 300)) &&
+        (!affected.hasAny(['description']) || isValidNullableString(data, 'description', 5000)) &&
+        (!affected.hasAny(['servings']) || isValidNullableNumber(data, 'servings', 0, 500)) &&
+        (!affected.hasAny(['prepTime']) || isValidNullableNumber(data, 'prepTime', 0, 10080)) &&
+        (!affected.hasAny(['cookTime']) || isValidNullableNumber(data, 'cookTime', 0, 10080)) &&
+        (!affected.hasAny(['protein']) || isValidNullableString(data, 'protein', 100)) &&
+        (!affected.hasAny(['mealType']) || isValidNullableString(data, 'mealType', 100)) &&
+        (!affected.hasAny(['dishType']) || isValidNullableString(data, 'dishType', 100)) &&
+        (!affected.hasAny(['cuisine']) || isValidNullableString(data, 'cuisine', 100)) &&
+        (!affected.hasAny(['difficulty']) || !('difficulty' in data) || data.difficulty == null || data.difficulty in ['Easy', 'Medium', 'Hard', '']) &&
+        (!affected.hasAny(['updatedAt']) || isValidNullableDateTime(data, 'updatedAt'));
+    }
+
+    function isRecipeAffectedStructuredValid(data, affected) {
+      return (!affected.hasAny(['equipment']) || isValidNullableStringList(data, 'equipment', 50, 3000)) &&
+        (!affected.hasAny(['tags']) || isValidNullableStringList(data, 'tags', 50, 3000)) &&
+        (!affected.hasAny(['dietary']) || isValidNullableStringList(data, 'dietary', 30, 2000)) &&
+        (!affected.hasAny(['ingredients']) || isValidNullableList(data, 'ingredients', 200)) &&
+        (!affected.hasAny(['structuredIngredients']) || isValidNullableList(data, 'structuredIngredients', 200)) &&
+        (!affected.hasAny(['ingredientGroups']) || isValidNullableList(data, 'ingredientGroups', 50)) &&
+        (!affected.hasAny(['steps']) || isValidNullableStringList(data, 'steps', 200, 100000)) &&
+        (!affected.hasAny(['stepGroups']) || isValidNullableList(data, 'stepGroups', 50)) &&
+        (!affected.hasAny(['cookingLayout']) || !('cookingLayout' in data) || data.cookingLayout == null || isValidCookingLayout(data.cookingLayout));
+    }
+
+    function isRecipeAffectedMediaValid(data, affected) {
+      return (!affected.hasAny(['sourceUrl']) || !('sourceUrl' in data) || data.sourceUrl == null || isValidHttpUrl(data.sourceUrl)) &&
+        (!affected.hasAny(['sourceLabel']) || isValidNullableString(data, 'sourceLabel', 200)) &&
+        (!affected.hasAny(['sourceText']) || isValidNullableString(data, 'sourceText', 100000)) &&
+        (!affected.hasAny(['sourceImage']) || !('sourceImage' in data) || data.sourceImage == null || isValidImageRef(data.sourceImage)) &&
+        (!affected.hasAny(['finishedImage']) || !('finishedImage' in data) || data.finishedImage == null || isValidImageRef(data.finishedImage)) &&
+        (!affected.hasAny(['thumbUrl']) || !('thumbUrl' in data) || data.thumbUrl == null || isValidImageRef(data.thumbUrl)) &&
+        (!affected.hasAny(['images']) || isValidNullableImageList(data, 'images', 20, 40960));
+    }
+
+    function isSourceTextUpdateValidPair(data, prev) {
+      let hadNonEmpty = ('sourceText' in prev) &&
+        prev.sourceText is string &&
+        prev.sourceText.size() > 0;
+      return !hadNonEmpty || (
+        ('sourceText' in data) &&
+        data.sourceText == prev.sourceText
+      );
+    }
+
+    function isNormalizationStatusUpdateValidPair(data, prev, affected) {
+      let changed = affected.hasAny(['normalizationStatus']);
+      let prevStatus = ('normalizationStatus' in prev) ? prev.normalizationStatus : 'none';
+      return !changed || (
+        prevStatus != 'processing' &&
+        ('normalizationStatus' in data) &&
+        data.normalizationStatus in ['idle', 'pending']
+      );
+    }
+
+    function isCreatedByImmutablePair(data, prev) {
+      return ('createdBy' in prev)
+        ? ('createdBy' in data && data.createdBy == prev.createdBy)
+        : !('createdBy' in data);
+    }
+
+    function isValidRecipeUpdate(data, prev) {
+      // Retired fields (versions, previousVersion, originalVersion, etc.) and worker-only
+      // fields (normalizationClaimedAt, normalizedAt, normalizationError) stay untouchable.
+      let affected = data.diff(prev).affectedKeys();
+      let allowedUpdateKeys = [
+        'title',
+        'subtitle',
+        'description',
+        'servings',
+        'prepTime',
+        'cookTime',
+        'equipment',
+        'tags',
+        'dietary',
+        'protein',
+        'mealType',
+        'dishType',
+        'cuisine',
+        'difficulty',
+        'ingredients',
+        'structuredIngredients',
+        'ingredientGroups',
+        'steps',
+        'stepGroups',
+        'sourceUrl',
+        'sourceLabel',
+        'sourceText',
+        'sourceImage',
+        'finishedImage',
+        'images',
+        'thumbUrl',
+        'normalizationStatus',
+        'cookingLayout',
+        'updatedAt'
+      ];
+      return ('familyId' in prev) &&
+        isHouseholdMember(prev.familyId) &&
+        ('familyId' in data) &&
+        data.familyId == prev.familyId &&
+        isCreatedByImmutablePair(data, prev) &&
+        isImmutableIfPresentPair(data, prev, 'id') &&
+        isImmutableIfPresentPair(data, prev, 'createdAt') &&
+        affected.hasOnly(allowedUpdateKeys) &&
+        isRecipeAffectedCoreValid(data, affected) &&
+        isRecipeAffectedStructuredValid(data, affected) &&
+        isRecipeAffectedMediaValid(data, affected) &&
+        isSourceTextUpdateValidPair(data, prev) &&
+        isNormalizationStatusUpdateValidPair(data, prev, affected);
+    }
+
+    // Legacy Chefboard grocery_lists helpers:
+    // - Always check listId.size() <= 256 before replace() or path construction.
+    // - When the document exists with familyId/userId, authorize strictly from doc fields
+    //   (no prefix OR bypass). Any non-empty familyId requires active household membership
+    //   so revoked members cannot fall back to userId.
+    // - Prefix fallback applies only to missing docs (or legacy docs lacking both scope
+    //   fields), stripping only the trailing _YYYY-MM-DD suffix rather than split('_')[0].
+    function canReadLegacyGroceryListByPrefix(listId) {
+      let scopeId = listId.replace('_[0-9]{4}-[0-9]{2}-[0-9]{2}$', '');
+      return scopeId == request.auth.uid || isHouseholdMember(scopeId);
+    }
+
+    function hasLegacyScopeFields(data) {
+      return ('familyId' in data && data.familyId != null && data.familyId != '') ||
+        ('userId' in data && data.userId != null && data.userId != '');
+    }
+
+    function canAccessLegacyGroceryListData(data) {
+      return ('familyId' in data && data.familyId != null && data.familyId != '')
+        ? isHouseholdMember(data.familyId)
+        : ('userId' in data && data.userId == request.auth.uid);
+    }
+
+    function canReadLegacyGroceryList(listId) {
+      return isAuthenticated() &&
+        listId.size() <= 256 &&
+        ((resource != null && hasLegacyScopeFields(resource.data))
+          ? canAccessLegacyGroceryListData(resource.data)
+          : canReadLegacyGroceryListByPrefix(listId));
+    }
+
+    function canReadLegacyGroceryListDocAtPath(listId, listPath) {
+      return (exists(listPath) && hasLegacyScopeFields(get(listPath).data))
+        ? canAccessLegacyGroceryListData(get(listPath).data)
+        : canReadLegacyGroceryListByPrefix(listId);
+    }
+
+    function canReadLegacyGroceryListDoc(listId) {
+      return isAuthenticated() &&
+        listId.size() <= 256 &&
+        canReadLegacyGroceryListDocAtPath(
+          listId,
+          /databases/$(database)/documents/grocery_lists/$(listId)
+        );
+    }
+
+    // ===============================================================
+    // Default Deny
+    // ===============================================================
+
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // Grocery Lists
-    // ID Format: "{scopeId}_{weekStartDate}" where scopeId = familyId ?? userId
+    // ===============================================================
+    // Users (server-managed; household-scoped read for SettingsDrawer)
+    // ===============================================================
+
+    match /users/{uid} {
+      allow get: if isAuthenticated() && (
+        request.auth.uid == uid ||
+        (resource != null && sharesHouseholdWith(resource.data))
+      );
+      allow list: if isAuthenticated() && sharesHouseholdWith(resource.data);
+      allow create, update, delete: if false;
+    }
+
+    // ===============================================================
+    // Families & Household-Scoped Subcollections
+    // ===============================================================
+
+    match /families/{familyId} {
+      allow get: if isHouseholdMember(familyId);
+      allow list: if false;
+      allow update: if resource != null &&
+        isHouseholdMember(familyId) &&
+        isValidFamilyUpdate(request.resource.data, resource.data);
+      allow create, delete: if false;
+
+      match /meta/{docId} {
+        allow read: if isHouseholdMember(familyId);
+        allow create, update: if docId == 'recipeIndex' &&
+          isHouseholdMember(familyId) &&
+          isValidRecipeIndex(request.resource.data);
+        allow delete: if false;
+      }
+
+      match /recipeData/{recipeId} {
+        allow read: if isHouseholdMember(familyId);
+        allow create: if isHouseholdMember(familyId) &&
+          isValidRecipeDataCreate(request.resource.data, recipeId);
+        allow update: if resource != null &&
+          isHouseholdMember(familyId) &&
+          isValidRecipeDataUpdate(request.resource.data, resource.data, recipeId);
+        allow delete: if false;
+      }
+
+      match /weeklyPlans/{weekId} {
+        allow read: if isHouseholdMember(familyId);
+        allow create, update: if isHouseholdMember(familyId) &&
+          isValidWeeklyPlan(request.resource.data, weekId);
+        allow delete: if false;
+      }
+
+      match /groceryLists/{weekId} {
+        allow read: if isHouseholdMember(familyId);
+        allow create, update: if isHouseholdMember(familyId) &&
+          isValidGroceryList(request.resource.data, weekId);
+        allow delete: if false;
+      }
+    }
+
+    // ===============================================================
+    // Recipes (strictly isolated by resource.data.familyId)
+    // ===============================================================
+
+    match /recipes/{recipeId} {
+      allow get: if resource != null &&
+        ('familyId' in resource.data) &&
+        isHouseholdMember(resource.data.familyId);
+      allow list: if ('familyId' in resource.data) &&
+        isHouseholdMember(resource.data.familyId);
+      allow create: if isValidRecipeCreate(request.resource.data, recipeId);
+      allow update: if resource != null &&
+        isValidRecipeUpdate(request.resource.data, resource.data);
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // Legacy Chefboard Grocery Lists (read-only from browser; writes via API)
+    // ===============================================================
+    // ID Format: "{scopeId}_{YYYY-MM-DD}" where scopeId = familyId ?? userId
+
     match /grocery_lists/{listId} {
-      // Allow READ if:
-      // 1. Auth is valid AND
-      // 2. ID starts with User ID (solo owner) OR
-      //    Document has matching userId (creator) OR
-      //    Document has a familyId matching the scope OR
-      //    User's familyId in /users matches the scope (handles non-existent docs)
-      allow read: if request.auth != null && (
-        listId.split('_')[0] == request.auth.uid || 
-        (resource != null && resource.data.userId == request.auth.uid) ||
-        (resource != null && resource.data.familyId != null &&
-         resource.data.familyId == listId.split('_')[0]) ||
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.familyId == listId.split('_')[0]
-      );
+      allow get: if canReadLegacyGroceryList(listId);
+      allow list: if false;
+      allow write: if false;
 
-      // Allow WRITE if:
-      // 1. Auth is valid AND
-      // 2. ID starts with User ID (solo owner) OR
-      //    New data has matching userId (creator) OR
-      //    Writing to a family-scoped list with matching familyId OR
-      //    User's familyId in /users matches the scope
-      allow write: if request.auth != null && (
-        listId.split('_')[0] == request.auth.uid ||
-        (request.resource != null && request.resource.data.userId == request.auth.uid) ||
-        (request.resource != null && request.resource.data.familyId != null &&
-         request.resource.data.familyId == listId.split('_')[0]) ||
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.familyId == listId.split('_')[0]
-      );
-
-      // Product match results subcollection
       match /product_matches/{matchId} {
-        allow read, write: if request.auth != null && (
-          listId.split('_')[0] == request.auth.uid ||
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.familyId == listId.split('_')[0] ||
-          get(/databases/$(database)/documents/grocery_lists/$(listId)).data.userId == request.auth.uid ||
-          (get(/databases/$(database)/documents/grocery_lists/$(listId)).data.familyId != null &&
-           get(/databases/$(database)/documents/grocery_lists/$(listId)).data.familyId == listId.split('_')[0])
-        );
+        allow read: if canReadLegacyGroceryListDoc(listId);
+        allow write: if false;
       }
     }
   }
