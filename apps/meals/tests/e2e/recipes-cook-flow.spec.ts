@@ -1,5 +1,65 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { authenticateTestMember, MEALS_BASE, openLibrary } from './helpers'
+
+async function assertStickyGatherAfterDialog(page: Page) {
+  const gatherSection = page.locator('#gather-section')
+  const executeSection = page.getByRole('region', { name: 'Execute' })
+
+  const styles = await gatherSection.evaluate((el) => {
+    const gatherStyle = getComputedStyle(el)
+    const bodyStyle = getComputedStyle(document.body)
+    return {
+      gatherPosition: gatherStyle.position,
+      bodyPosition: bodyStyle.position,
+      bodyOverflow: bodyStyle.overflow,
+      bodyOverflowY: bodyStyle.overflowY,
+    }
+  })
+  expect(styles.gatherPosition).toBe('sticky')
+  expect(styles.bodyPosition).not.toBe('fixed')
+  expect(styles.bodyOverflow).not.toBe('hidden')
+  expect(styles.bodyOverflowY).not.toBe('hidden')
+
+  const initialGatherTop = await gatherSection.evaluate(
+    (el) => el.getBoundingClientRect().top + window.scrollY,
+  )
+  const targetScrollY = initialGatherTop + 120
+
+  const addedSpacer = await executeSection.evaluate((el, scrollTarget) => {
+    const gather = document.getElementById('gather-section')
+    const gatherHeight = gather?.getBoundingClientRect().height ?? 0
+    const executeBottomDocY = el.getBoundingClientRect().bottom + window.scrollY
+    const maxScroll = document.documentElement.scrollHeight - window.innerHeight
+    if (maxScroll >= scrollTarget && executeBottomDocY >= scrollTarget + gatherHeight + 120) {
+      return false
+    }
+    const spacer = document.createElement('div')
+    spacer.style.height = '1200px'
+    spacer.setAttribute('data-e2e-sticky-spacer', 'true')
+    el.appendChild(spacer)
+    return true
+  }, targetScrollY)
+
+  try {
+    await page.evaluate((y) => {
+      window.scrollTo({ top: y, behavior: 'instant' })
+    }, targetScrollY)
+
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(initialGatherTop)
+    const pinnedTop = await gatherSection.evaluate((el) => el.getBoundingClientRect().top)
+    expect(pinnedTop).toBeGreaterThanOrEqual(0)
+    expect(pinnedTop).toBeLessThan(120)
+  } finally {
+    if (addedSpacer) {
+      await executeSection.evaluate((el) => {
+        el.querySelector('[data-e2e-sticky-spacer="true"]')?.remove()
+      })
+    }
+    await page.evaluate(() => {
+      window.scrollTo({ top: 0, behavior: 'instant' })
+    })
+  }
+}
 
 test.describe('Recipes library & cook flow', () => {
   test('filters library by search, Active Time, Equipment, and Dietary Exclusions', async ({
@@ -138,12 +198,13 @@ test.describe('Recipes library & cook flow', () => {
     await page.keyboard.press('Escape')
     await expect(originalDialog).toBeHidden()
 
-    // On wide viewports, re-open and dismiss via backdrop click
+    // On wide viewports, re-open and dismiss via backdrop click, then verify sticky Gather rail still pins
     if (viewportWidth >= 900) {
       await page.getByRole('button', { name: 'Original text' }).click()
       await expect(originalDialog).toBeVisible()
       await page.mouse.click(40, 200)
       await expect(originalDialog).toBeHidden()
+      await assertStickyGatherAfterDialog(page)
     }
 
     // Edit Pinned Family Note in place and confirm it persists across navigation
@@ -209,6 +270,8 @@ test.describe('Recipes library & cook flow', () => {
     await expect(originalDialog).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(originalDialog).toBeHidden()
+
+    await assertStickyGatherAfterDialog(page)
   })
 
   test('legacy un-normalized recipe renders immediately with Format for cooking trigger', async ({
