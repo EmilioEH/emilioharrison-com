@@ -1,7 +1,13 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { base } from '$app/paths'
-  import { classifyAisle, type GroceryItem, type RecipeDoc } from '@emilio/culinary'
+  import {
+    classifyAisle,
+    computeGroceryPlanSignature,
+    isGroceryListFreshForPlan,
+    type GroceryItem,
+    type RecipeDoc,
+  } from '@emilio/culinary'
   import PantrySweepDialog from '$lib/components/PantrySweepDialog.svelte'
   import { getMealsBackend, type Unsubscribe } from '$lib/firebase/client'
   import {
@@ -32,6 +38,7 @@
 
   let busyItemKey = $state<string | null>(null)
   let actionError = $state<string | null>(null)
+  let lastAutoGenKey = $state<string>('')
 
   // Live subscriptions for the ~3-7 uncooked planned recipes of the active week
   let loadedRecipes = $state.raw<Record<string, RecipeDoc>>({})
@@ -142,7 +149,9 @@
     }
   })
 
-  // Reconcile derived grocery items whenever planned meals, live recipes, or household staples change
+  // Reconcile derived grocery items whenever planned meals, live recipes, or household staples change.
+  // In production, delegates to the AI store-unit organizer so ingredients appear in real grocery
+  // store units (heads of garlic, bunches of herbs, cartons of broth, whole onions).
   $effect(() => {
     if (!authStore.ready || !authStore.familyId) return
     if (weeklyPlanStore.loading || groceryListStore.loading) return
@@ -168,6 +177,23 @@
     const mealsSnapshot = weeklyPlanStore.meals
     const recipesSnapshot = loadedRecipes
     const staplesSnapshot = householdStore.pantryStaples
+
+    if (groceryListStore.smartStoreUnitsEnabled) {
+      const signature = computeGroceryPlanSignature(mealsSnapshot, recipesSnapshot)
+      if (isGroceryListFreshForPlan(currentList?.itemsByKey, signature)) {
+        return
+      }
+      const autoKey = `${planWeek}::${signature}`
+      if (autoKey === lastAutoGenKey) return
+
+      untrack(() => {
+        lastAutoGenKey = autoKey
+        groceryListStore.generateStoreList(planWeek, { force: false }).catch(() => {
+          // Error surfaced via groceryListStore.generationError
+        })
+      })
+      return
+    }
 
     untrack(() => {
       groceryListStore
@@ -277,6 +303,15 @@
       addingManual = false
     }
   }
+  async function handleRefreshStoreList() {
+    actionError = null
+    lastAutoGenKey = ''
+    try {
+      await groceryListStore.generateStoreList(activeWeekStart, { force: true })
+    } catch {
+      // Surfaced via groceryListStore.generationError
+    }
+  }
 </script>
 
 <svelte:head>
@@ -309,27 +344,55 @@
       </div>
     </div>
 
-    <a
-      href="{base}/plan"
-      class="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-gold bg-elevated-card px-4 text-sm font-medium text-heading transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
-    >
-      <span class="tabular-nums">
-        {uncookedMealCount} {uncookedMealCount === 1 ? 'meal' : 'meals'} planned
-      </span>
-      <svg
-        class="h-4 w-4 shrink-0 text-muted"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
+    <div class="flex flex-wrap items-center gap-2">
+      {#if groceryListStore.smartStoreUnitsEnabled && uncookedMealCount > 0}
+        <button
+          type="button"
+          disabled={groceryListStore.generating}
+          class="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-gold bg-elevated-card px-4 text-sm font-medium text-heading transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper disabled:cursor-not-allowed disabled:opacity-60"
+          onclick={handleRefreshStoreList}
+        >
+          <svg
+            class="h-4 w-4 shrink-0 text-muted {groceryListStore.generating ? 'animate-spin' : ''}"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+            <path d="M16 16h5v5" />
+          </svg>
+          <span>{groceryListStore.generating ? 'Organizing…' : 'Refresh list'}</span>
+        </button>
+      {/if}
+
+      <a
+        href="{base}/plan"
+        class="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-gold bg-elevated-card px-4 text-sm font-medium text-heading transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
       >
-        <path d="M5 12h14" />
-        <path d="m12 5 7 7-7 7" />
-      </svg>
-    </a>
+        <span class="tabular-nums">
+          {uncookedMealCount} {uncookedMealCount === 1 ? 'meal' : 'meals'} planned
+        </span>
+        <svg
+          class="h-4 w-4 shrink-0 text-muted"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M5 12h14" />
+          <path d="m12 5 7 7-7 7" />
+        </svg>
+      </a>
+    </div>
   </header>
 
   <!-- Active Week Selector (Synced with Plan) -->
@@ -412,6 +475,17 @@
     </div>
   </section>
 
+  {#if groceryListStore.generating}
+    <p
+      role="status"
+      aria-live="polite"
+      class="flex items-center gap-2 rounded-xl border border-sage-soft bg-sage-tint px-4 py-2.5 text-xs font-medium text-sage"
+    >
+      <span class="h-2 w-2 animate-pulse rounded-full bg-sage" aria-hidden="true"></span>
+      <span>Converting recipe ingredients into grocery store units…</span>
+    </p>
+  {/if}
+
   {#if normalizingPlannedCount > 0}
     <p
       class="flex items-center gap-2 rounded-xl border border-sage-soft bg-sage-tint px-4 py-2.5 text-xs font-medium text-sage"
@@ -424,13 +498,25 @@
     </p>
   {/if}
 
-  {#if groceryListStore.error || recipeSubError || actionError}
-    <p
+  {#if groceryListStore.generationError || groceryListStore.error || recipeSubError || actionError}
+    <div
       role="alert"
-      class="rounded-xl border border-copper-soft bg-copper-tint px-4 py-3 text-sm font-medium text-copper"
+      class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-copper-soft bg-copper-tint px-4 py-3 text-sm font-medium text-copper"
     >
-      {actionError ?? groceryListStore.error ?? recipeSubError}
-    </p>
+      <p class="min-w-0 flex-1">
+        {actionError ?? groceryListStore.generationError ?? groceryListStore.error ?? recipeSubError}
+      </p>
+      {#if groceryListStore.generationError && uncookedMealCount > 0}
+        <button
+          type="button"
+          disabled={groceryListStore.generating}
+          class="inline-flex min-h-[36px] shrink-0 items-center rounded-full bg-copper px-4 text-xs font-semibold text-[#faf5e8] transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper disabled:opacity-50"
+          onclick={handleRefreshStoreList}
+        >
+          Try again
+        </button>
+      {/if}
+    </div>
   {/if}
 
   <!-- 30-Second Pantry Sweep Callout -->
@@ -509,7 +595,7 @@
   </form>
 
   <!-- Main Grocery List -->
-  {#if groceryListStore.loading && groceryListStore.items.length === 0}
+  {#if (groceryListStore.loading || groceryListStore.generating) && groceryListStore.items.length === 0}
     <div class="space-y-3" aria-busy="true" aria-label="Loading shopping list">
       {#each [1, 2, 3] as skeleton (skeleton)}
         <div class="h-16 animate-pulse rounded-2xl border border-gold bg-elevated-subtle"></div>

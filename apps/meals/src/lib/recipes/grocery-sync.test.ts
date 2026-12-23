@@ -11,6 +11,7 @@ import { buildGroceryUpdateArgs } from '$lib/firebase/client'
 import { createInitialTestRecipes } from '$lib/firebase/test-fixtures'
 import {
   buildGroceryPatch,
+  formatGrocerySources,
   formatWeekRange,
   getWeekRelativeLabel,
   groupGroceryItemsByAisle,
@@ -322,5 +323,33 @@ describe('groupGroceryItemsByAisle', () => {
     const groups = groupGroceryItemsByAisle(items, DEFAULT_AISLE_ORDER)
     expect(groups).toHaveLength(1)
     expect(groups[0].aisle).toBe('Produce')
+  })
+})
+
+describe('formatGrocerySources', () => {
+  it('shows original recipe amounts on store-optimized items while keeping plain titles for legacy items', () => {
+    const baseItem: GroceryItem = {
+      key: 'parsley',
+      name: 'parsley',
+      displayName: 'fresh parsley',
+      aisle: 'Produce',
+      amountText: '1 bunch',
+      sourceRecipeIds: ['soup-1', 'meatballs-1'],
+      sourceBreakdown: [
+        { recipeId: 'soup-1', recipeTitle: 'Corn Soup', amountText: '2 tbsp fresh flat-leaf parsley' },
+        { recipeId: 'meatballs-1', recipeTitle: 'Swedish Meatballs', amountText: '1 tbsp fresh parsley' },
+      ],
+      isPantryStaple: false,
+      pantrySweepReviewed: false,
+      isPantrySkipped: false,
+      isChecked: false,
+      isManual: false,
+    }
+
+    expect(formatGrocerySources(baseItem)).toBe('Corn Soup · Swedish Meatballs')
+    expect(formatGrocerySources({ ...baseItem, isStoreOptimized: true })).toBe(
+      'Corn Soup (2 tbsp fresh flat-leaf parsley) · Swedish Meatballs (1 tbsp fresh parsley)',
+    )
+    expect(formatGrocerySources({ ...baseItem, isManual: true })).toBe('Added manually')
   })
 })

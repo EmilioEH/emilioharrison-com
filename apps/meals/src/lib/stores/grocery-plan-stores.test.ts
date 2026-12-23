@@ -152,6 +152,68 @@ describe('groceryListStore loading & week-mismatch guards', () => {
 
     expect(applyPatchSpy).not.toHaveBeenCalled()
   })
+
+  it('delegates syncFromPlan to POST /api/grocery/generate in smart store-unit mode and coalesces rapid refreshes', async () => {
+    const baseBackend = createMockBackend()
+    const weekId = '2026-12-21'
+    const applyPatchSpy = vi.fn(async () => {})
+    const firstGate = deferred<Response>()
+    const fetchCalls: Array<{ url: string; body: unknown }> = []
+
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const parsedBody = init?.body ? JSON.parse(String(init.body)) : null
+      fetchCalls.push({ url: String(input), body: parsedBody })
+      if (fetchCalls.length === 1) {
+        return firstGate.promise
+      }
+      return new Response(
+        JSON.stringify({ status: 'complete', weekStartDate: weekId, planSignature: 'v1:1234', itemCount: 5 }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    }) as unknown as typeof fetch
+
+    const store = createGroceryListStore(
+      () => ({ ...baseBackend, applyGroceryPatch: applyPatchSpy }),
+      { useSmartStoreUnits: () => true, fetchImpl },
+    )
+    store.bind(TEST_FAMILY_ID, weekId)
+
+    const p1 = store.syncFromPlan([makeMeal('recipe-chicken')], DEFAULT_PANTRY_STAPLES, weekId)
+    expect(store.generating).toBe(true)
+
+    // Two rapid edits while request 1 is in flight coalesce into one trailing refresh
+    await store.syncFromPlan(
+      [makeMeal('recipe-chicken'), makeMeal('recipe-pasta')],
+      DEFAULT_PANTRY_STAPLES,
+      weekId,
+    )
+    await store.generateStoreList(weekId, { force: true })
+
+    expect(fetchCalls).toHaveLength(1)
+    expect(fetchCalls[0]).toEqual({
+      url: '/protected/meals/api/grocery/generate',
+      body: { weekStartDate: weekId },
+    })
+
+    firstGate.resolve(
+      new Response(
+        JSON.stringify({ status: 'complete', weekStartDate: weekId, planSignature: 'v1:0001', itemCount: 4 }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    await p1
+    // Allow trailing queued call microtask to settle
+    await new Promise((r) => setTimeout(r, 0))
+
+    expect(fetchCalls).toHaveLength(2)
+    expect(fetchCalls[1]).toEqual({
+      url: '/protected/meals/api/grocery/generate',
+      body: { weekStartDate: weekId, force: true },
+    })
+    expect(store.generating).toBe(false)
+    expect(store.generationError).toBeNull()
+    expect(applyPatchSpy).not.toHaveBeenCalled()
+  })
 })
 
 describe('weeklyPlanStore serialized mutations', () => {

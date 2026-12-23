@@ -53,6 +53,17 @@ export {
   scaleStepSegments,
 } from './cooking-layout'
 export { consolidateGroceryList, mergeGroceryItemsByKey } from './consolidate-grocery'
+export {
+  computeGroceryPlanSignature,
+  extractScaledRecipeLines,
+  generateStoreGroceryList,
+  isGroceryListFreshForPlan,
+  nameForStoreCount,
+  readableAmountText,
+  storeRowsToGroceryItems,
+  tidyGeneratedStoreRows,
+  type GeneratedStoreRow,
+} from './smart-grocery-core'
 export { GEMINI_TEXT_MODEL, createGeminiClient, normalizeRecipeCore } from './normalize-recipe-core'
 export { buildRecipeIndexEntry } from './recipe-index'
 export { assertSafeExternalUrl } from './url-safety'
