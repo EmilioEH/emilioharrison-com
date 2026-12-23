@@ -9,7 +9,11 @@ const isSafeStorageKey = (key: string): boolean =>
   !key.includes('\\') &&
   !key.includes('\0')
 
-export const GET: RequestHandler = async ({ params, platform }) => {
+export const GET: RequestHandler = async ({ params, locals, platform }) => {
+  if (!locals.session) {
+    return new Response('Unauthorized', { status: 401 })
+  }
+
   const { key } = params
   if (!key || !isSafeStorageKey(key)) {
     return new Response('Invalid key', { status: 400 })
@@ -31,7 +35,7 @@ export const GET: RequestHandler = async ({ params, platform }) => {
     const headers: Record<string, string> = {
       'Content-Type': isSafeInline ? storedType : 'application/octet-stream',
       'X-Content-Type-Options': 'nosniff',
-      'Cache-Control': 'public, max-age=31536000',
+      'Cache-Control': 'private, max-age=31536000',
     }
     if (metadata?.etag) {
       headers.ETag = String(metadata.etag)

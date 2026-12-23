@@ -20,9 +20,6 @@ export const POST: RequestHandler = async ({ locals, platform }) => {
     return json({ count, lastSyncedAt })
   } catch (err) {
     console.error('Index sync error:', err)
-    return json(
-      { error: err instanceof Error ? err.message : 'Index sync failed' },
-      { status: 500 },
-    )
+    return json({ error: 'Failed to sync recipe index' }, { status: 500 })
   }
 }

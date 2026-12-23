@@ -75,9 +75,6 @@ export const POST: RequestHandler = async ({ request, locals, platform }) => {
     })
   } catch (err) {
     console.error('Upload error:', err)
-    return json(
-      { error: err instanceof Error ? err.message : 'Upload failed' },
-      { status: 500 },
-    )
+    return json({ error: 'Failed to upload image' }, { status: 500 })
   }
 }

@@ -1,11 +1,11 @@
 import type { RecipeDoc, RecipeIndexEntry } from './types'
 
 function dedupeStrings(values: readonly string[] | undefined): string[] {
-  if (!values?.length) return []
+  if (!Array.isArray(values) || values.length === 0) return []
   const seen = new Set<string>()
   const out: string[] = []
   for (const raw of values) {
-    const trimmed = String(raw ?? '').trim()
+    const trimmed = typeof raw === 'string' ? raw.trim() : ''
     if (!trimmed) continue
     const key = trimmed.toLowerCase()
     if (seen.has(key)) continue
@@ -13,6 +13,15 @@ function dedupeStrings(values: readonly string[] | undefined): string[] {
     out.push(trimmed)
   }
   return out
+}
+
+function extractIngredientName(item: unknown): string {
+  if (typeof item === 'string') return item.trim()
+  if (item && typeof item === 'object' && 'name' in item) {
+    const name = (item as { name?: unknown }).name
+    return typeof name === 'string' ? name.trim() : ''
+  }
+  return ''
 }
 
 /**
@@ -26,7 +35,9 @@ export function buildRecipeIndexEntry(recipe: RecipeDoc): RecipeIndexEntry {
     layout && layout.ingredientGroups.length > 0 && layout.stepPhases.length > 0,
   )
 
-  const imageUrl = recipe.images?.[0] ?? recipe.finishedImage ?? recipe.sourceImage
+  const imageUrl = [recipe.images?.[0], recipe.finishedImage, recipe.sourceImage]
+    .map((candidate) => (typeof candidate === 'string' ? candidate.trim() : ''))
+    .find(Boolean)
   const activeMinutes =
     typeof layout?.activeMinutes === 'number' && Number.isFinite(layout.activeMinutes)
       ? layout.activeMinutes
@@ -52,9 +63,15 @@ export function buildRecipeIndexEntry(recipe: RecipeDoc): RecipeIndexEntry {
   )
   const tags = dedupeStrings(layout?.tags?.length ? layout.tags : recipe.tags)
   const rawIngredients = hasCookingLayout
-    ? layout!.ingredientGroups.flatMap((group) => group.items.map((item) => item.name))
-    : (recipe.ingredients ?? []).map((item) => item.name)
-  const ingredientNames = dedupeStrings(rawIngredients.map((name) => name.toLowerCase()))
+    ? layout!.ingredientGroups.flatMap((group) =>
+        Array.isArray(group?.items) ? group.items.map(extractIngredientName) : [],
+      )
+    : Array.isArray(recipe.ingredients)
+      ? recipe.ingredients.map(extractIngredientName)
+      : []
+  const ingredientNames = dedupeStrings(
+    rawIngredients.filter(Boolean).map((name) => name.toLowerCase()),
+  )
   const allergens = dedupeStrings(layout?.allergens)
 
   const normalizationStatus =

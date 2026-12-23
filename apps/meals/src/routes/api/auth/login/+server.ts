@@ -38,8 +38,8 @@ export const POST: RequestHandler = async ({ request, cookies, platform, url }) 
     try {
       verified = await verifyFirebaseToken(idToken, apiKey)
     } catch (err) {
-      const details = err instanceof Error ? err.message : String(err)
-      return json({ error: 'Invalid token', details }, { status: 401 })
+      console.error('Firebase token verification failed:', err)
+      return json({ error: 'Invalid or expired token' }, { status: 401 })
     }
 
     const db = getFirebaseDb(platform)
@@ -121,12 +121,6 @@ export const POST: RequestHandler = async ({ request, cookies, platform, url }) 
     })
   } catch (err) {
     console.error('Login error:', err)
-    return json(
-      {
-        error: 'Internal Server Error',
-        details: err instanceof Error ? err.message : String(err),
-      },
-      { status: 500 },
-    )
+    return json({ error: 'Authentication failed' }, { status: 500 })
   }
 }

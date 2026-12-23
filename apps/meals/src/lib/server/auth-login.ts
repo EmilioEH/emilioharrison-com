@@ -96,10 +96,11 @@ export async function upsertUser(
   status: 'approved' | 'pending' | 'rejected',
   familyIdToJoin: string | null,
 ): Promise<{ familyId: string | null }> {
-  const existingUser = await db.getDocument<{ email?: string; familyId?: string | null }>(
-    'users',
-    userId,
-  )
+  const existingUser = await db.getDocument<{
+    email?: string
+    familyId?: string | null
+    status?: string | null
+  }>('users', userId)
 
   if (existingUser) {
     const updateData: Record<string, unknown> = {
@@ -108,6 +109,11 @@ export async function upsertUser(
     }
     if (familyIdToJoin) {
       updateData.familyId = familyIdToJoin
+      updateData.status = 'approved'
+    } else if (
+      status === 'approved' &&
+      (existingUser.status === 'pending' || existingUser.status === 'rejected')
+    ) {
       updateData.status = 'approved'
     }
     await db.updateDocument('users', userId, updateData)

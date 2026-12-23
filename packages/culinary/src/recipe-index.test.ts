@@ -90,4 +90,50 @@ describe('buildRecipeIndexEntry', () => {
     expect('thumbUrl' in entry).toBe(false)
     expect('imageUrl' in entry).toBe(false)
   })
+
+  it('safely skips malformed legacy ingredients and falls back past empty image strings', () => {
+    const messyLegacy = {
+      id: 'legacy-messy',
+      title: 'Grandma Notes',
+      images: [''],
+      finishedImage: '   ',
+      sourceImage: '/protected/recipes/api/uploads/source.jpg',
+      equipment: ['Skillet', null, 42, '  '],
+      tags: ['dinner', undefined, {}],
+      ingredients: [
+        null,
+        undefined,
+        42,
+        '  Sea Salt  ',
+        { amount: '1 cup' },
+        { name: 123, amount: '2 tbsp' },
+        { name: '   ', amount: '1 tsp' },
+        { name: 'Garlic', amount: '2 cloves' },
+      ],
+    } as unknown as RecipeDoc
+
+    const entry = buildRecipeIndexEntry(messyLegacy)
+    expect(entry.imageUrl).toBe('/protected/recipes/api/uploads/source.jpg')
+    expect(entry.ingredientNames).toEqual(['sea salt', 'garlic'])
+    expect(entry.equipment).toEqual(['Skillet'])
+    expect(entry.tags).toEqual(['dinner'])
+
+    const finishedFallback = buildRecipeIndexEntry({
+      id: 'legacy-finished',
+      title: 'Finished Photo',
+      images: [''],
+      finishedImage: 'https://cdn.example.com/finished.jpg',
+      sourceImage: 'https://cdn.example.com/source.jpg',
+    })
+    expect(finishedFallback.imageUrl).toBe('https://cdn.example.com/finished.jpg')
+
+    const allBlankImages = buildRecipeIndexEntry({
+      id: 'legacy-no-img',
+      title: 'No Photo',
+      images: ['   '],
+      finishedImage: '',
+      sourceImage: '  ',
+    })
+    expect('imageUrl' in allBlankImages).toBe(false)
+  })
 })

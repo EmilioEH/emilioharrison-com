@@ -124,6 +124,12 @@ describe('toRenderableRecipe', () => {
     expect(sanitizeImageUrl('data:image/svg+xml,<svg/>')).toBeNull()
     expect(sanitizeImageUrl('/protected/meals/api/uploads/../secrets.txt')).toBeNull()
     expect(sanitizeImageUrl('/protected/meals/api/uploads/%2e%2e/secrets.txt')).toBeNull()
+    expect(sanitizeImageUrl('/protected/meals/api/uploads/.%2e/secrets.txt')).toBeNull()
+    expect(sanitizeImageUrl('/protected/meals/api/uploads/%2e./secrets.txt')).toBeNull()
+    expect(sanitizeImageUrl('/protected/meals/api/uploads/%252e%252e/secrets.txt')).toBeNull()
+    expect(sanitizeImageUrl('/protected/meals/api/uploads/%252E%252E/secrets.txt')).toBeNull()
+    expect(sanitizeImageUrl('/protected/recipes/api/uploads/.%2E/secrets.txt')).toBeNull()
+    expect(sanitizeImageUrl('/protected/meals/api/uploads/foo%2ebar.jpg')).toBeNull()
 
     expect(sanitizeHttpUrl('https://cooking.nytimes.com/recipes/123')).toBe(
       'https://cooking.nytimes.com/recipes/123',

@@ -29,7 +29,7 @@ export function sanitizeImageUrl(url: string | null | undefined): string | null 
 
   if (trimmed.startsWith('/')) {
     if (!SAFE_UPLOAD_PATH_RE.test(trimmed)) return null
-    if (trimmed.includes('..') || /%2e%2e/i.test(trimmed)) return null
+    if (trimmed.includes('..') || /(?:%2e|%252e)/i.test(trimmed)) return null
     return trimmed
   }
 

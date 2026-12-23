@@ -23,12 +23,6 @@ export const GET: RequestHandler = async ({ locals, platform }) => {
     )
   } catch (err) {
     console.error('Failed to create custom token:', err)
-    return json(
-      {
-        error: 'Failed to create token',
-        details: err instanceof Error ? err.message : String(err),
-      },
-      { status: 500 },
-    )
+    return json({ error: 'Failed to issue database token' }, { status: 500 })
   }
 }

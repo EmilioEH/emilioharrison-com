@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createMockBackend, TEST_FAMILY_ID, TEST_USER } from '$lib/firebase/test-fixtures'
 import {
+  capStringList,
   createManualRecipe,
   createRecipeFromText,
   createRecipeFromUrl,
@@ -425,6 +426,102 @@ describe('recipe-mutations', () => {
     expect(view.ingredientGroups[0].items[0].amountText).toBe('⅓ cup')
     expect(view.ingredientGroups[0].items[3].amountText).toBe('pinch')
     expect(view.ingredientGroups[0].items[4].amountText).toBe('to taste')
+  })
+
+  it('caps string lists by both item count and comma-joined character length', () => {
+    expect(capStringList(['aa', 'bb', 'cc'], 5, 5)).toEqual(['aa', 'bb'])
+    expect(capStringList(['aa', 'bb', 'cc'], 1, 100)).toEqual(['aa'])
+    expect(capStringList(['a'.repeat(10), 'b'], 5, 6)).toEqual(['aaaaaa'])
+    expect(capStringList([], 5, 10)).toEqual([])
+  })
+
+  it('enforces Firestore joined-character caps for equipment, tags, allergens, and steps on edit', async () => {
+    const backend = createMockBackend()
+    const existing = (await backend.getRecipeDoc('recipe-chicken'))!
+    const existingWithAllergens = {
+      ...existing,
+      cookingLayout: {
+        ...existing.cookingLayout!,
+        allergens: ['a'.repeat(2000), 'b'.repeat(1000), 'c'],
+      },
+    }
+
+    const saved = await saveRecipeEdits({
+      backend,
+      familyId: TEST_FAMILY_ID,
+      existing: existingWithAllergens,
+      edits: {
+        title: existing.title,
+        equipment: ['e'.repeat(2000), 'f'.repeat(1000)],
+        tags: ['t'.repeat(2000), 'u'.repeat(1000)],
+        ingredientGroups: [{ label: 'Ingredients', items: [{ name: 'salt', amount: '1 tsp' }] }],
+        stepPhases: [
+          {
+            title: 'Phase 1',
+            steps: [{ leadIn: '', markup: 's'.repeat(60000) }],
+          },
+          {
+            title: 'Phase 2',
+            steps: [
+              { leadIn: '', markup: 'z'.repeat(40000) },
+              { leadIn: '', markup: 'short step after limit' },
+            ],
+          },
+        ],
+      },
+    })
+
+    expect(saved.equipment).toHaveLength(1)
+    expect(saved.equipment!.join(',').length).toBeLessThanOrEqual(3000)
+    expect(saved.tags).toHaveLength(1)
+    expect(saved.tags!.join(',').length).toBeLessThanOrEqual(3000)
+    expect(saved.cookingLayout!.allergens).toHaveLength(1)
+    expect(saved.cookingLayout!.allergens.join(',').length).toBeLessThanOrEqual(3000)
+    expect(saved.steps).toHaveLength(1)
+    expect(saved.steps!.join(',').length).toBeLessThanOrEqual(100000)
+    expect(saved.cookingLayout!.stepPhases).toHaveLength(1)
+    expect(saved.stepGroups).toEqual([{ header: 'Phase 1', startIndex: 0, endIndex: 0 }])
+
+    await expect(
+      saveRecipeEdits({
+        backend,
+        familyId: TEST_FAMILY_ID,
+        existing,
+        edits: {
+          title: existing.title,
+          equipment: [],
+          tags: [],
+          ingredientGroups: [{ label: 'Ingredients', items: [{ name: 'salt', amount: '1 tsp' }] }],
+          stepPhases: [{ title: 'Method', steps: [{ leadIn: '', markup: 'x'.repeat(100001) }] }],
+        },
+      }),
+    ).rejects.toThrow('100,000')
+  })
+
+  it('caps imported URL recipe steps to the joined-character limit', async () => {
+    const backend = createMockBackend()
+    const mockFetch = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          title: 'Very Verbose Recipe',
+          sourceUrl: 'https://example.com/verbose',
+          steps: ['a'.repeat(60000), 'b'.repeat(40000), 'c'],
+          ingredients: [],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+
+    const created = await createRecipeFromUrl({
+      backend,
+      fetchImpl: mockFetch,
+      familyId: TEST_FAMILY_ID,
+      createdBy: TEST_USER.id,
+      url: 'https://example.com/verbose',
+    })
+
+    expect(created.steps).toHaveLength(1)
+    expect(created.steps!.join(',').length).toBeLessThanOrEqual(100000)
   })
 })
 

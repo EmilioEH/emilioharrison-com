@@ -83,7 +83,41 @@ function generateRecipeId(): string {
   return `rec_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
 }
 
-function dedupeStrings(values: readonly string[] | undefined, maxItems = 50): string[] {
+const MAX_METADATA_ITEMS = 50
+const MAX_METADATA_JOINED_CHARS = 3000
+const MAX_STEPS_ITEMS = 200
+const MAX_STEPS_JOINED_CHARS = 100000
+
+/**
+ * Caps a list of strings to match Firestore rules (`val.size() <= maxItems` and
+ * `val.join(',').size() <= maxJoinedChars`). Preserves order and stops before adding
+ * an entry (plus comma separator when non-empty) that would exceed `maxJoinedChars`.
+ * If the very first item alone exceeds `maxJoinedChars`, it is truncated to fit.
+ */
+export function capStringList(
+  values: readonly string[],
+  maxItems: number,
+  maxJoinedChars: number,
+): string[] {
+  const out: string[] = []
+  let joinedLength = 0
+  for (const raw of values) {
+    if (out.length >= maxItems) break
+    const value = typeof raw === 'string' ? raw : String(raw ?? '')
+    const addedLength = out.length === 0 ? value.length : 1 + value.length
+    if (joinedLength + addedLength > maxJoinedChars) {
+      if (out.length === 0 && maxJoinedChars > 0) {
+        out.push(value.slice(0, maxJoinedChars))
+      }
+      break
+    }
+    out.push(value)
+    joinedLength += addedLength
+  }
+  return out
+}
+
+function dedupeStrings(values: readonly string[] | undefined, maxItems = MAX_METADATA_ITEMS): string[] {
   if (!values?.length) return []
   const seen = new Set<string>()
   const out: string[] = []
@@ -271,9 +305,21 @@ function buildStructuredPayload(
   const activeMinutes = clampMinutes(input.activeMinutes)
   const totalMinutes = clampMinutes(input.totalMinutes)
   const servings = clampServings(input.servings)
-  const equipment = dedupeStrings(input.equipment, 50)
-  const tags = dedupeStrings(input.tags, 50)
-  const allergens = dedupeStrings(existingAllergens, 50)
+  const equipment = capStringList(
+    dedupeStrings(input.equipment, MAX_METADATA_ITEMS),
+    MAX_METADATA_ITEMS,
+    MAX_METADATA_JOINED_CHARS,
+  )
+  const tags = capStringList(
+    dedupeStrings(input.tags, MAX_METADATA_ITEMS),
+    MAX_METADATA_ITEMS,
+    MAX_METADATA_JOINED_CHARS,
+  )
+  const allergens = capStringList(
+    dedupeStrings(existingAllergens, MAX_METADATA_ITEMS),
+    MAX_METADATA_ITEMS,
+    MAX_METADATA_JOINED_CHARS,
+  )
 
   const layoutIngredientGroups: IngredientGroupLayout[] = []
   const flatIngredients: IngredientItem[] = []
@@ -303,12 +349,18 @@ function buildStructuredPayload(
   const layoutStepPhases: StepPhase[] = []
   const flatSteps: string[] = []
   const stepGroupRanges: StepGroupRange[] = []
+  let flatStepsJoinedLength = 0
+  let stepsLimitReached = false
 
   for (const rawPhase of input.stepPhases.slice(0, 30)) {
+    if (stepsLimitReached) break
     const startIndex = flatSteps.length
     const phaseSteps: CookingStep[] = []
     for (const rawStep of rawPhase.steps) {
-      if (flatSteps.length >= 200) break
+      if (flatSteps.length >= MAX_STEPS_ITEMS) {
+        stepsLimitReached = true
+        break
+      }
       const leadIn = String(rawStep.leadIn ?? '').trim()
       const markup = String(rawStep.markup ?? '').trim()
       if (!leadIn && !markup) continue
@@ -319,8 +371,18 @@ function buildStructuredPayload(
         segments,
         ...(techniqueNote ? { techniqueNote } : {}),
       }
+      const plainText = stepToPlainText(cookingStep)
+      const addedLength = flatSteps.length === 0 ? plainText.length : 1 + plainText.length
+      if (flatStepsJoinedLength + addedLength > MAX_STEPS_JOINED_CHARS) {
+        if (flatSteps.length === 0) {
+          throw new Error('Recipe steps exceed the maximum allowed length (100,000 characters).')
+        }
+        stepsLimitReached = true
+        break
+      }
       phaseSteps.push(cookingStep)
-      flatSteps.push(stepToPlainText(cookingStep))
+      flatSteps.push(plainText)
+      flatStepsJoinedLength += addedLength
     }
     if (phaseSteps.length > 0) {
       const title = rawPhase.title?.trim() || 'Method'
@@ -465,7 +527,7 @@ export async function createRecipeFromUrl(params: {
     ...(payload.cookTime !== undefined ? { cookTime: clampMinutes(payload.cookTime) } : {}),
     ...(payload.servings !== undefined ? { servings: clampServings(payload.servings) } : {}),
     ingredients: (payload.ingredients ?? []).slice(0, 200),
-    steps: (payload.steps ?? []).slice(0, 200),
+    steps: capStringList(payload.steps ?? [], MAX_STEPS_ITEMS, MAX_STEPS_JOINED_CHARS),
     equipment: [],
     tags: [],
     ...(safeImageUrl ? { images: [safeImageUrl], finishedImage: safeImageUrl } : { images: [] }),
