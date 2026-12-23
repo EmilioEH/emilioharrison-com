@@ -21,6 +21,14 @@ import type {
  */
 export const GEMINI_TEXT_MODEL = 'gemini-3.1-flash-lite'
 
+/**
+ * Lazily creates a `@google/genai` client on the server without pulling the SDK into browser bundles.
+ */
+export async function createGeminiClient(apiKey: string): Promise<GoogleGenAI> {
+  const { GoogleGenAI } = await import('@google/genai')
+  return new GoogleGenAI({ apiKey })
+}
+
 function createTimeoutSignal(
   timeoutMs: number,
   externalSignal?: AbortSignal,

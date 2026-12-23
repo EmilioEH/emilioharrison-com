@@ -285,6 +285,49 @@ describe('recipe-mutations', () => {
     expect(indexDoc?.recipes[legacy.id]?.normalizationStatus).toBe('pending')
   })
 
+  it('delegates triggerNormalization to /api/recipes/[id]/normalize when fetchImpl is supplied and surfaces errors', async () => {
+    const backend = createMockBackend()
+    const legacy = (await backend.getRecipeDoc('recipe-legacy'))!
+    const completedRecipe = { ...legacy, normalizationStatus: 'complete' as const }
+
+    const okFetch = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify({ status: 'complete', recipe: completedRecipe }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+
+    const result = await triggerNormalization({
+      recipe: legacy,
+      familyId: TEST_FAMILY_ID,
+      fetchImpl: okFetch,
+    })
+
+    expect(okFetch).toHaveBeenCalledWith(
+      '/protected/meals/api/recipes/recipe-legacy/normalize',
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'include',
+      }),
+    )
+    expect(result.normalizationStatus).toBe('complete')
+
+    const errFetch = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify({ error: 'Formatting took too long. Please tap Retry to try again.' }), {
+        status: 504,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+
+    await expect(
+      triggerNormalization({
+        recipe: legacy,
+        familyId: TEST_FAMILY_ID,
+        fetchImpl: errFetch,
+      }),
+    ).rejects.toThrow('Formatting took too long.')
+  })
+
   it('saves and clears pinnedNote in recipeData', async () => {
     const backend = createMockBackend()
     await savePinnedNote({

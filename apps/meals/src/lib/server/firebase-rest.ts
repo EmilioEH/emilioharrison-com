@@ -217,7 +217,11 @@ export class FirebaseRestService {
     id: string,
     data: any,
     merge = false,
-    options: { deleteNulls?: boolean } = {},
+    options: {
+      deleteNulls?: boolean
+      fieldPaths?: readonly string[]
+      currentDocumentExists?: boolean
+    } = {},
   ): Promise<any> {
     const token = await this.getAccessToken()
     let url = `https://firestore.googleapis.com/v1/projects/${this.projectId}/databases/(default)/documents/${collection}/${id}`
@@ -230,7 +234,11 @@ export class FirebaseRestService {
 
     if (merge) {
       const params = new URLSearchParams()
-      Object.keys(data ?? {}).forEach((key) => params.append('updateMask.fieldPaths', key))
+      const maskPaths = options.fieldPaths ?? Object.keys(data ?? {})
+      maskPaths.forEach((key) => params.append('updateMask.fieldPaths', key))
+      if (options.currentDocumentExists === true) {
+        params.append('currentDocument.exists', 'true')
+      }
       const qs = params.toString()
       if (qs) url += `?${qs}`
     }
@@ -255,7 +263,11 @@ export class FirebaseRestService {
     collection: string,
     id: string,
     data: any,
-    options?: { deleteNulls?: boolean },
+    options?: {
+      deleteNulls?: boolean
+      fieldPaths?: readonly string[]
+      currentDocumentExists?: boolean
+    },
   ): Promise<any> {
     return this.setDocument(collection, id, data, true, options)
   }

@@ -55,4 +55,98 @@ describe('FirebaseRestService Cloudflare fetch receiver safety', () => {
     const userDoc = await service.getDocument<{ id: string; familyId: string }>('users', 'user-1')
     expect(userDoc).toEqual({ id: 'user-1', familyId: 'fam-1' })
   })
+
+  it('supports explicit updateMask.fieldPaths, currentDocumentExists, and deleteNulls', async () => {
+    const calls: Array<{ url: string; method?: string; body?: unknown }> = []
+    const service = new FirebaseRestService(
+      {
+        project_id: 'test-proj',
+        client_email: 'sa@test-proj.iam.gserviceaccount.com',
+        private_key: 'unused',
+        token_uri: 'https://oauth.example.test/token',
+      },
+      {
+        fetchImpl: async (input, init) => {
+          calls.push({
+            url: String(input),
+            method: init?.method,
+            body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+          })
+          return new Response(JSON.stringify({ name: String(input) }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        },
+      },
+    )
+
+    // Inject cached token directly by setting private fields via cast for unit test isolation
+    ;(service as unknown as { token: string; tokenExpiresAt: number }).token = 'tok-cached'
+    ;(service as unknown as { token: string; tokenExpiresAt: number }).tokenExpiresAt =
+      Math.floor(Date.now() / 1000) + 3600
+
+    await service.updateDocument(
+      'families/fam-1/meta',
+      'recipeIndex',
+      {
+        lastSyncedAt: '2026-12-23T00:00:00.000Z',
+        recipes: { 'rec-1': { id: 'rec-1', title: 'Soup' } },
+      },
+      {
+        fieldPaths: ['lastSyncedAt', 'recipes.`rec-1`'],
+        currentDocumentExists: true,
+      },
+    )
+
+    const indexUrl = new URL(calls[0].url)
+    expect(calls[0].method).toBe('PATCH')
+    expect(indexUrl.searchParams.getAll('updateMask.fieldPaths')).toEqual([
+      'lastSyncedAt',
+      'recipes.`rec-1`',
+    ])
+    expect(indexUrl.searchParams.get('currentDocument.exists')).toBe('true')
+    expect(calls[0].body).toEqual({
+      fields: {
+        lastSyncedAt: { stringValue: '2026-12-23T00:00:00.000Z' },
+        recipes: {
+          mapValue: {
+            fields: {
+              'rec-1': {
+                mapValue: {
+                  fields: {
+                    id: { stringValue: 'rec-1' },
+                    title: { stringValue: 'Soup' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    })
+
+    await service.updateDocument(
+      'recipes',
+      'rec-1',
+      {
+        normalizationStatus: 'complete',
+        normalizationError: null,
+        normalizationClaimedAt: null,
+      },
+      { deleteNulls: true },
+    )
+
+    const recipeUrl = new URL(calls[1].url)
+    expect(recipeUrl.searchParams.getAll('updateMask.fieldPaths')).toEqual([
+      'normalizationStatus',
+      'normalizationError',
+      'normalizationClaimedAt',
+    ])
+    expect(recipeUrl.searchParams.has('currentDocument.exists')).toBe(false)
+    expect(calls[1].body).toEqual({
+      fields: {
+        normalizationStatus: { stringValue: 'complete' },
+      },
+    })
+  })
 })

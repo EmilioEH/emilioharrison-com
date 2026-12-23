@@ -1,9 +1,14 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import { base } from '$app/paths'
   import { formatQuantity, matchDietaryExclusions, type RecipeDoc } from '@emilio/culinary'
-  import type { RecipeDataDoc } from '$lib/firebase/client'
-  import { savePinnedNote, triggerNormalization } from '$lib/recipes/recipe-mutations'
+  import { isTestModeActive, type RecipeDataDoc } from '$lib/firebase/client'
+  import {
+    requestServerNormalization,
+    savePinnedNote,
+    triggerNormalization,
+  } from '$lib/recipes/recipe-mutations'
   import { formatMinutesLabel, toRenderableRecipe } from '$lib/recipes/recipe-view-model'
   import { authStore } from '$lib/stores/auth.svelte'
   import { groceryListStore } from '$lib/stores/grocery-list.svelte'
@@ -11,6 +16,9 @@
   import { weeklyPlanStore } from '$lib/stores/weekly-plan.svelte'
   import OriginalTextDrawer from './OriginalTextDrawer.svelte'
   import PhotoLightbox from './PhotoLightbox.svelte'
+
+  const STALE_PROCESSING_MS = 90_000
+  const autoResumedIds = new Set<string>()
 
   interface Props {
     recipe: RecipeDoc
@@ -159,9 +167,54 @@
     pinnedNoteDraft.trim() !== (recipeData?.pinnedNote ?? '').trim(),
   )
 
+  const isStaleProcessing = $derived.by(() => {
+    if (view.normalizationStatus !== 'processing') return false
+    const claimedAt = recipe.normalizationClaimedAt
+    if (!claimedAt) return true
+    const parsed = Date.parse(claimedAt)
+    return !Number.isFinite(parsed) || Date.now() - parsed >= STALE_PROCESSING_MS
+  })
+
   const isFormatting = $derived(
-    view.normalizationStatus === 'pending' || view.normalizationStatus === 'processing',
+    normalizing ||
+      view.normalizationStatus === 'pending' ||
+      (view.normalizationStatus === 'processing' && !isStaleProcessing),
   )
+
+  const displayedError = $derived(
+    actionError ?? (view.normalizationStatus === 'error' ? (view.normalizationError ?? null) : null),
+  )
+
+  // Auto-resume any recipe opened while stuck in `pending` (e.g. queued before server normalization
+  // existed, or freshly captured via URL/paste). Tracks only primitive dependencies and runs inside
+  // `untrack` with a per-recipe guard so it executes at most once per visit without looping.
+  $effect(() => {
+    const id = recipe.id
+    const status = view.normalizationStatus
+    const isNormalized = view.isNormalized
+    const familyId = authStore.familyId
+
+    untrack(() => {
+      if (
+        !isTestModeActive() &&
+        familyId &&
+        !isNormalized &&
+        status === 'pending' &&
+        !autoResumedIds.has(id)
+      ) {
+        autoResumedIds.add(id)
+        normalizing = true
+        actionError = null
+        requestServerNormalization({ recipeId: id })
+          .catch((err) => {
+            actionError = err instanceof Error ? err.message : 'Could not format recipe.'
+          })
+          .finally(() => {
+            normalizing = false
+          })
+      }
+    })
+  })
 
   function selectPresetScale(value: number) {
     multiplier = value
@@ -290,12 +343,12 @@
     </div>
   </div>
 
-  {#if actionError}
+  {#if displayedError}
     <p
       role="alert"
       class="rounded-xl border border-copper-soft bg-copper-tint px-4 py-3 text-sm font-medium text-copper"
     >
-      {actionError}
+      {displayedError}
     </p>
   {/if}
 
@@ -418,7 +471,7 @@
             <span class="h-2 w-2 animate-pulse rounded-full bg-sage" aria-hidden="true"></span>
             <span>Formatting for cooking…</span>
           </span>
-        {:else if view.normalizationStatus === 'error'}
+        {:else if view.normalizationStatus === 'error' || isStaleProcessing}
           <div class="inline-flex items-center gap-1.5 rounded-full border border-copper-soft bg-copper-tint pl-3 pr-1 text-xs font-medium text-copper">
             <span>Formatting paused</span>
             <button
