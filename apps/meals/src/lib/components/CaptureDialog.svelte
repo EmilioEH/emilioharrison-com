@@ -186,7 +186,7 @@
           type="button"
           role="tab"
           aria-selected={activeTab === tab.id}
-          class="min-h-[44px] rounded-lg px-2 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper {activeTab === tab.id
+          class="min-h-[44px] min-w-0 rounded-lg px-2 text-sm font-medium leading-tight transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper {activeTab === tab.id
             ? 'bg-canvas font-semibold text-heading shadow-sm'
             : 'text-muted hover:text-heading'}"
           onclick={() => {
@@ -220,7 +220,7 @@
             required
             bind:value={urlInput}
             placeholder="https://cooking.nytimes.com/recipes/…"
-            class="min-h-[44px] w-full rounded-xl border border-gold bg-elevated px-3.5 text-sm text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
+            class="min-h-[44px] w-full min-w-0 rounded-xl border border-gold bg-elevated px-3.5 text-sm text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
           />
           <p class="text-xs text-muted">
             Saves the original recipe and photo immediately, then formats phases and inline amounts
@@ -228,7 +228,7 @@
           </p>
         </div>
 
-        <div class="flex items-center justify-end gap-2 pt-1">
+        <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
           <button
             type="button"
             class="min-h-[44px] rounded-full border border-gold bg-canvas px-4 text-sm font-medium text-muted transition-colors hover:bg-elevated hover:text-heading"
@@ -248,7 +248,7 @@
     {:else if activeTab === 'text'}
       <form class="space-y-4" onsubmit={handleTextSubmit}>
         <div class="grid gap-3 sm:grid-cols-2">
-          <div class="space-y-1">
+          <div class="min-w-0 space-y-1">
             <label for="capture-text-title" class="block text-xs font-medium uppercase tracking-[0.12em] text-muted">
               Title (optional)
             </label>
@@ -258,10 +258,10 @@
               maxlength="300"
               bind:value={textTitle}
               placeholder="Defaults to first line"
-              class="min-h-[44px] w-full rounded-xl border border-gold bg-elevated px-3 text-sm text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
+              class="min-h-[44px] w-full min-w-0 rounded-xl border border-gold bg-elevated px-3 text-sm text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
             />
           </div>
-          <div class="space-y-1">
+          <div class="min-w-0 space-y-1">
             <label for="capture-text-source" class="block text-xs font-medium uppercase tracking-[0.12em] text-muted">
               Source (optional)
             </label>
@@ -271,7 +271,7 @@
               maxlength="200"
               bind:value={textSourceLabel}
               placeholder="e.g. Grandma’s card"
-              class="min-h-[44px] w-full rounded-xl border border-gold bg-elevated px-3 text-sm text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
+              class="min-h-[44px] w-full min-w-0 rounded-xl border border-gold bg-elevated px-3 text-sm text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
             />
           </div>
         </div>
@@ -286,7 +286,7 @@
             required
             bind:value={pastedText}
             placeholder="Paste ingredients and instructions verbatim…"
-            class="w-full rounded-xl border border-gold bg-elevated p-3.5 text-sm leading-relaxed text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
+            class="w-full min-w-0 rounded-xl border border-gold bg-elevated p-3.5 text-sm leading-relaxed text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
           ></textarea>
           <p class="text-xs text-muted">
             Your verbatim text is preserved forever in “Original text” while the kitchen layout
@@ -294,7 +294,7 @@
           </p>
         </div>
 
-        <div class="flex items-center justify-end gap-2 pt-1">
+        <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
           <button
             type="button"
             class="min-h-[44px] rounded-full border border-gold bg-canvas px-4 text-sm font-medium text-muted transition-colors hover:bg-elevated hover:text-heading"
@@ -314,7 +314,7 @@
     {:else}
       <form class="space-y-4" onsubmit={handleManualSubmit}>
         <div class="grid gap-3 sm:grid-cols-2">
-          <div class="space-y-1 sm:col-span-2">
+          <div class="min-w-0 space-y-1 sm:col-span-2">
             <label for="manual-title" class="block text-sm font-medium text-heading">Title</label>
             <input
               id="manual-title"
@@ -323,11 +323,11 @@
               maxlength="300"
               bind:value={manualTitle}
               placeholder="e.g. Cast-Iron Skillet Chicken"
-              class="min-h-[44px] w-full rounded-xl border border-gold bg-elevated px-3.5 text-sm text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
+              class="min-h-[44px] w-full min-w-0 rounded-xl border border-gold bg-elevated px-3.5 text-sm text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
             />
           </div>
 
-          <div class="space-y-1">
+          <div class="min-w-0 space-y-1">
             <label for="manual-source" class="block text-xs font-medium uppercase tracking-[0.12em] text-muted">
               Source label
             </label>
@@ -337,12 +337,12 @@
               maxlength="200"
               bind:value={manualSourceLabel}
               placeholder="Family Kitchen"
-              class="min-h-[44px] w-full rounded-xl border border-gold bg-elevated px-3 text-sm text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
+              class="min-h-[44px] w-full min-w-0 rounded-xl border border-gold bg-elevated px-3 text-sm text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
             />
           </div>
 
-          <div class="grid grid-cols-3 gap-2">
-            <div class="space-y-1">
+          <div class="grid min-w-0 grid-cols-3 gap-2">
+            <div class="min-w-0 space-y-1">
               <label for="manual-active" class="block text-xs font-medium uppercase tracking-[0.1em] text-muted">
                 Active (m)
               </label>
@@ -353,10 +353,10 @@
                 max="10080"
                 bind:value={manualActiveMinutes}
                 placeholder="20"
-                class="min-h-[44px] w-full rounded-xl border border-gold bg-elevated px-2.5 text-sm tabular-nums text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
+                class="min-h-[44px] w-full min-w-0 rounded-xl border border-gold bg-elevated px-2.5 text-sm tabular-nums text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
               />
             </div>
-            <div class="space-y-1">
+            <div class="min-w-0 space-y-1">
               <label for="manual-total" class="block text-xs font-medium uppercase tracking-[0.1em] text-muted">
                 Total (m)
               </label>
@@ -367,10 +367,10 @@
                 max="10080"
                 bind:value={manualTotalMinutes}
                 placeholder="40"
-                class="min-h-[44px] w-full rounded-xl border border-gold bg-elevated px-2.5 text-sm tabular-nums text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
+                class="min-h-[44px] w-full min-w-0 rounded-xl border border-gold bg-elevated px-2.5 text-sm tabular-nums text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
               />
             </div>
-            <div class="space-y-1">
+            <div class="min-w-0 space-y-1">
               <label for="manual-servings" class="block text-xs font-medium uppercase tracking-[0.1em] text-muted">
                 Serves
               </label>
@@ -382,12 +382,12 @@
                 step="0.5"
                 bind:value={manualServings}
                 placeholder="4"
-                class="min-h-[44px] w-full rounded-xl border border-gold bg-elevated px-2.5 text-sm tabular-nums text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
+                class="min-h-[44px] w-full min-w-0 rounded-xl border border-gold bg-elevated px-2.5 text-sm tabular-nums text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
               />
             </div>
           </div>
 
-          <div class="space-y-1">
+          <div class="min-w-0 space-y-1">
             <label for="manual-equipment" class="block text-xs font-medium uppercase tracking-[0.12em] text-muted">
               Equipment (comma-separated)
             </label>
@@ -396,11 +396,11 @@
               type="text"
               bind:value={manualEquipment}
               placeholder="Skillet, Mixing Bowl"
-              class="min-h-[44px] w-full rounded-xl border border-gold bg-elevated px-3 text-sm text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
+              class="min-h-[44px] w-full min-w-0 rounded-xl border border-gold bg-elevated px-3 text-sm text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
             />
           </div>
 
-          <div class="space-y-1">
+          <div class="min-w-0 space-y-1">
             <label for="manual-tags" class="block text-xs font-medium uppercase tracking-[0.12em] text-muted">
               Tags (comma-separated)
             </label>
@@ -409,7 +409,7 @@
               type="text"
               bind:value={manualTags}
               placeholder="Weeknight, Kid-Friendly"
-              class="min-h-[44px] w-full rounded-xl border border-gold bg-elevated px-3 text-sm text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
+              class="min-h-[44px] w-full min-w-0 rounded-xl border border-gold bg-elevated px-3 text-sm text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
             />
           </div>
         </div>
@@ -423,7 +423,7 @@
             rows="4"
             bind:value={manualIngredientsText}
             placeholder={"1 lb boneless chicken thighs\n1 cup all-purpose flour\n1 yellow onion, thinly sliced"}
-            class="w-full rounded-xl border border-gold bg-elevated p-3 text-sm leading-relaxed text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
+            class="w-full min-w-0 rounded-xl border border-gold bg-elevated p-3 text-sm leading-relaxed text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
           ></textarea>
         </div>
 
@@ -436,11 +436,11 @@
             rows="4"
             bind:value={manualStepsText}
             placeholder={"Sear chicken: Warm {{2 tbsp}} olive oil and sear until *golden brown*."}
-            class="w-full rounded-xl border border-gold bg-elevated p-3 text-sm leading-relaxed text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
+            class="w-full min-w-0 rounded-xl border border-gold bg-elevated p-3 text-sm leading-relaxed text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
           ></textarea>
         </div>
 
-        <div class="flex items-center justify-end gap-2 pt-1">
+        <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
           <button
             type="button"
             class="min-h-[44px] rounded-full border border-gold bg-canvas px-4 text-sm font-medium text-muted transition-colors hover:bg-elevated hover:text-heading"
