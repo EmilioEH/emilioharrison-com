@@ -56,7 +56,8 @@ export class FirebaseRestService {
   constructor(serviceAccount: ServiceAccount, options: FirebaseRestOptions = {}) {
     this.serviceAccount = serviceAccount
     this.kv = options.kv ?? null
-    this.fetchImpl = options.fetchImpl ?? fetch
+    const rawFetch = options.fetchImpl ?? fetch
+    this.fetchImpl = (input, init) => rawFetch(input, init)
     this.projectId = serviceAccount.project_id
   }
 

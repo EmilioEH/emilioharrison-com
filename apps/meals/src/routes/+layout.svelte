@@ -1,9 +1,10 @@
 <script lang="ts">
   import '../app.css'
+  import { untrack } from 'svelte'
   import { base } from '$app/paths'
   import AppShell from '$lib/components/AppShell.svelte'
   import SignInView from '$lib/components/SignInView.svelte'
-  import { setRuntimeTestMode } from '$lib/firebase/client'
+  import { configureFirebase, setRuntimeTestMode } from '$lib/firebase/client'
   import { authStore } from '$lib/stores/auth.svelte'
   import { groceryListStore } from '$lib/stores/grocery-list.svelte'
   import { householdStore } from '$lib/stores/household.svelte'
@@ -13,27 +14,28 @@
 
   let { data, children } = $props()
 
-  // Ensure runtime Cloudflare env PUBLIC_TEST_MODE also switches the backend adapter.
-  $effect(() => {
-    if (data.testMode) {
-      setRuntimeTestMode(true)
-    }
-  })
-
   // Apply persisted color-scheme preference and listen for system/storage updates.
   $effect(() => {
     return themeStore.init()
   })
 
   // Sync server session cookie with Firebase Auth custom token (or test-mode identity).
+  // Read only primitive route-load values as reactive dependencies so authStore state
+  // updates (`ready`, `error`, `user`) inside initFromSession never re-trigger this effect.
   $effect(() => {
-    const session = data.session
-    if (data.testMode) {
-      setRuntimeTestMode(true)
-    }
-    authStore.initFromSession(
-      session ? { uid: session.uid, email: session.email, name: session.name } : null,
-    )
+    const testMode = data.testMode
+    const fbConfig = data.firebaseConfig
+    const uid = data.session?.uid ?? null
+    const email = data.session?.email
+    const name = data.session?.name
+
+    untrack(() => {
+      if (testMode) {
+        setRuntimeTestMode(true)
+      }
+      configureFirebase(fbConfig)
+      void authStore.initFromSession(uid ? { uid, email, name } : null)
+    })
   })
 
   // Gate all Firestore onSnapshot listeners strictly behind authenticated authStore.ready.
@@ -41,24 +43,31 @@
     const activeFamilyId =
       authStore.ready && authStore.user && authStore.familyId ? authStore.familyId : null
 
-    if (!activeFamilyId) {
-      householdStore.reset()
-      recipeIndexStore.reset()
-      weeklyPlanStore.reset()
-      groceryListStore.reset()
-      return
-    }
+    untrack(() => {
+      if (!activeFamilyId) {
+        householdStore.reset()
+        recipeIndexStore.reset()
+        weeklyPlanStore.reset()
+        groceryListStore.reset()
+        return
+      }
 
-    householdStore.bind(activeFamilyId)
-    recipeIndexStore.bind(activeFamilyId)
-    weeklyPlanStore.bind(activeFamilyId)
-    groceryListStore.bind(activeFamilyId, weeklyPlanStore.weekStartDate)
+      householdStore.bind(activeFamilyId)
+      recipeIndexStore.bind(activeFamilyId)
+      weeklyPlanStore.bind(activeFamilyId)
+      groceryListStore.bind(activeFamilyId, weeklyPlanStore.weekStartDate)
+    })
   })
 
   // Keep grocery list subscription aligned when switching planned weeks.
   $effect(() => {
-    if (!authStore.ready || !authStore.user || !authStore.familyId) return
-    groceryListStore.setWeek(weeklyPlanStore.weekStartDate)
+    const activeFamilyId =
+      authStore.ready && authStore.user && authStore.familyId ? authStore.familyId : null
+    const weekStart = weeklyPlanStore.weekStartDate
+    if (!activeFamilyId) return
+    untrack(() => {
+      groceryListStore.setWeek(weekStart)
+    })
   })
 </script>
 
