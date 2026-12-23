@@ -3,6 +3,7 @@ import {
   classifyAisle,
   formatQuantity,
   formatStepMarkup,
+  normalizeProtein,
   normalizeUnit,
   parseIngredientLine,
   parseStepMarkup,
@@ -65,6 +66,7 @@ export interface RecipeEditInput {
   title: string
   sourceLabel?: string
   sourceUrl?: string
+  protein?: string | null
   activeMinutes?: number | null
   totalMinutes?: number | null
   servings?: number | null
@@ -463,6 +465,7 @@ export function recipeDocToEditInput(doc: RecipeDoc): RecipeEditInput {
     title: renderable.title,
     sourceLabel: doc.sourceLabel ?? renderable.sourceLabel ?? '',
     sourceUrl: renderable.sourceUrl ?? '',
+    protein: renderable.protein,
     activeMinutes: renderable.activeMinutes,
     totalMinutes: renderable.totalMinutes,
     servings: renderable.baseServings,
@@ -600,6 +603,7 @@ export async function createManualRecipe(
   const backend = params.backend ?? getMealsBackend()
   const recipeId = generateRecipeId()
   const structured = buildStructuredPayload(params)
+  const protein = normalizeProtein(params.protein)
   const safeSourceUrl = sanitizeHttpUrl(params.sourceUrl)
   const safeImageUrl = params.image ? sanitizeImageUrl(params.image.imageUrl) : null
   const safeThumbUrl = params.image ? sanitizeImageUrl(params.image.thumbUrl) : null
@@ -624,6 +628,7 @@ export async function createManualRecipe(
         ? { sourceLabel: params.sourceLabel.trim().slice(0, 200) }
         : {}),
       ...(safeSourceUrl ? { sourceUrl: safeSourceUrl } : {}),
+      ...(protein ? { protein } : {}),
       sourceText: buildLegacySourceText(draftDocForSource).slice(0, 100000),
       ...(structured.prepTime !== undefined ? { prepTime: structured.prepTime } : {}),
       ...(structured.cookTime !== undefined ? { cookTime: structured.cookTime } : {}),
@@ -673,6 +678,7 @@ export async function saveRecipeEdits(params: {
     ...(edits.sourceLabel !== undefined
       ? { sourceLabel: edits.sourceLabel.trim().slice(0, 200) }
       : {}),
+    ...(edits.protein !== undefined ? { protein: normalizeProtein(edits.protein) } : {}),
     prepTime: structured.prepTime ?? null,
     cookTime: structured.cookTime ?? null,
     servings: structured.servings ?? null,

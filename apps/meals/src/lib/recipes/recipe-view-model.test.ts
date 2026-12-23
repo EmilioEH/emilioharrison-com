@@ -137,4 +137,41 @@ describe('toRenderableRecipe', () => {
     expect(sanitizeHttpUrl('javascript:void(0)')).toBeNull()
     expect(sanitizeHttpUrl('/protected/meals/api/uploads/abc.jpg')).toBeNull()
   })
+
+  it('normalizes protein and deduplicates sanitized galleryImages with thumbUrl fallback', () => {
+    const multiPhotoDoc: RecipeDoc = {
+      id: 'multi-photo',
+      title: 'Herb Roast Chicken',
+      protein: 'chicken',
+      images: [
+        '/protected/meals/api/uploads/hero.png',
+        'javascript:alert(1)',
+        '/protected/meals/api/uploads/page-2.png',
+        '/protected/meals/api/uploads/hero.png',
+      ],
+      finishedImage: '/protected/meals/api/uploads/hero.png',
+      sourceImage: 'https://cdn.example.com/source.jpg',
+      thumbUrl: '/protected/meals/api/uploads/thumb.png',
+    }
+    const multiView = toRenderableRecipe(multiPhotoDoc)
+    expect(multiView.protein).toBe('Chicken')
+    expect(multiView.heroImageUrl).toBe('/protected/meals/api/uploads/hero.png')
+    expect(multiView.galleryImages).toEqual([
+      '/protected/meals/api/uploads/hero.png',
+      '/protected/meals/api/uploads/page-2.png',
+      'https://cdn.example.com/source.jpg',
+    ])
+    expect(multiView.thumbUrl).toBe('/protected/meals/api/uploads/thumb.png')
+
+    const thumbOnlyDoc: RecipeDoc = {
+      id: 'thumb-only',
+      title: 'Quick Eggs',
+      protein: '   ',
+      thumbUrl: '/protected/meals/api/uploads/only-thumb.png',
+    }
+    const thumbView = toRenderableRecipe(thumbOnlyDoc)
+    expect(thumbView.protein).toBeNull()
+    expect(thumbView.heroImageUrl).toBe('/protected/meals/api/uploads/only-thumb.png')
+    expect(thumbView.galleryImages).toEqual(['/protected/meals/api/uploads/only-thumb.png'])
+  })
 })

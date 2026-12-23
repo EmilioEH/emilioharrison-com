@@ -18,6 +18,7 @@ export const RECIPE_INDEX_SELECT_FIELDS = [
   'images',
   'finishedImage',
   'sourceImage',
+  'protein',
   'prepTime',
   'cookTime',
   'equipment',

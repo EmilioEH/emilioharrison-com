@@ -10,6 +10,7 @@
   import { householdStore } from '$lib/stores/household.svelte'
   import { weeklyPlanStore } from '$lib/stores/weekly-plan.svelte'
   import OriginalTextDrawer from './OriginalTextDrawer.svelte'
+  import PhotoLightbox from './PhotoLightbox.svelte'
 
   interface Props {
     recipe: RecipeDoc
@@ -29,6 +30,8 @@
   let customScaleOpen = $state(false)
   let customScaleInput = $state('')
   let originalOpen = $state(false)
+  let lightboxOpen = $state(false)
+  let lightboxIndex = $state(0)
 
   // Local ephemeral kitchen progress marks
   const checkedIngredients = new SvelteSet<string>()
@@ -59,7 +62,7 @@
     customScaleInput = customScaleOpen ? String(next) : ''
   })
 
-  // Reset ephemeral kitchen checkmarks only when switching to a different recipe
+  // Reset ephemeral kitchen checkmarks and viewer state only when switching to a different recipe
   $effect(() => {
     if (recipe.id !== lastRecipeId) {
       lastRecipeId = recipe.id
@@ -68,8 +71,15 @@
       actionError = null
       noteFeedback = null
       lastSyncedPinnedNote = null
+      lightboxOpen = false
+      lightboxIndex = 0
     }
   })
+
+  function openLightbox(index: number) {
+    lightboxIndex = index
+    lightboxOpen = true
+  }
 
   // Keep pinned note draft synced with live Firestore updates without reverting mid-save on blur
   $effect(() => {
@@ -82,23 +92,51 @@
     }
   })
 
-  // Observe Gather section to reveal mobile sticky "Ingredients ↑" pill once scrolled past
+  // Track Gather section to reveal mobile sticky "Ingredients ↑" pill once scrolled past.
+  // Combine IntersectionObserver with rAF-throttled scroll/resize listeners so fast scrolls
+  // or instant jumps from above the fold directly past Gather never miss the transition.
   $effect(() => {
     const el = gatherEl
-    if (!el || typeof IntersectionObserver === 'undefined') {
+    if (!el || typeof window === 'undefined') {
       showJumpToIngredients = false
       return
     }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0]
-        if (!entry) return
-        showJumpToIngredients = !entry.isIntersecting && entry.boundingClientRect.bottom < 80
-      },
-      { threshold: 0 },
-    )
-    observer.observe(el)
-    return () => observer.disconnect()
+
+    let rafId: number | null = null
+    const syncVisibility = () => {
+      rafId = null
+      showJumpToIngredients = el.getBoundingClientRect().bottom < 80
+    }
+    const scheduleSync = () => {
+      if (rafId !== null) return
+      rafId = window.requestAnimationFrame(syncVisibility)
+    }
+
+    syncVisibility()
+    window.addEventListener('scroll', scheduleSync, { passive: true })
+    window.addEventListener('resize', scheduleSync, { passive: true })
+
+    const observer =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              const entry = entries[0]
+              if (!entry) return
+              showJumpToIngredients = entry.boundingClientRect.bottom < 80
+            },
+            { threshold: 0 },
+          )
+        : null
+    observer?.observe(el)
+
+    return () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId)
+      }
+      observer?.disconnect()
+      window.removeEventListener('scroll', scheduleSync)
+      window.removeEventListener('resize', scheduleSync)
+    }
   })
 
   const view = $derived(toRenderableRecipe(recipe, multiplier))
@@ -264,12 +302,66 @@
   <!-- PHASE 1: ASSESS -->
   <header class="space-y-5">
     {#if view.heroImageUrl}
-      <figure class="overflow-hidden rounded-2xl border border-gold bg-elevated">
-        <img
-          src={view.heroImageUrl}
-          alt={view.title}
-          class="max-h-[280px] w-full object-cover sm:max-h-[340px]"
-        />
+      <figure class="space-y-2.5">
+        <button
+          type="button"
+          class="group relative block w-full cursor-zoom-in overflow-hidden rounded-2xl border border-gold bg-elevated text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
+          aria-label={view.galleryImages.length > 1
+            ? `Open full-screen photo gallery (${view.galleryImages.length} photos)`
+            : `Open full-screen photo of ${view.title}`}
+          onclick={() => openLightbox(0)}
+        >
+          <img
+            src={view.heroImageUrl}
+            alt={view.title}
+            class="aspect-[16/10] max-h-[280px] w-full object-cover transition-transform duration-200 group-hover:scale-[1.01] sm:max-h-[340px]"
+          />
+          <span
+            class="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-black/60 px-3 py-1.5 text-xs font-medium text-[#faf5e8] backdrop-blur-sm transition-colors group-hover:bg-black/75"
+          >
+            <svg
+              class="h-3.5 w-3.5 shrink-0"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M15 3h6v6" />
+              <path d="M9 21H3v-6" />
+              <path d="M21 3l-7 7" />
+              <path d="M3 21l7-7" />
+            </svg>
+            <span>
+              {view.galleryImages.length > 1 ? `1 / ${view.galleryImages.length} photos` : 'View photo'}
+            </span>
+          </span>
+        </button>
+
+        {#if view.galleryImages.length > 1}
+          <div class="flex items-center gap-2 overflow-x-auto pb-1" role="group" aria-label="Recipe photos">
+            {#each view.galleryImages as imageUrl, imgIdx (imageUrl)}
+              <button
+                type="button"
+                class="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-gold bg-elevated transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
+                aria-label="Open photo {imgIdx + 1} of {view.galleryImages.length}"
+                onclick={() => openLightbox(imgIdx)}
+              >
+                <img
+                  src={imageUrl}
+                  alt=""
+                  width="56"
+                  height="56"
+                  loading="lazy"
+                  decoding="async"
+                  class="h-full w-full object-cover"
+                />
+              </button>
+            {/each}
+          </div>
+        {/if}
       </figure>
     {/if}
 
@@ -364,6 +456,12 @@
     >
       <div class="flex flex-wrap items-center justify-between gap-4">
         <dl class="flex flex-wrap items-center gap-x-6 gap-y-2">
+          {#if view.protein}
+            <div>
+              <dt class="text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Protein</dt>
+              <dd class="font-semibold text-heading">{view.protein}</dd>
+            </div>
+          {/if}
           {#if activeTimeLabel}
             <div>
               <dt class="text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Active</dt>
@@ -700,3 +798,12 @@
   sourceUrl={view.sourceUrl}
   originalText={view.originalTextDisplay}
 />
+
+{#if view.galleryImages.length > 0}
+  <PhotoLightbox
+    bind:open={lightboxOpen}
+    images={view.galleryImages}
+    bind:index={lightboxIndex}
+    title={view.title}
+  />
+{/if}

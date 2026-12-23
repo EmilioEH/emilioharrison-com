@@ -1,6 +1,7 @@
 import {
   formatQuantity,
   gramsForIngredient,
+  normalizeProtein,
   normalizeUnit,
   scaleIngredient,
   scaleStepSegments,
@@ -97,7 +98,9 @@ export interface RenderableRecipe {
   title: string
   subtitle?: string
   description?: string
+  protein: string | null
   heroImageUrl: string | null
+  galleryImages: string[]
   thumbUrl: string | null
   sourceUrl: string | null
   sourceLabel: string | null
@@ -345,9 +348,28 @@ export function toRenderableRecipe(doc: RecipeDoc, multiplier = 1): RenderableRe
     layout && layout.ingredientGroups.length > 0 && layout.stepPhases.length > 0,
   )
 
-  const rawHero = doc.images?.[0] ?? doc.finishedImage ?? doc.sourceImage ?? doc.thumbUrl
-  const heroImageUrl = sanitizeImageUrl(rawHero)
-  const thumbUrl = sanitizeImageUrl(doc.thumbUrl) ?? heroImageUrl
+  const safeThumb = sanitizeImageUrl(doc.thumbUrl)
+  const seenImages = new Set<string>()
+  const galleryImages: string[] = []
+  const rawGalleryCandidates = [
+    ...(Array.isArray(doc.images) ? doc.images : []),
+    doc.finishedImage,
+    doc.sourceImage,
+  ]
+  for (const candidate of rawGalleryCandidates) {
+    const safeUrl = sanitizeImageUrl(candidate)
+    if (safeUrl && !seenImages.has(safeUrl)) {
+      seenImages.add(safeUrl)
+      galleryImages.push(safeUrl)
+    }
+  }
+  if (galleryImages.length === 0 && safeThumb) {
+    galleryImages.push(safeThumb)
+  }
+
+  const protein = normalizeProtein(doc.protein)
+  const heroImageUrl = galleryImages[0] ?? null
+  const thumbUrl = safeThumb ?? heroImageUrl
   const sourceUrl = sanitizeHttpUrl(doc.sourceUrl)
   const sourceLabel = deriveSourceLabel(doc.sourceLabel, sourceUrl)
 
@@ -440,7 +462,9 @@ export function toRenderableRecipe(doc: RecipeDoc, multiplier = 1): RenderableRe
     title: doc.title?.trim() || 'Untitled Recipe',
     ...(doc.subtitle?.trim() ? { subtitle: doc.subtitle.trim() } : {}),
     ...(doc.description?.trim() ? { description: doc.description.trim() } : {}),
+    protein,
     heroImageUrl,
+    galleryImages,
     thumbUrl,
     sourceUrl,
     sourceLabel,
