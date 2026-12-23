@@ -64,6 +64,7 @@ export interface RecipeDataPatch {
 export type NullableRecipeFields =
   | 'subtitle'
   | 'description'
+  | 'protein'
   | 'servings'
   | 'prepTime'
   | 'cookTime'

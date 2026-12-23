@@ -9,6 +9,7 @@ describe('buildRecipeIndexEntry', () => {
       title: 'Garlic Butter Salmon',
       thumbUrl: '/protected/meals/api/uploads/thumb-1',
       images: ['/protected/meals/api/uploads/full-1'],
+      protein: 'fish',
       prepTime: 10,
       cookTime: 15,
       equipment: ['Sheet pan'],
@@ -46,6 +47,7 @@ describe('buildRecipeIndexEntry', () => {
       title: 'Garlic Butter Salmon',
       thumbUrl: '/protected/meals/api/uploads/thumb-1',
       imageUrl: '/protected/meals/api/uploads/full-1',
+      protein: 'Fish',
       activeMinutes: 12,
       totalMinutes: 25,
       equipment: ['Sheet Pan'],
@@ -77,6 +79,7 @@ describe('buildRecipeIndexEntry', () => {
     expect(entry).toEqual({
       id: 'legacy-2',
       title: 'Old Chili',
+      protein: null,
       activeMinutes: 15,
       totalMinutes: 60,
       equipment: ['Dutch Oven'],
@@ -89,6 +92,7 @@ describe('buildRecipeIndexEntry', () => {
     })
     expect('thumbUrl' in entry).toBe(false)
     expect('imageUrl' in entry).toBe(false)
+    expect('protein' in entry).toBe(true)
   })
 
   it('safely skips malformed legacy ingredients and falls back past empty image strings', () => {

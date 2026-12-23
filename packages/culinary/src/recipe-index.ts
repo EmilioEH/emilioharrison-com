@@ -1,3 +1,4 @@
+import { normalizeProtein } from './proteins'
 import type { RecipeDoc, RecipeIndexEntry } from './types'
 
 function dedupeStrings(values: readonly string[] | undefined): string[] {
@@ -77,12 +78,14 @@ export function buildRecipeIndexEntry(recipe: RecipeDoc): RecipeIndexEntry {
   const normalizationStatus =
     recipe.normalizationStatus ?? (hasCookingLayout ? 'complete' : 'idle')
   const updatedAt = recipe.updatedAt ?? recipe.normalizedAt ?? recipe.createdAt ?? ''
+  const protein = normalizeProtein(recipe.protein)
 
   return {
     id: recipe.id,
     title: recipe.title,
     ...(recipe.thumbUrl ? { thumbUrl: recipe.thumbUrl } : {}),
     ...(imageUrl ? { imageUrl } : {}),
+    protein,
     ...(activeMinutes !== undefined ? { activeMinutes } : {}),
     ...(totalMinutes !== undefined ? { totalMinutes } : {}),
     equipment,

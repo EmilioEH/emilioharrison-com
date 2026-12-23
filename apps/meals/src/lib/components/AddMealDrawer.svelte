@@ -1,6 +1,11 @@
 <script lang="ts">
   import { SvelteSet } from 'svelte/reactivity'
-  import { matchDietaryExclusions, type RecipeIndexEntry } from '@emilio/culinary'
+  import {
+    matchDietaryExclusions,
+    matchesProteinFilter,
+    sortProteinOptions,
+    type RecipeIndexEntry,
+  } from '@emilio/culinary'
   import Dialog from '$lib/components/Dialog.svelte'
   import { formatWeekRange } from '$lib/recipes/grocery-sync'
   import { formatMinutesLabel, sanitizeImageUrl } from '$lib/recipes/recipe-view-model'
@@ -22,6 +27,7 @@
   ] as const
 
   let searchQuery = $state('')
+  let selectedProtein = $state<string | null>(null)
   let maxActiveMinutes = $state<number | null>(null)
   let selectedEquipment = $state<string | null>(null)
   let hideExcluded = $state(false)
@@ -30,6 +36,10 @@
 
   const plannedRecipeIds = $derived(new Set(weeklyPlanStore.meals.map((meal) => meal.recipeId)))
   const weekRangeLabel = $derived(formatWeekRange(weeklyPlanStore.weekStartDate))
+
+  const availableProteins = $derived(
+    sortProteinOptions(recipeIndexStore.entries.map((entry) => entry.protein)),
+  )
 
   const topEquipment = $derived.by(() => {
     const counts = new Map<string, { label: string; count: number }>()
@@ -81,6 +91,8 @@
     return evaluatedEntries.filter(({ entry, matchedExclusions }) => {
       if (hideExcluded && matchedExclusions.length > 0) return false
 
+      if (selectedProtein && !matchesProteinFilter(entry.protein, selectedProtein)) return false
+
       if (maxActiveMinutes !== null) {
         const time = entry.activeMinutes ?? entry.totalMinutes
         if (typeof time !== 'number' || time > maxActiveMinutes) return false
@@ -94,6 +106,7 @@
       if (tokens.length > 0) {
         const haystack = [
           entry.title,
+          entry.protein ?? '',
           ...entry.ingredientNames,
           ...entry.equipment,
           ...entry.tags,
@@ -110,11 +123,18 @@
   })
 
   const hasFilters = $derived(
-    Boolean(searchQuery.trim() || maxActiveMinutes !== null || selectedEquipment !== null || hideExcluded),
+    Boolean(
+      searchQuery.trim() ||
+        selectedProtein !== null ||
+        maxActiveMinutes !== null ||
+        selectedEquipment !== null ||
+        hideExcluded,
+    ),
   )
 
   function clearFilters() {
     searchQuery = ''
+    selectedProtein = null
     maxActiveMinutes = null
     selectedEquipment = null
     hideExcluded = false
@@ -182,6 +202,30 @@
         </button>
       {/if}
     </div>
+
+    {#if availableProteins.length > 0}
+      <div
+        class="flex flex-wrap items-center gap-2"
+        role="group"
+        aria-label="Filter by meat or protein"
+      >
+        <span class="mr-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">
+          Meat &amp; Protein
+        </span>
+        {#each availableProteins as protein (protein)}
+          <button
+            type="button"
+            aria-pressed={selectedProtein === protein}
+            class="min-h-[44px] rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper {selectedProtein === protein
+              ? 'border-copper bg-copper text-[#faf5e8]'
+              : 'border-gold bg-elevated-soft text-ink hover:bg-surface'}"
+            onclick={() => (selectedProtein = selectedProtein === protein ? null : protein)}
+          >
+            {protein}
+          </button>
+        {/each}
+      </div>
+    {/if}
 
     <!-- Filter chips -->
     <div class="flex flex-wrap items-center gap-2">

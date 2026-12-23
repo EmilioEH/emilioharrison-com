@@ -73,8 +73,13 @@ function bind(familyId: string | null) {
       indexDoc = doc
       loading = false
 
-      // Trigger one automatic server-side index build when meta/recipeIndex does not exist yet.
-      if (doc === null && !autoSyncedFamilies.has(familyId)) {
+      // Trigger one automatic server-side index build when meta/recipeIndex does not exist yet
+      // or when existing entries predate the `protein` field (undefined vs explicit string | null).
+      const needsInitialSync = doc === null
+      const needsProteinBackfill =
+        doc !== null &&
+        Object.values(doc.recipes ?? {}).some((entry) => entry.protein === undefined)
+      if ((needsInitialSync || needsProteinBackfill) && !autoSyncedFamilies.has(familyId)) {
         autoSyncedFamilies.add(familyId)
         syncNow().catch(() => {
           // Error is surfaced through recipeIndexStore.error.

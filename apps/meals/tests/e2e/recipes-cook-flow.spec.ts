@@ -75,6 +75,23 @@ test.describe('Recipes library & cook flow', () => {
     await expect(pastaCard).toBeVisible()
     await expect(sausageCard).toBeVisible()
 
+    // Meat & Protein filter: Chicken shows Chicken + Pasta; Pork shows Sausage
+    const proteinGroup = page.getByRole('group', { name: 'Filter by meat or protein' })
+    await proteinGroup.getByRole('button', { name: 'Chicken', exact: true }).click()
+    await expect(chickenCard).toBeVisible()
+    await expect(pastaCard).toBeVisible()
+    await expect(sausageCard).toBeHidden()
+
+    await proteinGroup.getByRole('button', { name: 'Pork', exact: true }).click()
+    await expect(sausageCard).toBeVisible()
+    await expect(chickenCard).toBeHidden()
+    await expect(pastaCard).toBeHidden()
+
+    await page.getByRole('button', { name: 'Clear filters' }).click()
+    await expect(chickenCard).toBeVisible()
+    await expect(pastaCard).toBeVisible()
+    await expect(sausageCard).toBeVisible()
+
     // Search by ingredient ("cilantro")
     const searchInput = page.getByLabel('Search recipes by title or ingredient')
     await searchInput.fill('cilantro')
@@ -127,6 +144,31 @@ test.describe('Recipes library & cook flow', () => {
       page.getByRole('heading', { name: 'Skillet Lemon Herb Chicken Thighs', level: 1 }),
     ).toBeVisible()
 
+    // Verify Protein renders in spec bar and hero photo opens full-screen PhotoLightbox
+    await expect(page.getByRole('region', { name: 'Recipe specifications' })).toContainText(
+      'Chicken',
+    )
+    const heroButton = page.getByRole('button', { name: /Open full-screen photo gallery/i })
+    await expect(heroButton).toBeVisible()
+    await heroButton.click()
+
+    const lightbox = page.getByRole('dialog', { name: /photo viewer/i })
+    await expect(lightbox).toBeVisible()
+    await expect(lightbox.getByText('1 / 2')).toBeVisible()
+    await lightbox.getByRole('button', { name: 'Next photo' }).click()
+    await expect(lightbox.getByText('2 / 2')).toBeVisible()
+    await page.keyboard.press('ArrowLeft')
+    await expect(lightbox.getByText('1 / 2')).toBeVisible()
+    await lightbox.getByRole('button', { name: 'Close photo' }).click()
+    await expect(lightbox).toBeHidden()
+
+    // Open straight to photo 2 via thumbnail strip and dismiss with Escape
+    await page.getByRole('button', { name: 'Open photo 2 of 2' }).click()
+    await expect(lightbox).toBeVisible()
+    await expect(lightbox.getByText('2 / 2')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(lightbox).toBeHidden()
+
     const gatherSection = page.locator('#gather-section')
     const executeSection = page.getByRole('region', { name: 'Execute' })
     await expect(gatherSection).toBeVisible()
@@ -137,6 +179,7 @@ test.describe('Recipes library & cook flow', () => {
     const gatherPosition = await gatherSection.evaluate((el) => getComputedStyle(el).position)
     if (viewportWidth >= 900) {
       expect(gatherPosition).toBe('sticky')
+      await assertStickyGatherAfterDialog(page)
     } else {
       expect(gatherPosition).not.toBe('sticky')
     }

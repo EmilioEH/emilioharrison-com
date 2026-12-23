@@ -1,7 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation'
   import { base } from '$app/paths'
-  import type { RecipeDoc } from '@emilio/culinary'
+  import { PROTEIN_OPTIONS, type RecipeDoc } from '@emilio/culinary'
   import { mealsApiUrl } from '$lib/firebase/client'
   import {
     recipeDocToEditInput,
@@ -21,6 +21,7 @@
 
   let title = $state('')
   let sourceLabel = $state('')
+  let protein = $state('')
   let activeMinutesText = $state('')
   let totalMinutesText = $state('')
   let servingsText = $state('')
@@ -36,12 +37,22 @@
   let errorMessage = $state<string | null>(null)
   let hydratedRecipeId = $state<string | null>(null)
 
+  const proteinOptions = $derived.by(() => {
+    const trimmed = protein.trim()
+    if (!trimmed) return [...PROTEIN_OPTIONS]
+    if (PROTEIN_OPTIONS.some((opt) => opt.toLowerCase() === trimmed.toLowerCase())) {
+      return [...PROTEIN_OPTIONS]
+    }
+    return [...PROTEIN_OPTIONS, trimmed]
+  })
+
   $effect(() => {
     if (recipe.id === hydratedRecipeId) return
     hydratedRecipeId = recipe.id
     const draft = recipeDocToEditInput(recipe)
     title = draft.title
     sourceLabel = draft.sourceLabel ?? ''
+    protein = draft.protein ?? ''
     activeMinutesText = draft.activeMinutes !== null && draft.activeMinutes !== undefined ? String(draft.activeMinutes) : ''
     totalMinutesText = draft.totalMinutes !== null && draft.totalMinutes !== undefined ? String(draft.totalMinutes) : ''
     servingsText = draft.servings !== null && draft.servings !== undefined ? String(draft.servings) : ''
@@ -234,6 +245,7 @@
         edits: {
           title,
           sourceLabel,
+          protein: protein.trim() || null,
           activeMinutes: parseOptionalNumber(activeMinutesText),
           totalMinutes: parseOptionalNumber(totalMinutesText),
           servings: parseOptionalNumber(servingsText),
@@ -385,6 +397,22 @@
         placeholder="Weeknight, Kid-Friendly, Leftovers"
         class="min-h-[44px] w-full rounded-xl border border-gold bg-canvas px-3.5 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
       />
+    </div>
+
+    <div class="space-y-1.5">
+      <label for="edit-protein" class="block text-xs font-medium uppercase tracking-[0.12em] text-muted">
+        Meat / Protein
+      </label>
+      <select
+        id="edit-protein"
+        bind:value={protein}
+        class="min-h-[44px] w-full rounded-xl border border-gold bg-canvas px-3.5 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
+      >
+        <option value="">Not specified</option>
+        {#each proteinOptions as option (option)}
+          <option value={option}>{option}</option>
+        {/each}
+      </select>
     </div>
 
     <!-- Photo Manager -->

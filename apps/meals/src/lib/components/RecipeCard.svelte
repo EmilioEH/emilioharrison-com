@@ -74,18 +74,23 @@
       </div>
 
       <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted">
+        {#if entry.protein}
+          <span class="font-medium text-ink">{entry.protein}</span>
+        {/if}
         {#if activeTimeLabel}
-          <span class="font-medium tabular-nums text-ink">{activeTimeLabel} active</span>
+          <span class="font-medium tabular-nums text-ink">
+            {#if entry.protein}<span aria-hidden="true" class="mr-2 font-normal text-muted">·</span>{/if}{activeTimeLabel} active
+          </span>
         {/if}
         {#if totalTimeLabel}
           <span class="tabular-nums">
-            {#if activeTimeLabel}<span aria-hidden="true" class="mr-2">·</span>{/if}{totalTimeLabel}
+            {#if entry.protein || activeTimeLabel}<span aria-hidden="true" class="mr-2">·</span>{/if}{totalTimeLabel}
             total
           </span>
         {/if}
         {#if visibleEquipment.length > 0}
           <span class="truncate">
-            {#if activeTimeLabel || totalTimeLabel}<span aria-hidden="true" class="mr-2">·</span>{/if}
+            {#if entry.protein || activeTimeLabel || totalTimeLabel}<span aria-hidden="true" class="mr-2">·</span>{/if}
             {visibleEquipment.join(', ')}
           </span>
         {/if}

@@ -20,6 +20,7 @@ describe('sync-index', () => {
                 name: 'projects/test-proj/databases/(default)/documents/recipes/r1',
                 fields: {
                   title: { stringValue: 'Weeknight Dal' },
+                  protein: { stringValue: 'Vegetarian' },
                   prepTime: { integerValue: '10' },
                   cookTime: { integerValue: '25' },
                   thumbUrl: { stringValue: '/protected/meals/api/uploads/dal-thumb.jpg' },
@@ -96,6 +97,7 @@ describe('sync-index', () => {
       (f) => f.fieldPath,
     )
     expect(projectedFields).not.toContain('versions')
+    expect(projectedFields).toContain('protein')
     expect(projectedFields).toEqual([...RECIPE_INDEX_SELECT_FIELDS])
 
     const patchCall = recorded.find(
@@ -108,6 +110,7 @@ describe('sync-index', () => {
       writtenFields.recipes as { mapValue: { fields: Record<string, { mapValue: { fields: Record<string, unknown> } }> } }
     ).mapValue.fields
     expect(recipesMap.r1.mapValue.fields.title).toEqual({ stringValue: 'Weeknight Dal' })
+    expect(recipesMap.r1.mapValue.fields.protein).toEqual({ stringValue: 'Vegetarian' })
     expect(recipesMap.r1.mapValue.fields.totalMinutes).toEqual({ integerValue: '35' })
     expect(recipesMap.r1.mapValue.fields.ingredientNames).toEqual({
       arrayValue: { values: [{ stringValue: 'red lentils' }] },

@@ -40,6 +40,13 @@ export { DEFAULT_AISLE_ORDER, classifyAisle } from './aisles'
 export { DEFAULT_PANTRY_STAPLES, isPantryStapleItem } from './pantry-staples'
 export { DIETARY_CATEGORIES, matchDietaryExclusions } from './dietary-exclusions'
 export {
+  PROTEIN_OPTIONS,
+  normalizeProtein,
+  matchesProteinFilter,
+  sortProteinOptions,
+  type ProteinOption,
+} from './proteins'
+export {
   COOKING_LAYOUT_SCHEMA,
   parseStepMarkup,
   formatStepMarkup,

@@ -523,5 +523,65 @@ describe('recipe-mutations', () => {
     expect(created.steps).toHaveLength(1)
     expect(created.steps!.join(',').length).toBeLessThanOrEqual(100000)
   })
+
+  it('normalizes, preserves when omitted, and clears protein on create and edit', async () => {
+    const backend = createMockBackend()
+    const created = await createManualRecipe({
+      backend,
+      familyId: TEST_FAMILY_ID,
+      createdBy: TEST_USER.id,
+      title: 'Herb Chicken Meatballs',
+      protein: '  chicken ',
+      equipment: [],
+      tags: [],
+      ingredientGroups: [{ label: 'Ingredients', items: [{ name: 'ground chicken', amount: '1 lb' }] }],
+      stepPhases: [{ title: 'Bake', steps: [{ leadIn: '', markup: 'Bake until cooked through.' }] }],
+    })
+    expect(created.protein).toBe('Chicken')
+
+    const preserved = await saveRecipeEdits({
+      backend,
+      familyId: TEST_FAMILY_ID,
+      existing: created,
+      edits: {
+        title: created.title,
+        equipment: [],
+        tags: [],
+        ingredientGroups: [{ label: 'Ingredients', items: [{ name: 'ground chicken', amount: '1 lb' }] }],
+        stepPhases: [{ title: 'Bake', steps: [{ leadIn: '', markup: 'Bake until cooked through.' }] }],
+      },
+    })
+    expect(preserved.protein).toBe('Chicken')
+
+    const custom = await saveRecipeEdits({
+      backend,
+      familyId: TEST_FAMILY_ID,
+      existing: preserved,
+      edits: {
+        title: created.title,
+        protein: '  Lamb  ',
+        equipment: [],
+        tags: [],
+        ingredientGroups: [{ label: 'Ingredients', items: [{ name: 'ground lamb', amount: '1 lb' }] }],
+        stepPhases: [{ title: 'Bake', steps: [{ leadIn: '', markup: 'Bake until cooked through.' }] }],
+      },
+    })
+    expect(custom.protein).toBe('Lamb')
+
+    const cleared = await saveRecipeEdits({
+      backend,
+      familyId: TEST_FAMILY_ID,
+      existing: custom,
+      edits: {
+        title: created.title,
+        protein: '   ',
+        equipment: [],
+        tags: [],
+        ingredientGroups: [{ label: 'Ingredients', items: [{ name: 'ground lamb', amount: '1 lb' }] }],
+        stepPhases: [{ title: 'Bake', steps: [{ leadIn: '', markup: 'Bake until cooked through.' }] }],
+      },
+    })
+    expect(cleared.protein).toBeNull()
+  })
 })
 

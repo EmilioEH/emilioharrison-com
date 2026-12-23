@@ -129,6 +129,7 @@ export interface RecipeIndexEntry {
   title: string
   thumbUrl?: string
   imageUrl?: string
+  protein?: string | null
   activeMinutes?: number
   totalMinutes?: number
   equipment: string[]
