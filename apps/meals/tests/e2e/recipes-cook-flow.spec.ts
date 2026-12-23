@@ -393,4 +393,83 @@ test.describe('Recipes library & cook flow', () => {
     await expect.poll(getGatherTop).toBeGreaterThanOrEqual(0)
     await expect.poll(getGatherTop).toBeLessThan(200)
   })
+
+  test('narrow mobile viewport (360x800) keeps CaptureDialog and OriginalTextDrawer unclipped with zero horizontal scroll', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 800 })
+    await openLibrary(page)
+
+    const assertDialogUnclipped = async (opts: { checkUrlInput?: boolean } = {}) => {
+      const metrics = await page.evaluate((checkUrlInput) => {
+        const dialog = document.querySelector('dialog[open]')
+        if (!dialog) return null
+        const panel = dialog.querySelector('.meals-dialog__panel') as HTMLElement | null
+        const h1 = dialog.querySelector('header h1')
+        const sub = dialog.querySelector('header p')
+        const urlInput = checkUrlInput ? dialog.querySelector('#capture-url-input') : null
+
+        const dRect = dialog.getBoundingClientRect()
+        const hRect = h1?.getBoundingClientRect() ?? null
+        const sRect = sub?.getBoundingClientRect() ?? null
+        const uRect = urlInput?.getBoundingClientRect() ?? null
+
+        return {
+          dialogScrollWidth: dialog.scrollWidth,
+          dialogClientWidth: dialog.clientWidth,
+          panelScrollWidth: panel?.scrollWidth ?? 0,
+          panelClientWidth: panel?.clientWidth ?? 0,
+          panelScrollLeft: panel?.scrollLeft ?? 0,
+          dialogLeft: dRect.left,
+          dialogRight: dRect.right,
+          h1Left: hRect?.left ?? null,
+          subLeft: sRect?.left ?? null,
+          urlInputLeft: uRect?.left ?? null,
+          urlInputRight: uRect?.right ?? null,
+        }
+      }, Boolean(opts.checkUrlInput))
+
+      expect(metrics).not.toBeNull()
+      if (!metrics) return
+      expect(metrics.panelScrollWidth).toBeLessThanOrEqual(metrics.panelClientWidth)
+      expect(metrics.panelScrollLeft).toBe(0)
+      expect(metrics.dialogScrollWidth).toBeLessThanOrEqual(metrics.dialogClientWidth)
+      expect(metrics.h1Left).not.toBeNull()
+      expect(metrics.h1Left!).toBeGreaterThanOrEqual(metrics.dialogLeft)
+      if (metrics.subLeft !== null) {
+        expect(metrics.subLeft).toBeGreaterThanOrEqual(metrics.dialogLeft)
+      }
+      if (opts.checkUrlInput) {
+        expect(metrics.urlInputLeft).not.toBeNull()
+        expect(metrics.urlInputRight).not.toBeNull()
+        expect(metrics.urlInputLeft!).toBeGreaterThanOrEqual(metrics.dialogLeft)
+        expect(metrics.urlInputRight!).toBeLessThanOrEqual(metrics.dialogRight)
+      }
+    }
+
+    // Open Add a Recipe modal and inspect all 3 tabs
+    await page.getByRole('button', { name: /add recipe/i }).first().click()
+    const captureDialog = page.getByRole('dialog', { name: 'Add a Recipe' })
+    await expect(captureDialog).toBeVisible()
+    await assertDialogUnclipped({ checkUrlInput: true })
+
+    await captureDialog.getByRole('tab', { name: 'Paste Text' }).click()
+    await assertDialogUnclipped()
+
+    await captureDialog.getByRole('tab', { name: 'Manual' }).click()
+    await assertDialogUnclipped()
+
+    await page.keyboard.press('Escape')
+    await expect(captureDialog).toBeHidden()
+
+    // Also inspect OriginalTextDrawer at 360px
+    await page.goto(`${MEALS_BASE}/recipes/recipe-chicken`)
+    await expect(
+      page.getByRole('heading', { name: 'Skillet Lemon Herb Chicken Thighs', level: 1 }),
+    ).toBeVisible()
+    await page.getByRole('button', { name: 'Original text' }).click()
+    const originalDialog = page.getByRole('dialog', { name: 'Original text' })
+    await expect(originalDialog).toBeVisible()
+    await assertDialogUnclipped()
+  })
 })

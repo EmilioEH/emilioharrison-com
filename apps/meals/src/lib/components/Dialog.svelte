@@ -88,14 +88,14 @@
 >
   <div class="meals-dialog__panel bg-canvas text-ink">
     <header
-      class="flex shrink-0 items-start justify-between gap-4 border-b border-gold px-5 py-4"
+      class="flex min-w-0 shrink-0 items-start justify-between gap-3 border-b border-gold px-4 py-4 sm:gap-4 sm:px-5"
     >
-      <div class="min-w-0">
-        <h1 id={titleId} class="font-serif text-xl font-semibold leading-snug text-heading">
+      <div class="min-w-0 flex-1">
+        <h1 id={titleId} class="font-serif text-xl font-semibold leading-snug text-heading break-words">
           {title}
         </h1>
         {#if subtitle}
-          <p class="mt-0.5 truncate text-sm text-muted">{subtitle}</p>
+          <p class="mt-0.5 text-sm leading-snug text-muted break-words">{subtitle}</p>
         {/if}
       </div>
       <button
@@ -121,7 +121,7 @@
     </header>
 
     <div
-      class="min-h-0 overflow-y-auto px-5 py-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
+      class="min-h-0 min-w-0 overflow-y-auto overflow-x-hidden px-4 py-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:px-5"
     >
       {@render children()}
     </div>
@@ -140,14 +140,18 @@
 
   .meals-dialog[open] {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
   }
 
   .meals-dialog__panel {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
+    min-width: 0;
     min-height: 0;
-    overflow: hidden;
+    width: 100%;
+    overflow: clip;
   }
 
   .meals-dialog::backdrop {
@@ -157,7 +161,8 @@
 
   .meals-dialog--modal {
     margin: auto;
-    width: min(32rem, calc(100vw - 1.5rem));
+    width: min(32rem, calc(100% - 1.5rem));
+    max-width: calc(100% - 1.5rem);
     height: fit-content;
     max-height: calc(100dvh - 2rem);
     border-radius: 1rem;
@@ -170,13 +175,15 @@
 
   .meals-dialog--drawer {
     margin: 0 0 0 auto;
-    width: min(27rem, 100vw);
+    width: min(27rem, 100%);
+    max-width: 100%;
     height: 100dvh;
     max-height: 100dvh;
     border-top: 0;
     border-right: 0;
     border-bottom: 0;
     border-radius: 0;
+    overflow: hidden;
   }
 
   .meals-dialog--drawer > .meals-dialog__panel {
