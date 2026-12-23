@@ -1,0 +1,138 @@
+@import '@fontsource/newsreader/400.css';
+@import '@fontsource/newsreader/500.css';
+@import '@fontsource/newsreader/600.css';
+@import '@fontsource/newsreader/700.css';
+@import '@fontsource/newsreader/400-italic.css';
+@import '@fontsource/dm-sans/400.css';
+@import '@fontsource/dm-sans/500.css';
+@import '@fontsource/dm-sans/600.css';
+@import '@fontsource/dm-sans/700.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light dark;
+
+  --canvas-light: #faf5e8;
+  --canvas-dark: #0f241a;
+  --elevated-light: #f3ebda;
+  --elevated-dark: #163124;
+  --surface-light: #efe5d0;
+  --surface-dark: #1b3b2c;
+  --ink-body-light: #2d1d14;
+  --ink-body-dark: #f5edd9;
+  --ink-heading-light: #123726;
+  --ink-heading-dark: #f5edd9;
+  --ink-muted-light: #6b5848;
+  --ink-muted-dark: #c4bba6;
+  --accent-copper-light: #b84423;
+  --accent-copper-dark: #de6943;
+  --accent-sage-light: #497447;
+  --accent-sage-dark: #78a674;
+  --border-gold-light: rgba(176, 138, 66, 0.28);
+  --border-gold-dark: rgba(209, 172, 91, 0.26);
+
+  --bg-canvas: var(--canvas-light);
+  --bg-elevated: var(--elevated-light);
+  --bg-surface: var(--surface-light);
+  --ink-body: var(--ink-body-light);
+  --ink-heading: var(--ink-heading-light);
+  --ink-muted: var(--ink-muted-light);
+  --accent-copper: var(--accent-copper-light);
+  --accent-sage: var(--accent-sage-light);
+  --border-gold: var(--border-gold-light);
+  --scrollbar-track: var(--elevated-light);
+  --scrollbar-thumb: #8a7b67;
+
+  @media (prefers-color-scheme: dark) {
+    --bg-canvas: var(--canvas-dark);
+    --bg-elevated: var(--elevated-dark);
+    --bg-surface: var(--surface-dark);
+    --ink-body: var(--ink-body-dark);
+    --ink-heading: var(--ink-heading-dark);
+    --ink-muted: var(--ink-muted-dark);
+    --accent-copper: var(--accent-copper-dark);
+    --accent-sage: var(--accent-sage-dark);
+    --border-gold: var(--border-gold-dark);
+    --scrollbar-track: var(--elevated-dark);
+    --scrollbar-thumb: #6f8979;
+  }
+
+  @supports (color: light-dark(white, black)) {
+    --bg-canvas: light-dark(var(--canvas-light), var(--canvas-dark));
+    --bg-elevated: light-dark(var(--elevated-light), var(--elevated-dark));
+    --bg-surface: light-dark(var(--surface-light), var(--surface-dark));
+    --ink-body: light-dark(var(--ink-body-light), var(--ink-body-dark));
+    --ink-heading: light-dark(var(--ink-heading-light), var(--ink-heading-dark));
+    --ink-muted: light-dark(var(--ink-muted-light), var(--ink-muted-dark));
+    --accent-copper: light-dark(var(--accent-copper-light), var(--accent-copper-dark));
+    --accent-sage: light-dark(var(--accent-sage-light), var(--accent-sage-dark));
+    --border-gold: light-dark(var(--border-gold-light), var(--border-gold-dark));
+    --scrollbar-track: light-dark(var(--elevated-light), var(--elevated-dark));
+    --scrollbar-thumb: light-dark(#8a7b67, #6f8979);
+  }
+
+  &:has(> head > meta[name='color-scheme'][content='dark']) {
+    color-scheme: dark;
+  }
+
+  &:has(> head > meta[name='color-scheme'][content='light']) {
+    color-scheme: light;
+  }
+
+  --bg-canvas-bar: color-mix(in srgb, var(--bg-canvas) 95%, transparent);
+  --bg-elevated-card: color-mix(in srgb, var(--bg-elevated) 70%, transparent);
+  --bg-elevated-soft: color-mix(in srgb, var(--bg-elevated) 60%, transparent);
+  --bg-elevated-subtle: color-mix(in srgb, var(--bg-elevated) 50%, transparent);
+  --bg-copper-tint: color-mix(in srgb, var(--accent-copper) 10%, transparent);
+  --bg-sage-tint: color-mix(in srgb, var(--accent-sage) 12%, transparent);
+  --bg-callout: color-mix(in srgb, var(--bg-surface) 72%, var(--bg-canvas));
+  --border-copper-soft: color-mix(in srgb, var(--accent-copper) 40%, transparent);
+  --border-sage-soft: color-mix(in srgb, var(--accent-sage) 40%, transparent);
+
+  accent-color: var(--accent-copper);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@layer base {
+  html {
+    background-color: var(--bg-canvas);
+    color: var(--ink-body);
+    font-family: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-size: 17.5px;
+    line-height: 1.6;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: var(--bg-canvas);
+    color: var(--ink-body);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    color: var(--ink-heading);
+    font-family: 'Newsreader', Georgia, Cambria, 'Times New Roman', serif;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+
+  hr {
+    border-color: var(--border-gold);
+  }
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}

@@ -1,6 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { runGroceryForDoc, runImportForDoc } from './jobs'
-import type { GoogleGenAI, OpenAI, Recipe, WorkerStore, FetchPhotos, ParsePhotos } from './types'
+import { runGroceryForDoc, runImportForDoc, runNormalizationForDoc } from './jobs'
+import type { CookingLayout } from '@emilio/culinary'
+import type {
+  GoogleGenAI,
+  OpenAI,
+  Recipe,
+  WorkerStore,
+  FetchPhotos,
+  ParsePhotos,
+  NormalizeRecipe,
+} from './types'
 
 const fakeGemini = {} as GoogleGenAI
 const fakeOpenAi = {} as OpenAI
@@ -14,6 +23,35 @@ function makeRecipe(overrides: Partial<Recipe> = {}): Recipe {
     cookTime: 15,
     ingredients: [{ name: 'steak', amount: '1 lb' }],
     steps: ['Sear it.'],
+    ...overrides,
+  }
+}
+
+function makeCookingLayout(overrides: Partial<CookingLayout> = {}): CookingLayout {
+  return {
+    activeMinutes: 10,
+    totalMinutes: 25,
+    servings: 4,
+    equipment: ['Cast iron skillet'],
+    tags: ['Dinner'],
+    allergens: [],
+    ingredientGroups: [
+      {
+        label: 'Main',
+        items: [{ name: 'steak', amount: '1 lb', quantity: 1, unit: 'lb', aisle: 'Meat & Seafood' }],
+      },
+    ],
+    stepPhases: [
+      {
+        title: 'Sear',
+        steps: [
+          {
+            leadIn: 'Sear the steak',
+            segments: [{ type: 'text', value: 'Sear it until ' }, { type: 'cue', value: 'browned' }],
+          },
+        ],
+      },
+    ],
     ...overrides,
   }
 }
@@ -37,6 +75,18 @@ function fakeStore(overrides: Partial<WorkerStore> = {}): WorkerStore {
     completeImport: vi.fn(async () => {}),
     failImport: vi.fn(async () => {}),
     reapStuckImports: vi.fn(async () => 0),
+    claimRecipeNormalization: vi.fn(async () => ({
+      id: 'r1',
+      familyId: 'fam1',
+      title: 'Steak Tips',
+      sourceText: 'Original steak tips source text',
+      ingredients: [{ name: 'steak', amount: '1 lb' }],
+      steps: ['Sear it.'],
+      servings: 4,
+    })),
+    completeRecipeNormalization: vi.fn(async () => {}),
+    failRecipeNormalization: vi.fn(async () => {}),
+    reapStuckNormalizations: vi.fn(async () => 0),
     ...overrides,
   }
 }
@@ -309,3 +359,126 @@ describe('runImportForDoc', () => {
     await expect(runImportForDoc(deps, 'job1')).resolves.toBe('failed')
   })
 })
+
+function normalizationDeps(
+  overrides: {
+    store?: WorkerStore
+    normalizeRecipe?: NormalizeRecipe
+    jobTimeoutMs?: number
+  } = {},
+) {
+  return {
+    store: overrides.store ?? fakeStore(),
+    gemini: fakeGemini,
+    jobTimeoutMs: overrides.jobTimeoutMs ?? 120_000,
+    normalizeRecipe:
+      overrides.normalizeRecipe ??
+      vi.fn(async () => ({
+        cookingLayout: makeCookingLayout(),
+        suggestedTitle: 'Cast-Iron Steak Tips',
+      })),
+    logAiError: fakeLogAiError,
+  }
+}
+
+describe('runNormalizationForDoc', () => {
+  it('claims pending recipe doc, calls normalizeRecipe, persists ONLY cookingLayout + status + index update, returns done', async () => {
+    const deps = normalizationDeps()
+
+    const outcome = await runNormalizationForDoc(deps, 'r1')
+
+    expect(outcome).toBe('done')
+    expect(deps.store.claimRecipeNormalization).toHaveBeenCalledWith('r1')
+    expect(deps.normalizeRecipe).toHaveBeenCalledWith(
+      fakeGemini,
+      {
+        title: 'Steak Tips',
+        sourceText: 'Original steak tips source text',
+        ingredients: [{ name: 'steak', amount: '1 lb' }],
+        steps: ['Sear it.'],
+        servings: 4,
+      },
+      { timeoutMs: 120_000 },
+    )
+    expect(deps.store.completeRecipeNormalization).toHaveBeenCalledWith(
+      'r1',
+      expect.objectContaining({
+        familyId: 'fam1',
+        cookingLayout: makeCookingLayout(),
+        suggestedTitle: 'Cast-Iron Steak Tips',
+        indexEntry: expect.objectContaining({
+          id: 'r1',
+          title: 'Steak Tips',
+          hasCookingLayout: true,
+          normalizationStatus: 'complete',
+        }),
+      }),
+    )
+
+    const persisted = (deps.store.completeRecipeNormalization as ReturnType<typeof vi.fn>).mock
+      .calls[0][1] as Record<string, unknown>
+    expect(persisted).not.toHaveProperty('sourceText')
+    expect(persisted).not.toHaveProperty('ingredients')
+    expect(persisted).not.toHaveProperty('steps')
+    expect(fakeLogAiError).not.toHaveBeenCalled()
+  })
+
+  it('skips already-claimed doc when claimRecipeNormalization returns null', async () => {
+    const deps = normalizationDeps({
+      store: fakeStore({ claimRecipeNormalization: vi.fn(async () => null) }),
+    })
+
+    const outcome = await runNormalizationForDoc(deps, 'r1')
+
+    expect(outcome).toBe('skipped')
+    expect(deps.normalizeRecipe).not.toHaveBeenCalled()
+    expect(deps.store.completeRecipeNormalization).not.toHaveBeenCalled()
+  })
+
+  it('on Gemini error or timeout, calls failRecipeNormalization and logAiError("normalize", ...) and returns failed', async () => {
+    const store = fakeStore({
+      claimRecipeNormalization: vi.fn(async () => ({
+        id: 'r1',
+        familyId: 'fam1',
+        createdBy: 'u1',
+        title: 'Steak Tips',
+      })),
+    })
+    const deps = normalizationDeps({
+      store,
+      normalizeRecipe: vi.fn(async () => {
+        throw new Error('AI request timed out after 120000ms')
+      }),
+    })
+
+    const outcome = await runNormalizationForDoc(deps, 'r1')
+
+    expect(outcome).toBe('failed')
+    expect(store.failRecipeNormalization).toHaveBeenCalledWith(
+      'r1',
+      'AI request timed out after 120000ms',
+    )
+    expect(store.completeRecipeNormalization).not.toHaveBeenCalled()
+    expect(fakeLogAiError).toHaveBeenCalledWith('normalize', expect.any(Error), {
+      userId: 'u1',
+      context: { recipeId: 'r1', familyId: 'fam1' },
+    })
+  })
+
+  it('does not throw when failRecipeNormalization write itself fails', async () => {
+    const store = fakeStore({
+      failRecipeNormalization: vi.fn(async () => {
+        throw new Error('Firestore unavailable')
+      }),
+    })
+    const deps = normalizationDeps({
+      store,
+      normalizeRecipe: vi.fn(async () => {
+        throw new Error('Gemini boom')
+      }),
+    })
+
+    await expect(runNormalizationForDoc(deps, 'r1')).resolves.toBe('failed')
+  })
+})
+

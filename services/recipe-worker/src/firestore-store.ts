@@ -1,5 +1,6 @@
 import { initializeApp, cert, getApps } from 'firebase-admin/app'
-import { getFirestore, type Firestore, FieldValue } from 'firebase-admin/firestore'
+import { getFirestore, type Firestore, FieldValue, FieldPath } from 'firebase-admin/firestore'
+import { buildRecipeIndexEntry, type RecipeDoc } from '@emilio/culinary'
 import { isStale } from './reaper'
 import type { WorkerConfig } from './config'
 import { mergeGroceryIngredients } from '../../../apps/recipes/src/lib/grocery-signature'
@@ -39,6 +40,7 @@ export function createFirestoreStore(db: Firestore): WorkerStore {
   const groceryLists = db.collection('grocery_lists')
   const importJobs = db.collection('import_jobs')
   const importBatches = db.collection('import_batches')
+  const recipes = db.collection('recipes')
 
   /**
    * Finishes one import job and moves its batch's counters in the same transaction, so the badge
@@ -253,6 +255,177 @@ export function createFirestoreStore(db: Firestore): WorkerStore {
           parsedRecipe: null,
         })
         count++
+      }
+      return count
+    },
+
+    async claimRecipeNormalization(recipeId) {
+      const ref = recipes.doc(recipeId)
+      return db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref)
+        if (!snap.exists) return null
+        const data = snap.data() as Partial<RecipeDoc>
+        if (data.normalizationStatus !== 'pending') return null
+
+        tx.update(ref, {
+          normalizationStatus: 'processing',
+          normalizationClaimedAt: nowIso(),
+          normalizationError: FieldValue.delete(),
+        })
+
+        return {
+          id: recipeId,
+          ...(data.familyId !== undefined ? { familyId: data.familyId } : {}),
+          ...(data.createdBy !== undefined ? { createdBy: data.createdBy } : {}),
+          ...(data.title !== undefined ? { title: data.title } : {}),
+          ...(data.sourceText !== undefined ? { sourceText: data.sourceText } : {}),
+          ...(Array.isArray(data.ingredients) ? { ingredients: data.ingredients } : {}),
+          ...(Array.isArray(data.steps) ? { steps: data.steps } : {}),
+          ...(data.servings !== undefined ? { servings: data.servings } : {}),
+          ...(data.prepTime !== undefined ? { prepTime: data.prepTime } : {}),
+          ...(data.cookTime !== undefined ? { cookTime: data.cookTime } : {}),
+          ...(Array.isArray(data.equipment) ? { equipment: data.equipment } : {}),
+          ...(Array.isArray(data.tags) ? { tags: data.tags } : {}),
+          ...(data.thumbUrl !== undefined ? { thumbUrl: data.thumbUrl } : {}),
+          ...(Array.isArray(data.images) ? { images: data.images } : {}),
+          ...(data.finishedImage !== undefined ? { finishedImage: data.finishedImage } : {}),
+          ...(data.sourceImage !== undefined ? { sourceImage: data.sourceImage } : {}),
+          ...(data.createdAt !== undefined ? { createdAt: data.createdAt } : {}),
+          ...(data.updatedAt !== undefined ? { updatedAt: data.updatedAt } : {}),
+        }
+      })
+    },
+
+    async completeRecipeNormalization(recipeId, result) {
+      const recipeRef = recipes.doc(recipeId)
+
+      await db.runTransaction(async (tx) => {
+        const recipeSnap = await tx.get(recipeRef)
+        if (!recipeSnap.exists) return
+        const data = recipeSnap.data() as Partial<RecipeDoc>
+        // Only a job this worker still holds may be completed — if the reaper already flipped it
+        // to error (or another worker re-claimed it), do not overwrite with stale output.
+        if (data.normalizationStatus !== 'processing') return
+
+        const familyId = result.familyId || data.familyId
+        const indexRef = familyId
+          ? db.collection('families').doc(familyId).collection('meta').doc('recipeIndex')
+          : null
+        const indexSnap = indexRef ? await tx.get(indexRef) : null
+
+        const normalizedAt = nowIso()
+        const hasTitle = typeof data.title === 'string' && data.title.trim().length > 0
+        const suggestedTitle =
+          typeof result.suggestedTitle === 'string' ? result.suggestedTitle.trim() : ''
+        const hasEquipment = Array.isArray(data.equipment) && data.equipment.length > 0
+        const hasPrepTime = typeof data.prepTime === 'number' && Number.isFinite(data.prepTime)
+        const hasCookTime = typeof data.cookTime === 'number' && Number.isFinite(data.cookTime)
+
+        const backfilledTitle = !hasTitle && suggestedTitle ? suggestedTitle : undefined
+        const backfilledEquipment =
+          !hasEquipment && result.cookingLayout.equipment.length > 0
+            ? result.cookingLayout.equipment
+            : undefined
+        const backfilledPrepTime =
+          !hasPrepTime &&
+          typeof result.cookingLayout.activeMinutes === 'number' &&
+          Number.isFinite(result.cookingLayout.activeMinutes) &&
+          result.cookingLayout.activeMinutes >= 0
+            ? result.cookingLayout.activeMinutes
+            : undefined
+
+        let backfilledCookTime: number | undefined
+        if (
+          !hasCookTime &&
+          typeof result.cookingLayout.totalMinutes === 'number' &&
+          Number.isFinite(result.cookingLayout.totalMinutes) &&
+          result.cookingLayout.totalMinutes >= 0
+        ) {
+          const effectivePrep =
+            typeof data.prepTime === 'number' && Number.isFinite(data.prepTime)
+              ? data.prepTime
+              : (backfilledPrepTime ?? 0)
+          backfilledCookTime = Math.max(0, result.cookingLayout.totalMinutes - effectivePrep)
+        }
+
+        // Non-destructive: NEVER write sourceText, ingredients, or steps.
+        tx.update(recipeRef, {
+          cookingLayout: result.cookingLayout,
+          normalizationStatus: 'complete',
+          normalizedAt,
+          normalizationClaimedAt: FieldValue.delete(),
+          normalizationError: FieldValue.delete(),
+          ...(backfilledTitle !== undefined ? { title: backfilledTitle } : {}),
+          ...(backfilledEquipment !== undefined ? { equipment: backfilledEquipment } : {}),
+          ...(backfilledPrepTime !== undefined ? { prepTime: backfilledPrepTime } : {}),
+          ...(backfilledCookTime !== undefined ? { cookTime: backfilledCookTime } : {}),
+        })
+
+        // Update the family recipe index entry only if meta/recipeIndex already exists — never
+        // create an incomplete index document containing just one recipe.
+        if (indexSnap?.exists && indexRef) {
+          const updatedRecipe: RecipeDoc = {
+            ...data,
+            id: recipeId,
+            title: backfilledTitle ?? data.title ?? '',
+            ...(backfilledEquipment !== undefined ? { equipment: backfilledEquipment } : {}),
+            ...(backfilledPrepTime !== undefined ? { prepTime: backfilledPrepTime } : {}),
+            ...(backfilledCookTime !== undefined ? { cookTime: backfilledCookTime } : {}),
+            cookingLayout: result.cookingLayout,
+            normalizationStatus: 'complete',
+            normalizedAt,
+          }
+          const indexEntry = buildRecipeIndexEntry(updatedRecipe)
+          tx.update(
+            indexRef,
+            new FieldPath('recipes', recipeId),
+            indexEntry,
+            new FieldPath('lastSyncedAt'),
+            normalizedAt,
+          )
+        }
+      })
+    },
+
+    async failRecipeNormalization(recipeId, message) {
+      const ref = recipes.doc(recipeId)
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref)
+        if (!snap.exists) return
+        const data = snap.data() as { normalizationStatus?: string }
+        if (data.normalizationStatus !== 'processing') return
+        tx.update(ref, {
+          normalizationStatus: 'error',
+          normalizationError: message,
+          normalizationClaimedAt: FieldValue.delete(),
+        })
+      })
+    },
+
+    async reapStuckNormalizations(deadlineMs, now) {
+      const snap = await recipes.where('normalizationStatus', '==', 'processing').get()
+      let count = 0
+      for (const doc of snap.docs) {
+        const claimedAt = (doc.data() as { normalizationClaimedAt?: string })
+          .normalizationClaimedAt
+        if (!isStale(claimedAt, now, deadlineMs)) continue
+        const reaped = await db.runTransaction(async (tx) => {
+          const fresh = await tx.get(doc.ref)
+          if (!fresh.exists) return false
+          const data = fresh.data() as {
+            normalizationStatus?: string
+            normalizationClaimedAt?: string
+          }
+          if (data.normalizationStatus !== 'processing') return false
+          if (!isStale(data.normalizationClaimedAt, now, deadlineMs)) return false
+          tx.update(doc.ref, {
+            normalizationStatus: 'error',
+            normalizationError: 'Recipe normalization did not finish in time. Try again.',
+            normalizationClaimedAt: FieldValue.delete(),
+          })
+          return true
+        })
+        if (reaped) count++
       }
       return count
     },

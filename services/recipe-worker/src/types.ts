@@ -1,5 +1,6 @@
 import type { GoogleGenAI } from '@google/genai'
 import type OpenAI from 'openai'
+import type { CookingLayout, IngredientItem, RecipeIndexEntry } from '@emilio/culinary'
 import type { Recipe, ShoppableIngredient } from '../../../apps/recipes/src/lib/types'
 
 export type { Recipe, ShoppableIngredient }
@@ -41,9 +42,18 @@ export interface WorkerStore {
   completeImport(jobId: string, result: ImportJobResult): Promise<void>
   failImport(jobId: string, message: string): Promise<void>
 
+  // --- Recipe normalization (`recipes` docs; queue field: `normalizationStatus`) ---
+  claimRecipeNormalization(recipeId: string): Promise<NormalizeJobPayload | null>
+  completeRecipeNormalization(
+    recipeId: string,
+    result: NormalizeRecipeResult,
+  ): Promise<void>
+  failRecipeNormalization(recipeId: string, message: string): Promise<void>
+
   // --- Reaper: flip docs stuck in `processing` past the deadline to `error`. Returns count. ---
   reapStuckGrocery(deadlineMs: number, now: number): Promise<number>
   reapStuckImports(deadlineMs: number, now: number): Promise<number>
+  reapStuckNormalizations(deadlineMs: number, now: number): Promise<number>
 }
 
 /** What a pending `grocery_lists` doc carries into the worker. */
@@ -72,6 +82,49 @@ export interface ImportJobResult {
   /** Set when the page's instructions never transcribed but the ingredients did. */
   partialFailure?: 'instructions'
 }
+
+/** What a pending `recipes` doc carries into background normalization. */
+export interface NormalizeJobPayload {
+  id: string
+  familyId?: string
+  createdBy?: string
+  title?: string
+  sourceText?: string
+  ingredients?: IngredientItem[]
+  steps?: string[]
+  servings?: number
+  prepTime?: number
+  cookTime?: number
+  equipment?: string[]
+  tags?: string[]
+  thumbUrl?: string
+  images?: string[]
+  finishedImage?: string
+  sourceImage?: string
+  createdAt?: string
+  updatedAt?: string
+}
+
+/** Non-destructive normalization output persisted onto `recipes/{recipeId}` + `meta/recipeIndex`. */
+export interface NormalizeRecipeResult {
+  familyId?: string
+  cookingLayout: CookingLayout
+  suggestedTitle?: string
+  indexEntry?: Partial<RecipeIndexEntry>
+}
+
+/** Matches `normalizeRecipeCore` in `@emilio/culinary`. */
+export type NormalizeRecipe = (
+  gemini: GoogleGenAI,
+  input: {
+    title?: string
+    sourceText?: string
+    ingredients?: Array<{ name: string; amount?: string; original?: string }>
+    steps?: string[]
+    servings?: number
+  },
+  opts: { timeoutMs: number; externalSignal?: AbortSignal },
+) => Promise<{ cookingLayout: CookingLayout; suggestedTitle?: string }>
 
 /** One photo's bytes, as `parse-photo-core` wants them. */
 export interface PhotoSource {

@@ -1,0 +1,22 @@
+{
+  "name": "@emilio/culinary",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "check:ts": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@google/genai": "1.34.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "vitest": "^4.0.16"
+  }
+}

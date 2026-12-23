@@ -1,3 +1,4 @@
+import { buildRecipeIndexEntry } from '@emilio/culinary'
 import type {
   GoogleGenAI,
   OpenAI,
@@ -5,6 +6,7 @@ import type {
   ComputeGrocery,
   FetchPhotos,
   ParsePhotos,
+  NormalizeRecipe,
   JobOutcome,
   ShoppableIngredient,
 } from './types'
@@ -150,6 +152,77 @@ export async function runImportForDoc(
     await deps.store
       .failImport(jobId, message)
       .catch((e) => console.error(`[worker] failImport(${jobId}) write failed:`, e))
+    return 'failed'
+  }
+}
+
+/**
+ * Runs one background recipe normalization job for a `recipes` doc id: claims `pending` ->
+ * `processing`, calls `normalizeRecipeCore`, and persists ONLY `cookingLayout`, status, and
+ * optional empty metadata backfills without touching `sourceText`, `ingredients`, or `steps`.
+ */
+export async function runNormalizationForDoc(
+  deps: {
+    store: WorkerStore
+    gemini: GoogleGenAI
+    jobTimeoutMs: number
+    normalizeRecipe: NormalizeRecipe
+    logAiError: LogAiError
+  },
+  recipeId: string,
+): Promise<JobOutcome> {
+  const job = await deps.store.claimRecipeNormalization(recipeId).catch((e) => {
+    console.error(`[worker] claimRecipeNormalization(${recipeId}) failed:`, e)
+    return null
+  })
+  if (!job) return 'skipped'
+
+  try {
+    const result = await deps.normalizeRecipe(
+      deps.gemini,
+      {
+        ...(job.title !== undefined ? { title: job.title } : {}),
+        ...(job.sourceText !== undefined ? { sourceText: job.sourceText } : {}),
+        ...(job.ingredients !== undefined ? { ingredients: job.ingredients } : {}),
+        ...(job.steps !== undefined ? { steps: job.steps } : {}),
+        ...(job.servings !== undefined ? { servings: job.servings } : {}),
+      },
+      { timeoutMs: deps.jobTimeoutMs },
+    )
+
+    const normalizedAt = new Date().toISOString()
+    const effectiveTitle = job.title?.trim() ? job.title : (result.suggestedTitle ?? '')
+    const indexEntry = buildRecipeIndexEntry({
+      ...job,
+      id: recipeId,
+      title: effectiveTitle,
+      cookingLayout: result.cookingLayout,
+      normalizationStatus: 'complete',
+      normalizedAt,
+    })
+
+    await deps.store.completeRecipeNormalization(recipeId, {
+      ...(job.familyId ? { familyId: job.familyId } : {}),
+      cookingLayout: result.cookingLayout,
+      ...(result.suggestedTitle ? { suggestedTitle: result.suggestedTitle } : {}),
+      indexEntry,
+    })
+
+    console.log(`[worker] normalization complete: ${recipeId}`)
+    return 'done'
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to normalize recipe'
+    console.error(`[worker] normalization failed: ${recipeId} — ${message}`)
+    deps.logAiError('normalize', error, {
+      ...(job.createdBy ? { userId: job.createdBy } : {}),
+      context: {
+        recipeId,
+        ...(job.familyId ? { familyId: job.familyId } : {}),
+      },
+    })
+    await deps.store
+      .failRecipeNormalization(recipeId, message)
+      .catch((e) => console.error(`[worker] failRecipeNormalization(${recipeId}) write failed:`, e))
     return 'failed'
   }
 }
