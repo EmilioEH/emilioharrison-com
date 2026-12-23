@@ -34,12 +34,21 @@ function formatAuthError(err: unknown): string {
   return err instanceof Error ? err.message : 'Sign-in failed. Please try again.'
 }
 
-function waitForFirebaseUser(expectedUid: string): Promise<void> {
+function waitForFirebaseUser(expectedUid: string, timeoutMs = 8000): Promise<void> {
   if (!auth) return Promise.resolve()
   if (auth.currentUser?.uid === expectedUid) return Promise.resolve()
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      unsubscribe()
+      reject(new Error('Timed out finishing sign-in. Please refresh and try again.'))
+    }, timeoutMs)
     const unsubscribe = onAuthStateChanged(auth!, (fbUser) => {
-      if (fbUser?.uid === expectedUid) {
+      if (!settled && fbUser?.uid === expectedUid) {
+        settled = true
+        clearTimeout(timer)
         unsubscribe()
         resolve()
       }

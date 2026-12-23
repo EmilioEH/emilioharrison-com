@@ -432,4 +432,30 @@ describe('url-importer', () => {
     expect(result.title).toBe('Redirected Recipe')
     expect(redirectCanceled).toBe(true)
   })
+
+  it('invokes fetch without an options receiver (Cloudflare workerd safety)', async () => {
+    const html = `
+      <script type="application/ld+json">
+        {
+          "@type": "Recipe",
+          "name": "Strict Fetch Recipe",
+          "recipeIngredient": ["1 potato"],
+          "recipeInstructions": ["Roast."]
+        }
+      </script>
+    `
+    const strictFetch: typeof fetch = async function (this: unknown) {
+      if (this !== undefined && this !== globalThis) {
+        throw new TypeError('Illegal invocation: function called with incorrect this reference')
+      }
+      return new Response(html, { status: 200, headers: { 'Content-Type': 'text/html' } })
+    }
+
+    const result = await importRecipeFromUrl({
+      url: 'https://example.com/strict',
+      fetchImpl: strictFetch,
+    })
+
+    expect(result.title).toBe('Strict Fetch Recipe')
+  })
 })

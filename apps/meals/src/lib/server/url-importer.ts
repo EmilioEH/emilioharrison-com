@@ -112,7 +112,8 @@ async function fetchSafeWithRedirects(
   for (let hop = 0; hop <= options.maxRedirects; hop++) {
     assertSafeExternalUrl(currentUrl)
 
-    const response = await options.fetchImpl(currentUrl, {
+    const rawFetch = options.fetchImpl
+    const response = await rawFetch(currentUrl, {
       method: 'GET',
       redirect: 'manual',
       headers: options.headers,
@@ -445,7 +446,8 @@ async function tryRehostImage(
 }
 
 export async function importRecipeFromUrl(options: ImportRecipeOptions): Promise<ImportedRecipe> {
-  const fetchImpl = options.fetchImpl ?? fetch
+  const rawFetch = options.fetchImpl ?? fetch
+  const fetchImpl: typeof fetch = (input, init) => rawFetch(input, init)
   const trimmedUrl = options.url.trim()
   assertSafeExternalUrl(trimmedUrl)
 

@@ -291,26 +291,48 @@ export function isTestModeActive(): boolean {
 
 export const isTestMode = import.meta.env?.PUBLIC_TEST_MODE === 'true'
 
-const firebaseConfig = {
-  apiKey: import.meta.env?.PUBLIC_FIREBASE_API_KEY,
-  authDomain: import.meta.env?.PUBLIC_FIREBASE_AUTH_DOMAIN,
-  projectId: import.meta.env?.PUBLIC_FIREBASE_PROJECT_ID,
-  storageBucket: import.meta.env?.PUBLIC_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: import.meta.env?.PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
-  appId: import.meta.env?.PUBLIC_FIREBASE_APP_ID,
+export interface PublicFirebaseConfig {
+  apiKey: string
+  authDomain?: string
+  projectId?: string
+  storageBucket?: string
+  messagingSenderId?: string
+  appId?: string
 }
 
-export const isFirebaseConfigured = Boolean(firebaseConfig.apiKey)
+const firebaseConfig: PublicFirebaseConfig = {
+  apiKey: import.meta.env.PUBLIC_FIREBASE_API_KEY ?? '',
+  authDomain: import.meta.env.PUBLIC_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.PUBLIC_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.PUBLIC_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.PUBLIC_FIREBASE_APP_ID,
+}
+
+export let isFirebaseConfigured = Boolean(firebaseConfig.apiKey)
 
 const shouldInitFirebase =
   typeof window !== 'undefined' && !isTestMode && isFirebaseConfigured
 
-export const app: FirebaseApp | null = shouldInitFirebase
+export let app: FirebaseApp | null = shouldInitFirebase
   ? getApps()[0] ?? initializeApp(firebaseConfig)
   : null
-export const auth: Auth | null = app ? getAuth(app) : null
-export const db: Firestore | null = app ? getFirestore(app) : null
+export let auth: Auth | null = app ? getAuth(app) : null
+export let db: Firestore | null = app ? getFirestore(app) : null
 export const googleProvider = new GoogleAuthProvider()
+
+/**
+ * Allows runtime Cloudflare `platform.env` config passed from `+layout.server.ts`
+ * to initialize Firebase on the client when build-time `PUBLIC_FIREBASE_*` was absent.
+ */
+export function configureFirebase(runtimeConfig?: PublicFirebaseConfig | null): void {
+  if (typeof window === 'undefined' || isTestModeActive()) return
+  if (app || !runtimeConfig?.apiKey) return
+  app = getApps()[0] ?? initializeApp(runtimeConfig)
+  auth = getAuth(app)
+  db = getFirestore(app)
+  isFirebaseConfigured = true
+}
 
 function requireDb(): Firestore {
   if (!db) {
