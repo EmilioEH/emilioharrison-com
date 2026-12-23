@@ -206,18 +206,30 @@ export function groupGroceryItemsByAisle(
   return groups
 }
 
-/** Formats unique recipe source titles for a grocery item (`Recipe A · Recipe B`). */
+/**
+ * Formats unique recipe sources for a grocery item (`Recipe A · Recipe B`, or
+ * `Recipe A (½ cup carrots, diced)` for store-unit optimized items so shoppers can see
+ * how recipe prep amounts mapped to store units).
+ */
 export function formatGrocerySources(item: GroceryItem): string {
   if (item.isManual) return 'Added manually'
-  const titles: string[] = []
-  const seen = new Set<string>()
+  const byTitle = new Map<string, { title: string; amounts: string[] }>()
   for (const source of item.sourceBreakdown) {
     const title = source.recipeTitle?.trim()
     if (!title) continue
     const key = title.toLowerCase()
-    if (seen.has(key)) continue
-    seen.add(key)
-    titles.push(title)
+    const amount = source.amountText?.trim() ?? ''
+    const existing = byTitle.get(key)
+    if (!existing) {
+      byTitle.set(key, { title, amounts: amount ? [amount] : [] })
+    } else if (amount && !existing.amounts.includes(amount)) {
+      existing.amounts.push(amount)
+    }
   }
-  return titles.join(' · ')
+
+  return [...byTitle.values()]
+    .map(({ title, amounts }) =>
+      item.isStoreOptimized && amounts.length > 0 ? `${title} (${amounts.join(' + ')})` : title,
+    )
+    .join(' · ')
 }

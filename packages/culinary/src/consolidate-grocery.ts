@@ -483,6 +483,8 @@ function itemsEqual(a: GroceryItem, b: GroceryItem): boolean {
     a.pantrySweepReviewed === b.pantrySweepReviewed &&
     a.isPantrySkipped === b.isPantrySkipped &&
     a.isChecked === b.isChecked &&
+    a.isStoreOptimized === b.isStoreOptimized &&
+    a.planSignature === b.planSignature &&
     a.addedDeltaText === b.addedDeltaText &&
     a.sourceRecipeIds.length === b.sourceRecipeIds.length &&
     a.sourceRecipeIds.every((id, idx) => id === b.sourceRecipeIds[idx]) &&

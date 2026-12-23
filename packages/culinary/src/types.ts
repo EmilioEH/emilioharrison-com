@@ -184,6 +184,8 @@ export interface GroceryItem {
   isPantrySkipped: boolean
   isChecked: boolean
   isManual: boolean
+  isStoreOptimized?: boolean
+  planSignature?: string
   addedDeltaText?: string
   updatedAt?: string
 }

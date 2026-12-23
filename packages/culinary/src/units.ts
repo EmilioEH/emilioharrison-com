@@ -99,6 +99,7 @@ export const CANONICAL_UNITS: CanonicalUnit[] = [
   // about volume — but naming them keeps the word out of the ingredient name.
   { id: 'jar', family: 'count', label: 'jar', plural: 'jars' },
   { id: 'box', family: 'count', label: 'box', plural: 'boxes' },
+  { id: 'carton', family: 'count', label: 'carton', plural: 'cartons' },
   { id: 'bag', family: 'count', label: 'bag', plural: 'bags' },
   { id: 'bottle', family: 'count', label: 'bottle', plural: 'bottles' },
   { id: 'container', family: 'count', label: 'container', plural: 'containers' },
@@ -183,6 +184,7 @@ const ALIASES: Record<string, string> = {
   sticks: 'stick',
   jars: 'jar',
   boxes: 'box',
+  cartons: 'carton',
   bags: 'bag',
   bottles: 'bottle',
   containers: 'container',

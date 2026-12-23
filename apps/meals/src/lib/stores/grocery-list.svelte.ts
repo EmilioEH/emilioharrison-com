@@ -8,19 +8,34 @@ import {
 } from '@emilio/culinary'
 import {
   getMealsBackend,
+  isTestModeActive,
   isValidWeekId,
+  mealsApiUrl,
   type MealsBackend,
   type Unsubscribe,
 } from '$lib/firebase/client'
 import { buildGroceryPatch, fetchPlannedRecipes } from '$lib/recipes/grocery-sync'
 import { getMondayIso } from './weekly-plan.svelte'
 
-export function createGroceryListStore(getBackend: () => MealsBackend = getMealsBackend) {
+export interface GroceryListStoreOptions {
+  useSmartStoreUnits?: () => boolean
+  fetchImpl?: typeof fetch
+}
+
+export function createGroceryListStore(
+  getBackend: () => MealsBackend = getMealsBackend,
+  options: GroceryListStoreOptions = {},
+) {
   let activeFamilyId = $state<string | null>(null)
   let weekStartDate = $state<string>(getMondayIso())
   let list = $state.raw<GroceryListDoc | null>(null)
   let loading = $state<boolean>(false)
   let error = $state<string | null>(null)
+  let generating = $state<boolean>(false)
+  let generationError = $state<string | null>(null)
+
+  const shouldUseSmartStoreUnits =
+    options.useSmartStoreUnits ?? (() => getBackend === getMealsBackend && !isTestModeActive())
 
   const items = $derived<GroceryItem[]>(
     Object.values(list?.itemsByKey ?? {}).sort((a, b) =>
@@ -30,6 +45,9 @@ export function createGroceryListStore(getBackend: () => MealsBackend = getMeals
 
   let unsubList: Unsubscribe | null = null
   let syncRequestSeq = 0
+  let generateRequestSeq = 0
+  let inFlightGenerateWeek: string | null = null
+  let queuedGenerate: { weekStartDate: string; force: boolean } | null = null
 
   function clearListener() {
     unsubList?.()
@@ -39,8 +57,13 @@ export function createGroceryListStore(getBackend: () => MealsBackend = getMeals
   function subscribe() {
     clearListener()
     error = null
+    generationError = null
+    generating = false
+    inFlightGenerateWeek = null
+    queuedGenerate = null
     list = null
     syncRequestSeq += 1
+    generateRequestSeq += 1
 
     if (!activeFamilyId) {
       loading = false
@@ -79,11 +102,16 @@ export function createGroceryListStore(getBackend: () => MealsBackend = getMeals
   function reset() {
     clearListener()
     syncRequestSeq += 1
+    generateRequestSeq += 1
+    inFlightGenerateWeek = null
+    queuedGenerate = null
     activeFamilyId = null
     weekStartDate = getMondayIso()
     list = null
     loading = false
     error = null
+    generating = false
+    generationError = null
   }
 
   function setWeek(isoMonday: string) {
@@ -290,10 +318,106 @@ export function createGroceryListStore(getBackend: () => MealsBackend = getMeals
     }
   }
 
+  function clearGenerationError() {
+    generationError = null
+  }
+
   /**
-   * Fetches the active week's uncooked planned recipes (3–7 docs) and applies a targeted
-   * atomic grocery patch. Bails out cleanly while `loading` is true or if the active week
-   * does not match `expectedWeekStartDate`, preventing clobbering of existing check-offs.
+   * Calls the server-side AI grocery organizer (`POST /api/grocery/generate`) so all planned
+   * recipe ingredients are combined and converted into common grocery-store purchasable units
+   * while preserving check-offs, manual staples, and Quick Pantry Sweep decisions.
+   *
+   * Rapid consecutive meal edits coalesce into at most one trailing refresh after the active
+   * request completes, preventing overlapping AI calls or dropped plan changes.
+   */
+  async function generateStoreList(
+    targetWeekStartDate?: string,
+    opts: { force?: boolean } = {},
+  ): Promise<void> {
+    const familyId = activeFamilyId
+    const targetWeek = targetWeekStartDate ?? weekStartDate
+    if (!familyId) return
+    if (!isValidWeekId(targetWeek) || weekStartDate !== targetWeek) return
+
+    if (inFlightGenerateWeek === targetWeek) {
+      queuedGenerate = {
+        weekStartDate: targetWeek,
+        force: Boolean(opts.force || queuedGenerate?.force),
+      }
+      return
+    }
+
+    const requestId = ++generateRequestSeq
+    inFlightGenerateWeek = targetWeek
+    generating = true
+    generationError = null
+
+    const fetchImpl = options.fetchImpl ?? fetch
+
+    try {
+      const response = await fetchImpl(mealsApiUrl('/api/grocery/generate'), {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          weekStartDate: targetWeek,
+          ...(opts.force ? { force: true } : {}),
+        }),
+      })
+
+      if (
+        requestId !== generateRequestSeq ||
+        activeFamilyId !== familyId ||
+        weekStartDate !== targetWeek
+      ) {
+        return
+      }
+
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { error?: string } | null
+        const message =
+          body?.error || 'Could not organize your grocery list right now. Please tap Refresh list.'
+        generationError = message
+        throw new Error(message)
+      }
+    } catch (err) {
+      if (
+        requestId === generateRequestSeq &&
+        activeFamilyId === familyId &&
+        weekStartDate === targetWeek &&
+        !generationError
+      ) {
+        generationError =
+          err instanceof Error
+            ? err.message
+            : 'Could not organize your grocery list right now. Please tap Refresh list.'
+      }
+      throw err
+    } finally {
+      if (requestId === generateRequestSeq) {
+        inFlightGenerateWeek = null
+        const pending = queuedGenerate
+        queuedGenerate = null
+        if (
+          pending &&
+          pending.weekStartDate === weekStartDate &&
+          activeFamilyId === familyId
+        ) {
+          void generateStoreList(pending.weekStartDate, { force: pending.force }).catch(() => {
+            // Error already surfaced via generationError
+          })
+        } else {
+          generating = false
+        }
+      }
+    }
+  }
+
+  /**
+   * Synchronizes the active week's grocery list after a weekly plan edit.
+   * In production, triggers the server-side AI store-unit organizer so ingredients appear in
+   * real grocery-store units; in test mode / deterministic unit tests, applies the local atomic
+   * patch directly.
    */
   async function syncFromPlan(
     meals: readonly PlannedMeal[],
@@ -303,7 +427,14 @@ export function createGroceryListStore(getBackend: () => MealsBackend = getMeals
     const familyId = activeFamilyId
     const targetWeek = expectedWeekStartDate ?? weekStartDate
     if (!familyId) return
-    if (loading || weekStartDate !== targetWeek) return
+    if (weekStartDate !== targetWeek) return
+
+    if (shouldUseSmartStoreUnits()) {
+      await generateStoreList(targetWeek, { force: false })
+      return
+    }
+
+    if (loading) return
     if (list !== null && list.weekStartDate !== targetWeek) return
 
     const requestId = ++syncRequestSeq
@@ -338,6 +469,15 @@ export function createGroceryListStore(getBackend: () => MealsBackend = getMeals
     get error() {
       return error
     },
+    get generating() {
+      return generating
+    },
+    get generationError() {
+      return generationError
+    },
+    get smartStoreUnitsEnabled() {
+      return shouldUseSmartStoreUnits()
+    },
     bind,
     reset,
     setWeek,
@@ -348,6 +488,8 @@ export function createGroceryListStore(getBackend: () => MealsBackend = getMeals
     removeManualItem,
     syncDerivedFromPlan,
     syncFromPlan,
+    generateStoreList,
+    clearGenerationError,
   }
 }
 
