@@ -2,7 +2,7 @@ import type { RecipeIndexDoc, RecipeIndexEntry } from '@emilio/culinary'
 import { getMealsBackend, type Unsubscribe } from '$lib/firebase/client'
 
 let activeFamilyId = $state<string | null>(null)
-let indexDoc = $state<RecipeIndexDoc | null>(null)
+let indexDoc = $state.raw<RecipeIndexDoc | null>(null)
 let loading = $state<boolean>(false)
 let syncing = $state<boolean>(false)
 let error = $state<string | null>(null)

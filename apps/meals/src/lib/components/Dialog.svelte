@@ -86,7 +86,7 @@
   onpointerdown={handlePointerDown}
   onclick={handleClick}
 >
-  <div class="flex min-h-0 flex-1 flex-col bg-canvas text-ink">
+  <div class="meals-dialog__panel bg-canvas text-ink">
     <header
       class="flex shrink-0 items-start justify-between gap-4 border-b border-gold px-5 py-4"
     >
@@ -121,7 +121,7 @@
     </header>
 
     <div
-      class="min-h-0 flex-1 overflow-y-auto px-5 py-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
+      class="min-h-0 overflow-y-auto px-5 py-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
     >
       {@render children()}
     </div>
@@ -130,6 +130,7 @@
 
 <style>
   .meals-dialog {
+    box-sizing: border-box;
     padding: 0;
     border: 1px solid var(--border-gold);
     background-color: var(--bg-canvas);
@@ -138,8 +139,15 @@
   }
 
   .meals-dialog[open] {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .meals-dialog__panel {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 0;
+    overflow: hidden;
   }
 
   .meals-dialog::backdrop {
@@ -150,9 +158,14 @@
   .meals-dialog--modal {
     margin: auto;
     width: min(32rem, calc(100vw - 1.5rem));
+    height: fit-content;
     max-height: calc(100dvh - 2rem);
     border-radius: 1rem;
     overflow: hidden;
+  }
+
+  .meals-dialog--modal > .meals-dialog__panel {
+    max-height: calc(100dvh - 2rem - 2px);
   }
 
   .meals-dialog--drawer {
@@ -164,6 +177,11 @@
     border-right: 0;
     border-bottom: 0;
     border-radius: 0;
+  }
+
+  .meals-dialog--drawer > .meals-dialog__panel {
+    height: 100%;
+    max-height: 100dvh;
   }
 
   @media (prefers-reduced-motion: no-preference) {

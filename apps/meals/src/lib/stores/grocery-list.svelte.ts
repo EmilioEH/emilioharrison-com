@@ -18,7 +18,7 @@ import { getMondayIso } from './weekly-plan.svelte'
 export function createGroceryListStore(getBackend: () => MealsBackend = getMealsBackend) {
   let activeFamilyId = $state<string | null>(null)
   let weekStartDate = $state<string>(getMondayIso())
-  let list = $state<GroceryListDoc | null>(null)
+  let list = $state.raw<GroceryListDoc | null>(null)
   let loading = $state<boolean>(false)
   let error = $state<string | null>(null)
 

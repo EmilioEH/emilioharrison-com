@@ -6,8 +6,8 @@
   import { getMealsBackend, type RecipeDataDoc } from '$lib/firebase/client'
   import { authStore } from '$lib/stores/auth.svelte'
 
-  let recipe = $state<RecipeDoc | null>(null)
-  let recipeData = $state<RecipeDataDoc | null>(null)
+  let recipe = $state.raw<RecipeDoc | null>(null)
+  let recipeData = $state.raw<RecipeDataDoc | null>(null)
   let loading = $state(true)
   let error = $state<string | null>(null)
 

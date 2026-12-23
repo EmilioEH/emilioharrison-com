@@ -7,8 +7,8 @@ import {
 } from '$lib/firebase/client'
 
 let activeFamilyId = $state<string | null>(null)
-let family = $state<HouseholdDoc | null>(null)
-let members = $state<HouseholdMember[]>([])
+let family = $state.raw<HouseholdDoc | null>(null)
+let members = $state.raw<HouseholdMember[]>([])
 let loading = $state<boolean>(false)
 let error = $state<string | null>(null)
 

@@ -34,8 +34,8 @@
   let actionError = $state<string | null>(null)
 
   // Live subscriptions for the ~3-7 uncooked planned recipes of the active week
-  let loadedRecipes = $state<Record<string, RecipeDoc>>({})
-  let resolvedRecipeIds = $state<string[]>([])
+  let loadedRecipes = $state.raw<Record<string, RecipeDoc>>({})
+  let resolvedRecipeIds = $state.raw<string[]>([])
   let recipesSubKey = $state<string>('')
   let recipeSubError = $state<string | null>(null)
 

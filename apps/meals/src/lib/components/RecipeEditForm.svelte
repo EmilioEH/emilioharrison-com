@@ -239,9 +239,9 @@
           servings: parseOptionalNumber(servingsText),
           equipment: parseCsv(equipmentText),
           tags: parseCsv(tagsText),
-          ...(stagedImage !== undefined ? { image: stagedImage } : {}),
-          ingredientGroups,
-          stepPhases,
+          ...(stagedImage !== undefined ? { image: $state.snapshot(stagedImage) } : {}),
+          ingredientGroups: $state.snapshot(ingredientGroups),
+          stepPhases: $state.snapshot(stepPhases),
         },
       })
       await goto(`${base}/recipes/${recipe.id}`)

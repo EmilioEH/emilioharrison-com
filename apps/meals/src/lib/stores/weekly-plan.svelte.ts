@@ -21,7 +21,7 @@ export function getMondayIso(date: Date = new Date()): string {
 export function createWeeklyPlanStore(getBackend: () => MealsBackend = getMealsBackend) {
   let activeFamilyId = $state<string | null>(null)
   let weekStartDate = $state<string>(getMondayIso())
-  let plan = $state<WeeklyPlanDoc | null>(null)
+  let plan = $state.raw<WeeklyPlanDoc | null>(null)
   let loading = $state<boolean>(false)
   let error = $state<string | null>(null)
 
