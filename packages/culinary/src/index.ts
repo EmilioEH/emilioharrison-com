@@ -53,6 +53,6 @@ export {
   scaleStepSegments,
 } from './cooking-layout'
 export { consolidateGroceryList, mergeGroceryItemsByKey } from './consolidate-grocery'
-export { GEMINI_TEXT_MODEL, normalizeRecipeCore } from './normalize-recipe-core'
+export { GEMINI_TEXT_MODEL, createGeminiClient, normalizeRecipeCore } from './normalize-recipe-core'
 export { buildRecipeIndexEntry } from './recipe-index'
 export { assertSafeExternalUrl } from './url-safety'

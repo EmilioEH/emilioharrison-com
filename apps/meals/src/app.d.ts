@@ -12,6 +12,7 @@ declare global {
         SESSION_SECRET?: string
         FIREBASE_SERVICE_ACCOUNT?: string
         FIREBASE_STORAGE_BUCKET?: string
+        GEMINI_API_KEY?: string
         PUBLIC_FIREBASE_API_KEY?: string
         ALLOWED_EMAILS?: string
         ADMIN_EMAILS?: string

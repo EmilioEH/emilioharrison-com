@@ -20,6 +20,7 @@ import {
 } from '@emilio/culinary'
 import {
   getMealsBackend,
+  isTestModeActive,
   mealsApiUrl,
   type MealsBackend,
   type RecipeDocPatch,
@@ -717,13 +718,67 @@ export async function saveRecipeEdits(params: {
   return saved
 }
 
+const STALE_CLAIM_MS = 90_000
+
+function isFreshProcessingClaim(claimedAt: string | undefined): boolean {
+  if (!claimedAt) return false
+  const parsed = Date.parse(claimedAt)
+  return Number.isFinite(parsed) && Date.now() - parsed < STALE_CLAIM_MS
+}
+
+export async function requestServerNormalization(params: {
+  recipeId: string
+  force?: boolean
+  fetchImpl?: typeof fetch
+}): Promise<{ status: 'complete' | 'processing'; recipe?: RecipeDoc }> {
+  const fetchImpl = params.fetchImpl ?? fetch
+  const response = await fetchImpl(
+    mealsApiUrl(`/api/recipes/${encodeURIComponent(params.recipeId)}/normalize`),
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(params.force ? { force: true } : {}),
+    },
+  )
+
+  const payload = (await response.json().catch(() => null)) as {
+    status?: 'complete' | 'processing'
+    recipe?: RecipeDoc
+    error?: string
+  } | null
+
+  if (!response.ok) {
+    throw new Error(payload?.error || `Could not format recipe (${response.status}).`)
+  }
+
+  return {
+    status: payload?.status === 'processing' ? 'processing' : 'complete',
+    ...(payload?.recipe ? { recipe: payload.recipe } : {}),
+  }
+}
+
 export async function triggerNormalization(params: {
   recipe: RecipeDoc
   familyId: string
   backend?: MealsBackend
+  fetchImpl?: typeof fetch
 }): Promise<RecipeDoc> {
   const { recipe, familyId } = params
-  if (recipe.normalizationStatus === 'processing') {
+  const useMockBackend = Boolean(params.backend) || (isTestModeActive() && !params.fetchImpl)
+
+  if (!useMockBackend) {
+    const result = await requestServerNormalization({
+      recipeId: recipe.id,
+      fetchImpl: params.fetchImpl,
+    })
+    return result.recipe ?? { ...recipe, normalizationStatus: result.status }
+  }
+
+  if (
+    recipe.normalizationStatus === 'processing' &&
+    isFreshProcessingClaim(recipe.normalizationClaimedAt)
+  ) {
     throw new Error('This recipe is already being formatted.')
   }
 
