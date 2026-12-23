@@ -99,7 +99,7 @@ rules_version = '2';
 //   - sourceLabel: string | null (optional, <= 200 chars)
 //   - sourceText: string | null (optional, <= 100000 chars; IMMUTABLE once non-empty)
 //   - sourceImage, finishedImage, thumbUrl: string | null (optional, <= 2048 chars, http/https
-//     or /protected/{recipes,meals}/api/uploads/... without '..' or percent-encoded '%2e%2e')
+//     or /protected/{recipes,meals}/api/uploads/... without '..', '%2e', or '%252e')
 //   - images: list<string> | null (optional, <= 20 items, joined <= 40960 chars; images[0] checked)
 //   - normalizationStatus: 'idle' | 'pending' | 'processing' | 'complete' | 'error'
 //     (client create: absent or 'idle'/'pending'; client update: unchanged, or non-'processing' -> 'idle'/'pending')
@@ -241,7 +241,8 @@ service cloud.firestore {
          url.matches('^https?://.*') ||
          (url.matches('^/protected/(recipes|meals)/api/uploads/.*') &&
           !url.matches('.*\\.\\..*') &&
-          !url.matches('(?i).*%2e%2e.*')));
+          !url.matches('(?i).*%2e.*') &&
+          !url.matches('(?i).*%252e.*')));
     }
 
     function isValidNullableImageList(data, field, maxItems, maxJoinedChars) {
