@@ -77,7 +77,7 @@ rules_version = '2';
 // Fields:
 //   - id: string (optional, must match recipeId on create, immutable once set)
 //   - familyId: string (required, valid ID, immutable; MUST match caller's household)
-//   - createdBy: string (required on create == request.auth.uid; immutable once set)
+//   - createdBy: string (required on create == request.auth.uid; immutable)
 //   - title: string (required on create, 1..300 chars; cannot delete/empty when updated)
 //   - subtitle: string | null (optional, <= 300 chars)
 //   - description: string | null (optional, <= 5000 chars)
@@ -105,10 +105,13 @@ rules_version = '2';
 //     (client create: absent or 'idle'/'pending'; client update: unchanged, or non-'processing' -> 'idle'/'pending')
 //   - normalizationError, normalizedAt, normalizationClaimedAt: worker-only (denied to client)
 //   - cookingLayout: map | null (optional, strict keys & bounded lists/numbers)
-//   - createdAt: string | null (optional, ISO date/datetime <= 64 chars, immutable once set)
+//   - createdAt: string | null (optional, ISO date/datetime <= 64 chars, immutable)
 //   - updatedAt: string | null (optional, ISO date/datetime <= 64 chars)
 //   - Updates validate affectedKeys() only so legacy fields on existing 473 recipes
 //     (versions, previousVersion, originalVersion, etc.) never block valid edits.
+//   - Recipe field validators use grouped `let` bindings with `data.get(field, null)` and
+//     inlined checks to stay well below Firestore's 1,000-expression evaluation limit even
+//     on full worst-case creates/updates with `cookingLayout`.
 //
 // Collection: grocery_lists/{listId} (legacy Chefboard)
 // Document ID: "{scopeId}_{YYYY-MM-DD}" where scopeId = familyId ?? userId
@@ -136,25 +139,27 @@ service cloud.firestore {
 
     function isValidId(id) {
       return id is string &&
-        id.size() > 0 &&
         id.size() <= 128 &&
         id.matches('^[A-Za-z0-9_-]+$');
     }
 
-    // Only call after isAuthenticated() && isValidId(familyId) so the path is
+    function isUidInFamilyData(fam) {
+      return fam.get('members', null) is list &&
+        request.auth.uid in fam.members;
+    }
+
+    // Only call after request.auth != null && isValidId(familyId) so the path is
     // never constructed from null, oversized, or traversal-containing strings.
+    // Reads families/{familyId} only ONCE after exists() to minimize expression count.
     // Intentionally does NOT require users/{uid}.status == 'approved' because active
     // primary owners currently have status: null in production.
     function isMemberOfValidFamily(familyId) {
       let familyPath = /databases/$(database)/documents/families/$(familyId);
-      return exists(familyPath) &&
-        ('members' in get(familyPath).data) &&
-        get(familyPath).data.members is list &&
-        request.auth.uid in get(familyPath).data.members;
+      return exists(familyPath) && isUidInFamilyData(get(familyPath).data);
     }
 
     function isHouseholdMember(familyId) {
-      return isAuthenticated() &&
+      return request.auth != null &&
         isValidId(familyId) &&
         isMemberOfValidFamily(familyId);
     }
@@ -165,15 +170,14 @@ service cloud.firestore {
     function callerSharesFamilyId(familyId) {
       let myPath = /databases/$(database)/documents/users/$(request.auth.uid);
       return exists(myPath) &&
-        ('familyId' in get(myPath).data) &&
-        get(myPath).data.familyId is string &&
-        get(myPath).data.familyId == familyId &&
+        get(myPath).data.get('familyId', null) == familyId &&
         isMemberOfValidFamily(familyId);
     }
 
     // Guards against null/missing familyId and stale users/{uid}.familyId after removal.
+    // Keeps explicit `('familyId' in targetData)` for Firestore `list` query alignment.
     function sharesHouseholdWith(targetData) {
-      return isAuthenticated() &&
+      return request.auth != null &&
         ('familyId' in targetData) &&
         isValidId(targetData.familyId) &&
         callerSharesFamilyId(targetData.familyId);
@@ -186,27 +190,8 @@ service cloud.firestore {
 
     function isValidDateTimeString(val) {
       return val is string &&
-        val.size() > 0 &&
         val.size() <= 64 &&
         val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9:.+Z-]+)?$');
-    }
-
-    function isValidNullableDateTime(data, field) {
-      return !(field in data) ||
-        data[field] == null ||
-        isValidDateTimeString(data[field]);
-    }
-
-    function isValidNullableString(data, field, maxLen) {
-      return !(field in data) ||
-        data[field] == null ||
-        (data[field] is string && data[field].size() <= maxLen);
-    }
-
-    function isValidNullableNumber(data, field, minVal, maxVal) {
-      return !(field in data) ||
-        data[field] == null ||
-        (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
     }
 
     // Using join() guarantees every element is a string and bounds total serialized size.
@@ -216,40 +201,12 @@ service cloud.firestore {
         val.join(',').size() <= maxJoinedChars;
     }
 
-    function isValidNullableStringList(data, field, maxItems, maxJoinedChars) {
-      return !(field in data) ||
-        data[field] == null ||
-        isValidStringList(data[field], maxItems, maxJoinedChars);
-    }
-
-    function isValidNullableList(data, field, maxItems) {
-      return !(field in data) ||
-        data[field] == null ||
-        (data[field] is list && data[field].size() <= maxItems);
-    }
-
-    function isValidHttpUrl(url) {
-      return url is string &&
-        url.size() <= 2048 &&
-        (url == '' || url.matches('^https?://.*'));
-    }
-
     function isValidImageRef(url) {
       return url is string &&
         url.size() <= 2048 &&
-        (url == '' ||
-         url.matches('^https?://.*') ||
+        (url.matches('^(|https?://.*)$') ||
          (url.matches('^/protected/(recipes|meals)/api/uploads/.*') &&
-          !url.matches('.*\\.\\..*') &&
-          !url.matches('(?i).*%2e.*') &&
-          !url.matches('(?i).*%252e.*')));
-    }
-
-    function isValidNullableImageList(data, field, maxItems, maxJoinedChars) {
-      return !(field in data) ||
-        data[field] == null ||
-        (isValidStringList(data[field], maxItems, maxJoinedChars) &&
-         (data[field].size() == 0 || isValidImageRef(data[field][0])));
+          !url.matches('(?i).*(\\.\\.|%2e|%252e).*')));
     }
 
     function isImmutableIfPresentPair(data, prev, field) {
@@ -261,15 +218,8 @@ service cloud.firestore {
     // Domain Validators
     // ===============================================================
 
-    function isValidFamilySettingsPatch(data, affected) {
-      return (!affected.hasAny(['name']) || ('name' in data && data.name is string && data.name.size() > 0 && data.name.size() <= 120)) &&
-        (!affected.hasAny(['dietaryExclusions']) || ('dietaryExclusions' in data && isValidStringList(data.dietaryExclusions, 50, 4000))) &&
-        (!affected.hasAny(['aisleOrder']) || ('aisleOrder' in data && isValidStringList(data.aisleOrder, 30, 2000))) &&
-        (!affected.hasAny(['pantryStaples']) || ('pantryStaples' in data && isValidStringList(data.pantryStaples, 200, 12000))) &&
-        (!affected.hasAny(['lastUpdated']) || ('lastUpdated' in data && isValidDateTimeString(data.lastUpdated)));
-    }
-
     // Validates affectedKeys() only so unexpected legacy fields never block settings edits.
+    // Omitting id, members, createdBy, createdAt from affected.hasOnly() keeps them immutable.
     function isValidFamilyUpdate(data, prev) {
       let affected = data.diff(prev).affectedKeys();
       return affected.hasOnly([
@@ -279,63 +229,74 @@ service cloud.firestore {
           'pantryStaples',
           'lastUpdated'
         ]) &&
-        !affected.hasAny(['id', 'members', 'createdBy', 'createdAt']) &&
-        isValidFamilySettingsPatch(data, affected);
+        (!('name' in affected) || ('name' in data && data.name is string && data.name.size() > 0 && data.name.size() <= 120)) &&
+        (!('dietaryExclusions' in affected) || ('dietaryExclusions' in data && isValidStringList(data.dietaryExclusions, 50, 4000))) &&
+        (!('aisleOrder' in affected) || ('aisleOrder' in data && isValidStringList(data.aisleOrder, 30, 2000))) &&
+        (!('pantryStaples' in affected) || ('pantryStaples' in data && isValidStringList(data.pantryStaples, 200, 12000))) &&
+        (!('lastUpdated' in affected) || ('lastUpdated' in data && isValidDateTimeString(data.lastUpdated)));
     }
 
     function isValidRecipeIndex(data) {
-      return data.keys().hasOnly(['lastSyncedAt', 'recipes']) &&
-        data.keys().hasAll(['lastSyncedAt', 'recipes']) &&
+      let ks = data.keys();
+      return ks.hasOnly(['lastSyncedAt', 'recipes']) &&
+        ks.hasAll(['lastSyncedAt', 'recipes']) &&
         isValidDateTimeString(data.lastSyncedAt) &&
         data.recipes is map &&
         data.recipes.size() <= 1000;
     }
 
     function isValidRecipeDataCreate(data, recipeId) {
+      let pinnedNote = data.get('pinnedNote', null);
+      let updatedAt = data.get('updatedAt', null);
       return data.keys().hasOnly(['id', 'pinnedNote', 'updatedAt']) &&
-        (!('id' in data) || (data.id is string && data.id == recipeId)) &&
-        (!('pinnedNote' in data) || data.pinnedNote == null || (data.pinnedNote is string && data.pinnedNote.size() <= 2000)) &&
-        isValidNullableDateTime(data, 'updatedAt');
+        data.get('id', recipeId) == recipeId &&
+        ((pinnedNote is string && pinnedNote.size() <= 2000) || pinnedNote == null) &&
+        (updatedAt == null || isValidDateTimeString(updatedAt));
     }
 
     // Validates affectedKeys() only so legacy Chefboard fields (reviews, notes,
     // weekPlan, cookingHistory, etc.) remain untouched without blocking pinnedNote edits.
     function isValidRecipeDataUpdate(data, prev, recipeId) {
       let affected = data.diff(prev).affectedKeys();
+      let pinnedNote = data.get('pinnedNote', null);
+      let updatedAt = data.get('updatedAt', null);
       return isImmutableIfPresentPair(data, prev, 'id') &&
         affected.hasOnly(['id', 'pinnedNote', 'updatedAt']) &&
-        (!affected.hasAny(['id']) || (data.id is string && data.id == recipeId)) &&
-        (!affected.hasAny(['pinnedNote']) || !('pinnedNote' in data) || data.pinnedNote == null || (data.pinnedNote is string && data.pinnedNote.size() <= 2000)) &&
-        (!affected.hasAny(['updatedAt']) || isValidNullableDateTime(data, 'updatedAt'));
+        (!('id' in affected) || data.get('id', null) == recipeId) &&
+        (!('pinnedNote' in affected) || (pinnedNote is string && pinnedNote.size() <= 2000) || pinnedNote == null) &&
+        (!('updatedAt' in affected) || updatedAt == null || isValidDateTimeString(updatedAt));
     }
 
+    // Caller MUST verify `meal is map` before calling.
     function isValidPlannedMeal(meal) {
-      return meal is map &&
-        meal.keys().hasOnly(['recipeId', 'day', 'servingsMultiplier', 'isCooked', 'addedAt']) &&
-        meal.keys().hasAll(['recipeId', 'servingsMultiplier', 'isCooked', 'addedAt']) &&
+      let ks = meal.keys();
+      return ks.hasOnly(['recipeId', 'day', 'servingsMultiplier', 'isCooked', 'addedAt']) &&
+        ks.hasAll(['recipeId', 'servingsMultiplier', 'isCooked', 'addedAt']) &&
         isValidId(meal.recipeId) &&
-        (!('day' in meal) || meal.day == null || meal.day in ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']) &&
+        meal.get('day', null) in [null, 'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] &&
         meal.servingsMultiplier is number && meal.servingsMultiplier > 0 && meal.servingsMultiplier <= 100 &&
         meal.isCooked is bool &&
         isValidDateTimeString(meal.addedAt);
     }
 
     function isValidWeeklyPlan(data, weekId) {
+      let ks = data.keys();
       return isValidWeekId(weekId) &&
-        data.keys().hasOnly(['weekStartDate', 'updatedAt', 'meals']) &&
-        data.keys().hasAll(['weekStartDate', 'updatedAt', 'meals']) &&
+        ks.hasOnly(['weekStartDate', 'updatedAt', 'meals']) &&
+        ks.hasAll(['weekStartDate', 'updatedAt', 'meals']) &&
         data.weekStartDate is string &&
         data.weekStartDate == weekId &&
         isValidDateTimeString(data.updatedAt) &&
         data.meals is list &&
         data.meals.size() <= 50 &&
-        (data.meals.size() == 0 || isValidPlannedMeal(data.meals[0]));
+        (data.meals.size() == 0 || (data.meals[0] is map && isValidPlannedMeal(data.meals[0])));
     }
 
     function isValidGroceryList(data, weekId) {
+      let ks = data.keys();
       return isValidWeekId(weekId) &&
-        data.keys().hasOnly(['weekStartDate', 'updatedAt', 'itemsByKey']) &&
-        data.keys().hasAll(['weekStartDate', 'updatedAt', 'itemsByKey']) &&
+        ks.hasOnly(['weekStartDate', 'updatedAt', 'itemsByKey']) &&
+        ks.hasAll(['weekStartDate', 'updatedAt', 'itemsByKey']) &&
         data.weekStartDate is string &&
         data.weekStartDate == weekId &&
         isValidDateTimeString(data.updatedAt) &&
@@ -343,9 +304,17 @@ service cloud.firestore {
         data.itemsByKey.size() <= 500;
     }
 
-    function isValidCookingLayout(layout) {
-      return layout is map &&
-        layout.keys().hasOnly([
+    // Caller MUST verify `l is map` before calling so `l.get(...)` never fails on null/non-map.
+    function isValidCookingLayout(l) {
+      let activeMinutes = l.get('activeMinutes', null);
+      let totalMinutes = l.get('totalMinutes', null);
+      let servings = l.get('servings', null);
+      let equipment = l.get('equipment', null);
+      let tags = l.get('tags', null);
+      let allergens = l.get('allergens', null);
+      let ingredientGroups = l.get('ingredientGroups', null);
+      let stepPhases = l.get('stepPhases', null);
+      return l.keys().hasOnly([
           'activeMinutes',
           'totalMinutes',
           'servings',
@@ -355,219 +324,264 @@ service cloud.firestore {
           'ingredientGroups',
           'stepPhases'
         ]) &&
-        isValidNullableNumber(layout, 'activeMinutes', 0, 10080) &&
-        isValidNullableNumber(layout, 'totalMinutes', 0, 10080) &&
-        isValidNullableNumber(layout, 'servings', 0, 500) &&
-        isValidNullableStringList(layout, 'equipment', 50, 3000) &&
-        isValidNullableStringList(layout, 'tags', 50, 3000) &&
-        isValidNullableStringList(layout, 'allergens', 50, 3000) &&
-        isValidNullableList(layout, 'ingredientGroups', 30) &&
-        isValidNullableList(layout, 'stepPhases', 30);
+        ((activeMinutes is number && activeMinutes >= 0 && activeMinutes <= 10080) || activeMinutes == null) &&
+        ((totalMinutes is number && totalMinutes >= 0 && totalMinutes <= 10080) || totalMinutes == null) &&
+        ((servings is number && servings >= 0 && servings <= 500) || servings == null) &&
+        ((equipment is list && equipment.size() <= 50 && equipment.join(',').size() <= 3000) || equipment == null) &&
+        ((tags is list && tags.size() <= 50 && tags.join(',').size() <= 3000) || tags == null) &&
+        ((allergens is list && allergens.size() <= 50 && allergens.join(',').size() <= 3000) || allergens == null) &&
+        ((ingredientGroups is list && ingredientGroups.size() <= 30) || ingredientGroups == null) &&
+        ((stepPhases is list && stepPhases.size() <= 30) || stepPhases == null);
     }
 
-    function isValidRecipeFields(data) {
-      return isValidNullableString(data, 'id', 128) &&
-        (!('title' in data) || (data.title is string && data.title.size() > 0 && data.title.size() <= 300)) &&
-        isValidNullableString(data, 'subtitle', 300) &&
-        isValidNullableString(data, 'description', 5000) &&
-        isValidNullableNumber(data, 'servings', 0, 500) &&
-        isValidNullableNumber(data, 'prepTime', 0, 10080) &&
-        isValidNullableNumber(data, 'cookTime', 0, 10080) &&
-        isValidNullableStringList(data, 'equipment', 50, 3000) &&
-        isValidNullableStringList(data, 'tags', 50, 3000) &&
-        isValidNullableStringList(data, 'dietary', 30, 2000) &&
-        isValidNullableString(data, 'protein', 100) &&
-        isValidNullableString(data, 'mealType', 100) &&
-        isValidNullableString(data, 'dishType', 100) &&
-        isValidNullableString(data, 'cuisine', 100) &&
-        (!('difficulty' in data) || data.difficulty == null || data.difficulty in ['Easy', 'Medium', 'Hard', '']) &&
-        (!('creationMethod' in data) || data.creationMethod == null || data.creationMethod in ['manual', 'ai-parse']) &&
-        isValidNullableList(data, 'ingredients', 200) &&
-        isValidNullableList(data, 'structuredIngredients', 200) &&
-        isValidNullableList(data, 'ingredientGroups', 50) &&
-        isValidNullableStringList(data, 'steps', 200, 100000) &&
-        isValidNullableList(data, 'stepGroups', 50) &&
-        isValidNullableString(data, 'sourceUrl', 2048) &&
-        isValidNullableString(data, 'sourceLabel', 200) &&
-        isValidNullableString(data, 'sourceText', 100000) &&
-        isValidNullableString(data, 'sourceImage', 2048) &&
-        isValidNullableString(data, 'finishedImage', 2048) &&
-        isValidNullableString(data, 'thumbUrl', 2048) &&
-        isValidNullableImageList(data, 'images', 20, 40960) &&
-        (!('cookingLayout' in data) || data.cookingLayout == null || isValidCookingLayout(data.cookingLayout)) &&
-        isValidNullableDateTime(data, 'createdAt') &&
-        isValidNullableDateTime(data, 'updatedAt');
+    // Recipe field groups shared by create and large (>= 22-key) updates: grouped `let`
+    // bindings (<= 10 per function) and value-first short-circuiting eliminate per-field
+    // wrapper call overhead and stay well under Firestore's 1,000-expression budget.
+    function isValidRecipeTextFields(data) {
+      let subtitle = data.get('subtitle', null);
+      let description = data.get('description', null);
+      let protein = data.get('protein', null);
+      let mealType = data.get('mealType', null);
+      let dishType = data.get('dishType', null);
+      let cuisine = data.get('cuisine', null);
+      let sourceLabel = data.get('sourceLabel', null);
+      let sourceText = data.get('sourceText', null);
+      let updatedAt = data.get('updatedAt', null);
+      return ((subtitle is string && subtitle.size() <= 300) || subtitle == null) &&
+        ((description is string && description.size() <= 5000) || description == null) &&
+        ((protein is string && protein.size() <= 100) || protein == null) &&
+        ((mealType is string && mealType.size() <= 100) || mealType == null) &&
+        ((dishType is string && dishType.size() <= 100) || dishType == null) &&
+        ((cuisine is string && cuisine.size() <= 100) || cuisine == null) &&
+        ((sourceLabel is string && sourceLabel.size() <= 200) || sourceLabel == null) &&
+        ((sourceText is string && sourceText.size() <= 100000) || sourceText == null) &&
+        ((updatedAt is string && updatedAt.size() <= 64 && updatedAt.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9:.+Z-]+)?$')) || updatedAt == null);
     }
 
-    function isValidRecipeUrlsOnCreate(data) {
-      return (!('sourceUrl' in data) || data.sourceUrl == null || isValidHttpUrl(data.sourceUrl)) &&
-        (!('sourceImage' in data) || data.sourceImage == null || isValidImageRef(data.sourceImage)) &&
-        (!('finishedImage' in data) || data.finishedImage == null || isValidImageRef(data.finishedImage)) &&
-        (!('thumbUrl' in data) || data.thumbUrl == null || isValidImageRef(data.thumbUrl));
+    function isValidRecipeStructuredFields(data) {
+      let servings = data.get('servings', null);
+      let prepTime = data.get('prepTime', null);
+      let cookTime = data.get('cookTime', null);
+      let equipment = data.get('equipment', null);
+      let tags = data.get('tags', null);
+      let dietary = data.get('dietary', null);
+      let steps = data.get('steps', null);
+      let ingredients = data.get('ingredients', null);
+      let structuredIngredients = data.get('structuredIngredients', null);
+      let ingredientGroups = data.get('ingredientGroups', null);
+      return ((servings is number && servings >= 0 && servings <= 500) || servings == null) &&
+        ((prepTime is number && prepTime >= 0 && prepTime <= 10080) || prepTime == null) &&
+        ((cookTime is number && cookTime >= 0 && cookTime <= 10080) || cookTime == null) &&
+        ((equipment is list && equipment.size() <= 50 && equipment.join(',').size() <= 3000) || equipment == null) &&
+        ((tags is list && tags.size() <= 50 && tags.join(',').size() <= 3000) || tags == null) &&
+        ((dietary is list && dietary.size() <= 30 && dietary.join(',').size() <= 2000) || dietary == null) &&
+        ((steps is list && steps.size() <= 200 && steps.join(',').size() <= 100000) || steps == null) &&
+        ((ingredients is list && ingredients.size() <= 200) || ingredients == null) &&
+        ((structuredIngredients is list && structuredIngredients.size() <= 200) || structuredIngredients == null) &&
+        ((ingredientGroups is list && ingredientGroups.size() <= 50) || ingredientGroups == null);
+    }
+
+    function isValidRecipeMediaFields(data) {
+      let stepGroups = data.get('stepGroups', null);
+      let sourceUrl = data.get('sourceUrl', null);
+      let sourceImage = data.get('sourceImage', null);
+      let finishedImage = data.get('finishedImage', null);
+      let thumbUrl = data.get('thumbUrl', null);
+      let images = data.get('images', null);
+      let cookingLayout = data.get('cookingLayout', null);
+      return ((stepGroups is list && stepGroups.size() <= 50) || stepGroups == null) &&
+        ((sourceUrl is string && sourceUrl.size() <= 2048 && sourceUrl.matches('^(|https?://.*)$')) || sourceUrl == null) &&
+        (isValidImageRef(sourceImage) || sourceImage == null) &&
+        (isValidImageRef(finishedImage) || finishedImage == null) &&
+        (isValidImageRef(thumbUrl) || thumbUrl == null) &&
+        ((images is list && images.size() <= 20 && images.join(',').size() <= 40960 && (images.size() == 0 || isValidImageRef(images[0]))) || images == null) &&
+        ((cookingLayout is map && isValidCookingLayout(cookingLayout)) || cookingLayout == null);
     }
 
     function isValidRecipeCreate(data, recipeId) {
-      let allowedCreateKeys = [
-        'id',
-        'familyId',
-        'createdBy',
-        'title',
-        'subtitle',
-        'description',
-        'servings',
-        'prepTime',
-        'cookTime',
-        'equipment',
-        'tags',
-        'dietary',
-        'protein',
-        'mealType',
-        'dishType',
-        'cuisine',
-        'difficulty',
-        'creationMethod',
-        'ingredients',
-        'structuredIngredients',
-        'ingredientGroups',
-        'steps',
-        'stepGroups',
-        'sourceUrl',
-        'sourceLabel',
-        'sourceText',
-        'sourceImage',
-        'finishedImage',
-        'images',
-        'thumbUrl',
-        'normalizationStatus',
-        'cookingLayout',
-        'createdAt',
-        'updatedAt'
-      ];
+      let ks = data.keys();
+      let createdAt = data.get('createdAt', null);
       return isValidId(recipeId) &&
-        data.keys().hasOnly(allowedCreateKeys) &&
-        data.keys().hasAll(['familyId', 'createdBy', 'title']) &&
-        (!('id' in data) || data.id == recipeId) &&
+        ks.hasOnly([
+          'id',
+          'familyId',
+          'createdBy',
+          'title',
+          'subtitle',
+          'description',
+          'servings',
+          'prepTime',
+          'cookTime',
+          'equipment',
+          'tags',
+          'dietary',
+          'protein',
+          'mealType',
+          'dishType',
+          'cuisine',
+          'difficulty',
+          'creationMethod',
+          'ingredients',
+          'structuredIngredients',
+          'ingredientGroups',
+          'steps',
+          'stepGroups',
+          'sourceUrl',
+          'sourceLabel',
+          'sourceText',
+          'sourceImage',
+          'finishedImage',
+          'images',
+          'thumbUrl',
+          'normalizationStatus',
+          'cookingLayout',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        ks.hasAll(['familyId', 'createdBy', 'title']) &&
         isHouseholdMember(data.familyId) &&
         data.createdBy == request.auth.uid &&
+        data.get('id', recipeId) == recipeId &&
         data.title is string && data.title.size() > 0 && data.title.size() <= 300 &&
-        (!('normalizationStatus' in data) || data.normalizationStatus in ['idle', 'pending']) &&
-        isValidRecipeFields(data) &&
-        isValidRecipeUrlsOnCreate(data);
+        data.get('normalizationStatus', 'idle') in ['idle', 'pending'] &&
+        data.get('difficulty', null) in [null, 'Easy', 'Medium', 'Hard', ''] &&
+        data.get('creationMethod', null) in [null, 'manual', 'ai-parse'] &&
+        ((createdAt is string && createdAt.size() <= 64 && createdAt.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9:.+Z-]+)?$')) || createdAt == null) &&
+        isValidRecipeTextFields(data) &&
+        isValidRecipeStructuredFields(data) &&
+        isValidRecipeMediaFields(data);
     }
 
     // Per-field affected-only validators prevent untouched legacy Chefboard fields
     // from blocking edits on the 473 existing recipes while still validating every write.
+    // Split into Core + Body (fields edited by RecipeEditForm) and Extra (9 rarely-edited
+    // fields guarded by affected.hasAny) so normal edits skip all 9 extra checks entirely.
     function isRecipeAffectedCoreValid(data, affected) {
-      return (!affected.hasAny(['title']) || ('title' in data && data.title is string && data.title.size() > 0 && data.title.size() <= 300)) &&
-        (!affected.hasAny(['subtitle']) || isValidNullableString(data, 'subtitle', 300)) &&
-        (!affected.hasAny(['description']) || isValidNullableString(data, 'description', 5000)) &&
-        (!affected.hasAny(['servings']) || isValidNullableNumber(data, 'servings', 0, 500)) &&
-        (!affected.hasAny(['prepTime']) || isValidNullableNumber(data, 'prepTime', 0, 10080)) &&
-        (!affected.hasAny(['cookTime']) || isValidNullableNumber(data, 'cookTime', 0, 10080)) &&
-        (!affected.hasAny(['protein']) || isValidNullableString(data, 'protein', 100)) &&
-        (!affected.hasAny(['mealType']) || isValidNullableString(data, 'mealType', 100)) &&
-        (!affected.hasAny(['dishType']) || isValidNullableString(data, 'dishType', 100)) &&
-        (!affected.hasAny(['cuisine']) || isValidNullableString(data, 'cuisine', 100)) &&
-        (!affected.hasAny(['difficulty']) || !('difficulty' in data) || data.difficulty == null || data.difficulty in ['Easy', 'Medium', 'Hard', '']) &&
-        (!affected.hasAny(['updatedAt']) || isValidNullableDateTime(data, 'updatedAt'));
+      let protein = data.get('protein', null);
+      let sourceLabel = data.get('sourceLabel', null);
+      let sourceText = data.get('sourceText', null);
+      let updatedAt = data.get('updatedAt', null);
+      let servings = data.get('servings', null);
+      let prepTime = data.get('prepTime', null);
+      let cookTime = data.get('cookTime', null);
+      let equipment = data.get('equipment', null);
+      let tags = data.get('tags', null);
+      return (!('protein' in affected) || (protein is string && protein.size() <= 100) || protein == null) &&
+        (!('sourceLabel' in affected) || (sourceLabel is string && sourceLabel.size() <= 200) || sourceLabel == null) &&
+        (!('sourceText' in affected) || (sourceText is string && sourceText.size() <= 100000) || sourceText == null) &&
+        (!('updatedAt' in affected) || (updatedAt is string && updatedAt.size() <= 64 && updatedAt.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9:.+Z-]+)?$')) || updatedAt == null) &&
+        (!('servings' in affected) || (servings is number && servings >= 0 && servings <= 500) || servings == null) &&
+        (!('prepTime' in affected) || (prepTime is number && prepTime >= 0 && prepTime <= 10080) || prepTime == null) &&
+        (!('cookTime' in affected) || (cookTime is number && cookTime >= 0 && cookTime <= 10080) || cookTime == null) &&
+        (!('equipment' in affected) || (equipment is list && equipment.size() <= 50 && equipment.join(',').size() <= 3000) || equipment == null) &&
+        (!('tags' in affected) || (tags is list && tags.size() <= 50 && tags.join(',').size() <= 3000) || tags == null);
     }
 
-    function isRecipeAffectedStructuredValid(data, affected) {
-      return (!affected.hasAny(['equipment']) || isValidNullableStringList(data, 'equipment', 50, 3000)) &&
-        (!affected.hasAny(['tags']) || isValidNullableStringList(data, 'tags', 50, 3000)) &&
-        (!affected.hasAny(['dietary']) || isValidNullableStringList(data, 'dietary', 30, 2000)) &&
-        (!affected.hasAny(['ingredients']) || isValidNullableList(data, 'ingredients', 200)) &&
-        (!affected.hasAny(['structuredIngredients']) || isValidNullableList(data, 'structuredIngredients', 200)) &&
-        (!affected.hasAny(['ingredientGroups']) || isValidNullableList(data, 'ingredientGroups', 50)) &&
-        (!affected.hasAny(['steps']) || isValidNullableStringList(data, 'steps', 200, 100000)) &&
-        (!affected.hasAny(['stepGroups']) || isValidNullableList(data, 'stepGroups', 50)) &&
-        (!affected.hasAny(['cookingLayout']) || !('cookingLayout' in data) || data.cookingLayout == null || isValidCookingLayout(data.cookingLayout));
+    function isRecipeAffectedBodyValid(data, affected) {
+      let steps = data.get('steps', null);
+      let ingredients = data.get('ingredients', null);
+      let ingredientGroups = data.get('ingredientGroups', null);
+      let stepGroups = data.get('stepGroups', null);
+      let sourceUrl = data.get('sourceUrl', null);
+      let finishedImage = data.get('finishedImage', null);
+      let thumbUrl = data.get('thumbUrl', null);
+      let images = data.get('images', null);
+      let cookingLayout = data.get('cookingLayout', null);
+      return (!('steps' in affected) || (steps is list && steps.size() <= 200 && steps.join(',').size() <= 100000) || steps == null) &&
+        (!('ingredients' in affected) || (ingredients is list && ingredients.size() <= 200) || ingredients == null) &&
+        (!('ingredientGroups' in affected) || (ingredientGroups is list && ingredientGroups.size() <= 50) || ingredientGroups == null) &&
+        (!('stepGroups' in affected) || (stepGroups is list && stepGroups.size() <= 50) || stepGroups == null) &&
+        (!('sourceUrl' in affected) || (sourceUrl is string && sourceUrl.size() <= 2048 && sourceUrl.matches('^(|https?://.*)$')) || sourceUrl == null) &&
+        (!('finishedImage' in affected) || isValidImageRef(finishedImage) || finishedImage == null) &&
+        (!('thumbUrl' in affected) || isValidImageRef(thumbUrl) || thumbUrl == null) &&
+        (!('images' in affected) || (images is list && images.size() <= 20 && images.join(',').size() <= 40960 && (images.size() == 0 || isValidImageRef(images[0]))) || images == null) &&
+        (!('cookingLayout' in affected) || (cookingLayout is map && isValidCookingLayout(cookingLayout)) || cookingLayout == null);
     }
 
-    function isRecipeAffectedMediaValid(data, affected) {
-      return (!affected.hasAny(['sourceUrl']) || !('sourceUrl' in data) || data.sourceUrl == null || isValidHttpUrl(data.sourceUrl)) &&
-        (!affected.hasAny(['sourceLabel']) || isValidNullableString(data, 'sourceLabel', 200)) &&
-        (!affected.hasAny(['sourceText']) || isValidNullableString(data, 'sourceText', 100000)) &&
-        (!affected.hasAny(['sourceImage']) || !('sourceImage' in data) || data.sourceImage == null || isValidImageRef(data.sourceImage)) &&
-        (!affected.hasAny(['finishedImage']) || !('finishedImage' in data) || data.finishedImage == null || isValidImageRef(data.finishedImage)) &&
-        (!affected.hasAny(['thumbUrl']) || !('thumbUrl' in data) || data.thumbUrl == null || isValidImageRef(data.thumbUrl)) &&
-        (!affected.hasAny(['images']) || isValidNullableImageList(data, 'images', 20, 40960));
-    }
-
-    function isSourceTextUpdateValidPair(data, prev) {
-      let hadNonEmpty = ('sourceText' in prev) &&
-        prev.sourceText is string &&
-        prev.sourceText.size() > 0;
-      return !hadNonEmpty || (
-        ('sourceText' in data) &&
-        data.sourceText == prev.sourceText
-      );
-    }
-
-    function isNormalizationStatusUpdateValidPair(data, prev, affected) {
-      let changed = affected.hasAny(['normalizationStatus']);
-      let prevStatus = ('normalizationStatus' in prev) ? prev.normalizationStatus : 'none';
-      return !changed || (
-        prevStatus != 'processing' &&
-        ('normalizationStatus' in data) &&
-        data.normalizationStatus in ['idle', 'pending']
-      );
-    }
-
-    function isCreatedByImmutablePair(data, prev) {
-      return ('createdBy' in prev)
-        ? ('createdBy' in data && data.createdBy == prev.createdBy)
-        : !('createdBy' in data);
+    function isRecipeAffectedExtraValid(data, affected) {
+      let subtitle = data.get('subtitle', null);
+      let description = data.get('description', null);
+      let dietary = data.get('dietary', null);
+      let mealType = data.get('mealType', null);
+      let dishType = data.get('dishType', null);
+      let cuisine = data.get('cuisine', null);
+      let structuredIngredients = data.get('structuredIngredients', null);
+      let sourceImage = data.get('sourceImage', null);
+      return (!('subtitle' in affected) || (subtitle is string && subtitle.size() <= 300) || subtitle == null) &&
+        (!('description' in affected) || (description is string && description.size() <= 5000) || description == null) &&
+        (!('dietary' in affected) || (dietary is list && dietary.size() <= 30 && dietary.join(',').size() <= 2000) || dietary == null) &&
+        (!('mealType' in affected) || (mealType is string && mealType.size() <= 100) || mealType == null) &&
+        (!('dishType' in affected) || (dishType is string && dishType.size() <= 100) || dishType == null) &&
+        (!('cuisine' in affected) || (cuisine is string && cuisine.size() <= 100) || cuisine == null) &&
+        (!('difficulty' in affected) || data.get('difficulty', null) in [null, 'Easy', 'Medium', 'Hard', '']) &&
+        (!('structuredIngredients' in affected) || (structuredIngredients is list && structuredIngredients.size() <= 200) || structuredIngredients == null) &&
+        (!('sourceImage' in affected) || isValidImageRef(sourceImage) || sourceImage == null);
     }
 
     function isValidRecipeUpdate(data, prev) {
-      // Retired fields (versions, previousVersion, originalVersion, etc.) and worker-only
-      // fields (normalizationClaimedAt, normalizedAt, normalizationError) stay untouchable.
+      // Omitting familyId, createdBy, id, createdAt, creationMethod, retired legacy fields
+      // (versions, previousVersion, originalVersion, etc.), and worker-only fields
+      // (normalizationClaimedAt, normalizedAt, normalizationError) from affected.hasOnly()
+      // strictly guarantees none of them can be added, modified, or removed on update.
       let affected = data.diff(prev).affectedKeys();
-      let allowedUpdateKeys = [
-        'title',
-        'subtitle',
-        'description',
-        'servings',
-        'prepTime',
-        'cookTime',
-        'equipment',
-        'tags',
-        'dietary',
-        'protein',
-        'mealType',
-        'dishType',
-        'cuisine',
-        'difficulty',
-        'ingredients',
-        'structuredIngredients',
-        'ingredientGroups',
-        'steps',
-        'stepGroups',
-        'sourceUrl',
-        'sourceLabel',
-        'sourceText',
-        'sourceImage',
-        'finishedImage',
-        'images',
-        'thumbUrl',
-        'normalizationStatus',
-        'cookingLayout',
-        'updatedAt'
-      ];
+      let title = data.get('title', null);
       return ('familyId' in prev) &&
         isHouseholdMember(prev.familyId) &&
-        ('familyId' in data) &&
-        data.familyId == prev.familyId &&
-        isCreatedByImmutablePair(data, prev) &&
-        isImmutableIfPresentPair(data, prev, 'id') &&
-        isImmutableIfPresentPair(data, prev, 'createdAt') &&
-        affected.hasOnly(allowedUpdateKeys) &&
-        isRecipeAffectedCoreValid(data, affected) &&
-        isRecipeAffectedStructuredValid(data, affected) &&
-        isRecipeAffectedMediaValid(data, affected) &&
-        isSourceTextUpdateValidPair(data, prev) &&
-        isNormalizationStatusUpdateValidPair(data, prev, affected);
+        affected.hasOnly([
+          'title',
+          'subtitle',
+          'description',
+          'servings',
+          'prepTime',
+          'cookTime',
+          'equipment',
+          'tags',
+          'dietary',
+          'protein',
+          'mealType',
+          'dishType',
+          'cuisine',
+          'difficulty',
+          'ingredients',
+          'structuredIngredients',
+          'ingredientGroups',
+          'steps',
+          'stepGroups',
+          'sourceUrl',
+          'sourceLabel',
+          'sourceText',
+          'sourceImage',
+          'finishedImage',
+          'images',
+          'thumbUrl',
+          'normalizationStatus',
+          'cookingLayout',
+          'updatedAt'
+        ]) &&
+        (!('title' in affected) || (title is string && title.size() > 0 && title.size() <= 300)) &&
+        (!('normalizationStatus' in affected) || (
+          prev.get('normalizationStatus', null) != 'processing' &&
+          data.get('normalizationStatus', null) in ['idle', 'pending']
+        )) &&
+        (!('sourceText' in affected) || !(prev.get('sourceText', null) is string) || prev.sourceText == '') &&
+        (affected.size() >= 22
+          ? (data.get('difficulty', null) in [null, 'Easy', 'Medium', 'Hard', ''] &&
+             isValidRecipeTextFields(data) &&
+             isValidRecipeStructuredFields(data) &&
+             isValidRecipeMediaFields(data))
+          : (isRecipeAffectedCoreValid(data, affected) &&
+             isRecipeAffectedBodyValid(data, affected) &&
+             (!affected.hasAny([
+               'subtitle',
+               'description',
+               'dietary',
+               'mealType',
+               'dishType',
+               'cuisine',
+               'difficulty',
+               'structuredIngredients',
+               'sourceImage'
+             ]) || isRecipeAffectedExtraValid(data, affected))));
     }
 
     // Legacy Chefboard grocery_lists helpers:
@@ -601,9 +615,15 @@ service cloud.firestore {
           : canReadLegacyGroceryListByPrefix(listId));
     }
 
+    function canReadLegacyGroceryListFromData(listId, data) {
+      return hasLegacyScopeFields(data)
+        ? canAccessLegacyGroceryListData(data)
+        : canReadLegacyGroceryListByPrefix(listId);
+    }
+
     function canReadLegacyGroceryListDocAtPath(listId, listPath) {
-      return (exists(listPath) && hasLegacyScopeFields(get(listPath).data))
-        ? canAccessLegacyGroceryListData(get(listPath).data)
+      return exists(listPath)
+        ? canReadLegacyGroceryListFromData(listId, get(listPath).data)
         : canReadLegacyGroceryListByPrefix(listId);
     }
 
