@@ -1,17 +1,17 @@
 # Temporary: takes design screenshots on this scratch branch only. Never merged.
-name: tmp-meals-shots2
+name: tmp-meals-shots3
 on:
   push:
-    branches: [claude/our-table-design-shots2]
+    branches: [claude/our-table-design-shots3]
 permissions:
   contents: write
 jobs:
   shots:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: mkdir -p shots && google-chrome --headless=new --no-sandbox --hide-scrollbars --force-device-scale-factor=2 --window-size=860,900 --virtual-time-budget=6000 --screenshot=$PWD/shots/sketch.png file://$PWD/tmp-sketch/sketch.html
+      - run: mkdir -p shots && "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --no-sandbox --hide-scrollbars --force-device-scale-factor=2 --window-size=860,900 --virtual-time-budget=6000 --screenshot=$PWD/shots/sketch.png file://$PWD/tmp-sketch/sketch.html
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
