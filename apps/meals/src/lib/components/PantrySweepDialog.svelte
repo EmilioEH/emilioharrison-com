@@ -74,7 +74,7 @@
         </p>
         <button
           type="button"
-          class="mt-5 min-h-[44px] rounded-full bg-copper px-6 text-sm font-semibold text-[#faf5e8] transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
+          class="mt-5 min-h-[44px] rounded-full bg-copper px-6 text-sm font-semibold text-on-copper transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
           onclick={() => (open = false)}
         >
           Back to List
@@ -175,7 +175,7 @@
 
         <button
           type="button"
-          class="min-h-[44px] rounded-full bg-copper px-5 text-xs font-semibold text-[#faf5e8] transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
+          class="min-h-[44px] rounded-full bg-copper px-5 text-xs font-semibold text-on-copper transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
           onclick={() => (open = false)}
         >
           Done

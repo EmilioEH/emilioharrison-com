@@ -335,7 +335,7 @@
             type="button"
             aria-pressed={category.active}
             class="min-h-[44px] rounded-full border px-3.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper {category.active
-              ? 'border-copper bg-copper text-[#faf5e8]'
+              ? 'border-select bg-select text-on-select'
               : 'border-gold bg-elevated-soft text-ink hover:bg-surface'}"
             onclick={() => toggleCuratedExclusion(category.id, category.label)}
           >

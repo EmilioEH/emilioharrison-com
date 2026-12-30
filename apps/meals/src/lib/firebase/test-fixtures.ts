@@ -1,8 +1,10 @@
 import {
   buildRecipeIndexEntry,
+  classifyAisle,
   DEFAULT_AISLE_ORDER,
   DEFAULT_PANTRY_STAPLES,
   parseStepMarkup,
+  withMeasuredIngredients,
   type GroceryItem,
   type GroceryListDoc,
   type HouseholdDoc,
@@ -12,6 +14,7 @@ import {
   type RecipeIndexEntry,
   type WeeklyPlanDoc,
 } from '@emilio/culinary'
+import { readReviews, withVerdict, type Verdict } from '$lib/recipes/family-verdict'
 import type {
   GroceryPatch,
   HouseholdMember,
@@ -58,6 +61,119 @@ export function createInitialTestHousehold(): HouseholdDoc {
     dietaryExclusions: [],
     aisleOrder: [...DEFAULT_AISLE_ORDER],
     pantryStaples: [...DEFAULT_PANTRY_STAPLES],
+  }
+}
+
+/** A long made-up recipe in the AI's format, with a divided ingredient and two ingredient groups. */
+function createPotPieRecipe(): RecipeDoc {
+  const item = (amount: string, name: string, prep?: string) => {
+    const [measured] = withMeasuredIngredients([{ name, amount, ...(prep ? { prep } : {}) }])
+    return { ...measured, aisle: classifyAisle(name) }
+  }
+  const step = (leadIn: string, markup: string) => ({ leadIn, segments: parseStepMarkup(markup) })
+  const filling = [
+    item('5 tbsp', 'unsalted butter', 'divided'),
+    item('1', 'yellow onion', 'diced'),
+    item('3', 'carrots', 'peeled and sliced'),
+    item('2 stalks', 'celery', 'sliced'),
+    item('3 cloves', 'garlic', 'minced'),
+    item('1 tbsp', 'fresh thyme', 'leaves only'),
+    item('1/3 cup', 'all-purpose flour'),
+    item('2 cups', 'chicken broth'),
+    item('1/2 cup', 'heavy cream'),
+    item('1 tsp', 'kosher salt'),
+    item('1/2 tsp', 'black pepper'),
+    item('3 cups', 'cooked chicken', 'shredded'),
+    item('1 cup', 'frozen peas'),
+  ]
+  const top = [item('1 sheet', 'puff pastry', 'thawed'), item('1', 'egg', 'beaten')]
+  const steps = [
+    'Preheat the oven to 400°F and put a rack in the middle.',
+    'Melt 4 tbsp of the butter in a Dutch oven over medium heat. Add the onion, carrots, celery and salt and cook until soft but not browned, about 8 minutes.',
+    'Stir in the garlic and thyme until fragrant, about 1 minute.',
+    'Sprinkle in the flour and stir until it smells a little nutty, about 2 minutes.',
+    'Pour in the broth a little at a time, stirring. Add the cream and pepper and simmer until it coats the back of a spoon, about 5 minutes.',
+    'Take the pot off the heat. Fold in the chicken, the peas and the remaining butter.',
+    'Lay the puff pastry over the pot, tuck in the edges and cut three slits in the top.',
+    'Brush with the egg and bake until deep golden, 30 to 35 minutes.',
+    'Rest for 10 minutes before serving.',
+  ]
+  const line = (i: { amount?: string; name: string; prep?: string }) =>
+    `- ${i.amount} ${i.name}${i.prep ? `, ${i.prep}` : ''}`
+
+  return {
+    id: 'recipe-potpie',
+    familyId: TEST_FAMILY_ID,
+    createdBy: TEST_USER.id,
+    title: 'Sunday Chicken Pot Pie',
+    subtitle: 'Puff pastry lid, thyme cream sauce',
+    protein: 'Chicken',
+    servings: 6,
+    prepTime: 35,
+    cookTime: 45,
+    equipment: ['Dutch Oven'],
+    tags: ['Comfort Food'],
+    ingredients: [...filling, ...top],
+    steps,
+    sourceText: [
+      'Sunday Chicken Pot Pie',
+      'Serves 6 | Prep 35 min | Cook 45 min',
+      'Ingredients:',
+      ...[...filling, ...top].map(line),
+      'Directions:',
+      ...steps.map((text, index) => `${index + 1}. ${text}`),
+    ].join('\n'),
+    normalizationStatus: 'complete',
+    createdAt: '2026-12-09T12:00:00.000Z',
+    updatedAt: '2026-12-19T12:00:00.000Z',
+    cookingLayout: {
+      activeMinutes: 35,
+      totalMinutes: 80,
+      servings: 6,
+      equipment: ['Dutch Oven'],
+      tags: ['Comfort Food'],
+      allergens: ['Dairy', 'Gluten', 'Eggs'],
+      ingredientGroups: [
+        { label: 'Filling', items: filling },
+        { label: 'Pastry top', items: top },
+      ],
+      stepPhases: [
+        {
+          title: 'Make the filling',
+          steps: [
+            step('Preheat the oven', 'Preheat the oven to 400°F and put a rack in the middle.'),
+            step(
+              'Melt the butter',
+              'Melt {{4 tbsp}} unsalted butter in a Dutch oven over medium heat. Add the yellow onion, carrots, celery and kosher salt and cook until *soft but not browned*, about 8 minutes.',
+            ),
+            step('Stir in the garlic', 'Stir in the garlic and fresh thyme until *fragrant*, about 1 minute.'),
+            step(
+              'Sprinkle in the flour',
+              'Sprinkle in the all-purpose flour and stir until it *smells a little nutty*, about 2 minutes.',
+            ),
+            step(
+              'Pour in the broth',
+              'Pour in the chicken broth a little at a time, stirring. Add the heavy cream and black pepper and simmer until it *coats the back of a spoon*, about 5 minutes.',
+            ),
+            step(
+              'Take the pot off the heat',
+              'Take the pot off the heat. Fold in the cooked chicken, frozen peas and the remaining butter.',
+            ),
+          ],
+        },
+        {
+          title: 'Top and bake',
+          steps: [
+            step(
+              'Lay the puff pastry',
+              'Lay the puff pastry over the pot, tuck in the edges and cut three slits in the top.',
+            ),
+            step('Brush with the egg', 'Brush with the egg and bake until *deep golden*, 30 to 35 minutes.'),
+            step('Rest for 10 minutes', 'Rest for 10 minutes before serving.'),
+          ],
+        },
+      ],
+    },
   }
 }
 
@@ -389,6 +505,7 @@ export function createInitialTestRecipes(): RecipeDoc[] {
         ],
       },
     },
+    createPotPieRecipe(),
     {
       id: 'recipe-legacy',
       familyId: TEST_FAMILY_ID,
@@ -683,6 +800,23 @@ export function createMockBackend(): MealsBackend {
         ...(existing ? clone(existing) : { id: recipeId }),
         ...(patch.pinnedNote !== undefined ? { pinnedNote: patch.pinnedNote } : {}),
         updatedAt: now,
+      }
+      recipeData.set(key, next)
+      emit(recipeDataListeners, key, next)
+    },
+
+    async saveVerdict(familyId: string, recipeId: string, verdict: Verdict | null) {
+      const key = compositeKey(familyId, recipeId)
+      const existing = recipeData.get(key)
+      const next: RecipeDataDoc = {
+        ...(existing ? clone(existing) : { id: recipeId }),
+        reviews: withVerdict(readReviews(existing?.reviews), {
+          recipeId,
+          userId: TEST_USER.id,
+          userName: TEST_USER.displayName,
+          verdict,
+          now: new Date().toISOString(),
+        }),
       }
       recipeData.set(key, next)
       emit(recipeDataListeners, key, next)

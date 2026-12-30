@@ -466,7 +466,7 @@
         type="button"
         aria-pressed={activeWeekStart === todayMonday}
         class="min-h-[44px] flex-1 rounded-full border px-4 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper sm:flex-initial {activeWeekStart === todayMonday
-          ? 'border-copper bg-copper text-[#faf5e8]'
+          ? 'border-select bg-select text-on-select'
           : 'border-gold bg-canvas text-heading hover:bg-surface'}"
         onclick={() => weeklyPlanStore.setWeek(todayMonday)}
       >
@@ -476,7 +476,7 @@
         type="button"
         aria-pressed={activeWeekStart === nextMonday}
         class="min-h-[44px] flex-1 rounded-full border px-4 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper sm:flex-initial {activeWeekStart === nextMonday
-          ? 'border-copper bg-copper text-[#faf5e8]'
+          ? 'border-select bg-select text-on-select'
           : 'border-gold bg-canvas text-heading hover:bg-surface'}"
         onclick={() => weeklyPlanStore.setWeek(nextMonday)}
       >
@@ -520,7 +520,7 @@
         <button
           type="button"
           disabled={groceryListStore.generating}
-          class="inline-flex min-h-[36px] shrink-0 items-center rounded-full bg-copper px-4 text-xs font-semibold text-[#faf5e8] transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper disabled:opacity-50"
+          class="inline-flex min-h-[36px] shrink-0 items-center rounded-full bg-copper px-4 text-xs font-semibold text-on-copper transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper disabled:opacity-50"
           onclick={handleRefreshStoreList}
         >
           Try again
@@ -579,7 +579,7 @@
       </div>
       <button
         type="button"
-        class="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-full bg-copper px-5 text-sm font-semibold text-[#faf5e8] transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
+        class="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-full bg-copper px-5 text-sm font-semibold text-on-copper transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
         onclick={() => (sweepOpen = true)}
       >
         Review Staples
@@ -629,7 +629,7 @@
         <button
           type="submit"
           disabled={addingManual || !manualName.trim()}
-          class="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-full bg-copper px-5 text-sm font-semibold text-[#faf5e8] transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper disabled:cursor-not-allowed disabled:opacity-50"
+          class="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-full bg-copper px-5 text-sm font-semibold text-on-copper transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper disabled:cursor-not-allowed disabled:opacity-50"
         >
           + Add
         </button>
@@ -652,7 +652,7 @@
       </p>
       <a
         href="{base}/plan"
-        class="mt-6 inline-flex min-h-[44px] items-center rounded-full bg-copper px-5 text-sm font-semibold text-[#faf5e8] transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
+        class="mt-6 inline-flex min-h-[44px] items-center rounded-full bg-copper px-5 text-sm font-semibold text-on-copper transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
       >
         Plan This Week's Meals
       </a>
@@ -759,7 +759,7 @@
         >
           <span class="flex items-center gap-2.5">
             <span
-              class="inline-flex h-5 w-5 items-center justify-center rounded-full bg-sage text-[#faf5e8]"
+              class="inline-flex h-5 w-5 items-center justify-center rounded-full bg-select text-on-select"
               aria-hidden="true"
             >
               <svg
@@ -805,7 +805,7 @@
                   onclick={() => handleToggleChecked(item)}
                 >
                   <span
-                    class="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-sage bg-sage text-[#faf5e8]"
+                    class="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-select bg-select text-on-select"
                     aria-hidden="true"
                   >
                     <svg

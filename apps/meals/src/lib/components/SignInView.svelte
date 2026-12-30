@@ -36,7 +36,7 @@
 
     <button
       type="button"
-      class="mt-7 inline-flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-full bg-copper px-5 py-2.5 font-sans text-sm font-semibold text-[#faf5e8] transition-opacity hover:opacity-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper disabled:cursor-not-allowed disabled:opacity-60"
+      class="mt-7 inline-flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-full bg-copper px-5 py-2.5 font-sans text-sm font-semibold text-on-copper transition-opacity hover:opacity-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper disabled:cursor-not-allowed disabled:opacity-60"
       disabled={authStore.loading}
       onclick={() => authStore.signInWithGoogle()}
     >

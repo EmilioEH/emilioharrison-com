@@ -1,9 +1,11 @@
 <script lang="ts">
   import '../app.css'
   import { untrack } from 'svelte'
+  import { afterNavigate } from '$app/navigation'
   import { base } from '$app/paths'
   import AppShell from '$lib/components/AppShell.svelte'
   import SignInView from '$lib/components/SignInView.svelte'
+  import { rememberWayBack } from '$lib/recipes/way-back.svelte'
   import { configureFirebase, setRuntimeTestMode } from '$lib/firebase/client'
   import { authStore } from '$lib/stores/auth.svelte'
   import { groceryListStore } from '$lib/stores/grocery-list.svelte'
@@ -13,6 +15,8 @@
   import { weeklyPlanStore } from '$lib/stores/weekly-plan.svelte'
 
   let { data, children } = $props()
+
+  afterNavigate(({ from, to }) => rememberWayBack(from?.url, to?.url))
 
   // Apply persisted color-scheme preference and listen for system/storage updates.
   $effect(() => {

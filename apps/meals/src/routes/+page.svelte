@@ -204,7 +204,7 @@
 
     <button
       type="button"
-      class="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-copper px-5 text-sm font-semibold text-[#faf5e8] transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
+      class="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-copper px-5 text-sm font-semibold text-on-copper transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
       onclick={() => (captureOpen = true)}
     >
       <svg
@@ -275,7 +275,7 @@
             type="button"
             aria-pressed={selectedProtein === protein}
             class="min-h-[44px] rounded-full border px-3.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper {selectedProtein === protein
-              ? 'border-copper bg-copper text-[#faf5e8]'
+              ? 'border-select bg-select text-on-select'
               : 'border-gold bg-elevated-soft text-ink hover:bg-surface'}"
             onclick={() => (selectedProtein = selectedProtein === protein ? null : protein)}
           >
@@ -292,7 +292,7 @@
           type="button"
           aria-pressed={maxActiveMinutes === option.minutes}
           class="min-h-[44px] rounded-full border px-3.5 text-xs font-medium tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper {maxActiveMinutes === option.minutes
-            ? 'border-copper bg-copper text-[#faf5e8]'
+            ? 'border-select bg-select text-on-select'
             : 'border-gold bg-elevated-soft text-ink hover:bg-surface'}"
           onclick={() =>
             (maxActiveMinutes = maxActiveMinutes === option.minutes ? null : option.minutes)}
@@ -307,7 +307,7 @@
           type="button"
           aria-pressed={selectedEquipment === equipment}
           class="min-h-[44px] rounded-full border px-3.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper {selectedEquipment === equipment
-            ? 'border-sage bg-sage text-[#faf5e8]'
+            ? 'border-select bg-select text-on-select'
             : 'border-gold bg-elevated-soft text-ink hover:bg-surface'}"
           onclick={() => (selectedEquipment = selectedEquipment === equipment ? null : equipment)}
         >
@@ -382,7 +382,7 @@
       <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
         <button
           type="button"
-          class="min-h-[44px] rounded-full bg-copper px-5 text-sm font-semibold text-[#faf5e8] transition-opacity hover:opacity-90"
+          class="min-h-[44px] rounded-full bg-copper px-5 text-sm font-semibold text-on-copper transition-opacity hover:opacity-90"
           onclick={() => (captureOpen = true)}
         >
           Add Recipe

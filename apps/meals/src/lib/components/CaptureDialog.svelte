@@ -239,7 +239,7 @@
           <button
             type="submit"
             disabled={submitting || !urlInput.trim()}
-            class="min-h-[44px] rounded-full bg-copper px-5 text-sm font-semibold text-[#faf5e8] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            class="min-h-[44px] rounded-full bg-copper px-5 text-sm font-semibold text-on-copper transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {submitting ? 'Importing…' : 'Import Recipe'}
           </button>
@@ -305,7 +305,7 @@
           <button
             type="submit"
             disabled={submitting || !pastedText.trim()}
-            class="min-h-[44px] rounded-full bg-copper px-5 text-sm font-semibold text-[#faf5e8] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            class="min-h-[44px] rounded-full bg-copper px-5 text-sm font-semibold text-on-copper transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {submitting ? 'Saving…' : 'Save & Format'}
           </button>
@@ -451,7 +451,7 @@
           <button
             type="submit"
             disabled={submitting || !manualTitle.trim()}
-            class="min-h-[44px] rounded-full bg-copper px-5 text-sm font-semibold text-[#faf5e8] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            class="min-h-[44px] rounded-full bg-copper px-5 text-sm font-semibold text-on-copper transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {submitting ? 'Creating…' : 'Create Recipe'}
           </button>

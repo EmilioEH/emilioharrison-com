@@ -9,156 +9,286 @@
     type RecipeDoc,
   } from '@emilio/culinary'
   import { isTestModeActive, type RecipeDataDoc } from '$lib/firebase/client'
-  import {
-    requestServerNormalization,
-    savePinnedNote,
-    triggerNormalization,
-  } from '$lib/recipes/recipe-mutations'
-  import { formatMinutesLabel, toRenderableRecipe } from '$lib/recipes/recipe-view-model'
+  import { keepScreenOn } from '$lib/keep-screen-on'
+  import { loadProgress, saveProgress } from '$lib/recipes/cooking-progress'
+  import { buildCookingPhases } from '$lib/recipes/cooking-steps'
+  import { requestServerNormalization, triggerNormalization } from '$lib/recipes/recipe-mutations'
+  import { toRenderableRecipe } from '$lib/recipes/recipe-view-model'
+  import { weekLabel } from '$lib/recipes/week-label'
   import { authStore } from '$lib/stores/auth.svelte'
   import { groceryListStore } from '$lib/stores/grocery-list.svelte'
   import { householdStore } from '$lib/stores/household.svelte'
   import { weeklyPlanStore } from '$lib/stores/weekly-plan.svelte'
   import DietNote from './DietNote.svelte'
+  import FamilyNote from './FamilyNote.svelte'
+  import FamilyVerdict from './FamilyVerdict.svelte'
   import OriginalTextDrawer from './OriginalTextDrawer.svelte'
   import PhotoLightbox from './PhotoLightbox.svelte'
+  import ServingsStepper from './ServingsStepper.svelte'
+  import TopBar from './TopBar.svelte'
 
   const STALE_PROCESSING_MS = 90_000
+  const SERVINGS_SAVE_DELAY_MS = 700
+  const MAX_PEOPLE = 100
   const autoResumedIds = new Set<string>()
 
   interface Props {
     recipe: RecipeDoc
     recipeData?: RecipeDataDoc | null
     initialScale?: number
+    onback?: (event: MouseEvent) => void
+    backHref?: string
   }
 
-  let { recipe, recipeData = null, initialScale = 1 }: Props = $props()
+  let {
+    recipe,
+    recipeData = null,
+    initialScale = 1,
+    onback,
+    backHref = `${base}/`,
+  }: Props = $props()
 
-  const SCALE_PRESETS = [
-    { value: 0.5, label: '½×' },
-    { value: 1, label: '1×' },
-    { value: 2, label: '2×' },
-  ] as const
-
-  let multiplier = $state(1)
-  let customScaleOpen = $state(false)
-  let customScaleInput = $state('')
   let originalOpen = $state(false)
   let lightboxOpen = $state(false)
   let lightboxIndex = $state(0)
-
-  // Local ephemeral kitchen progress marks
-  const checkedIngredients = new SvelteSet<string>()
-  const completedSteps = new SvelteSet<string>()
-  let lastRecipeId = $state<string | null>(null)
-
-  // Pinned family note inline editor
-  let pinnedNoteDraft = $state('')
-  let lastSyncedPinnedNote = $state<string | null>(null)
-  let pinnedNoteFocused = $state(false)
-  let noteSaving = $state(false)
-  let noteFeedback = $state<string | null>(null)
-
-  // Plan & normalization state
   let planBusy = $state(false)
   let normalizing = $state(false)
   let actionError = $state<string | null>(null)
 
-  // Mobile sticky Gather jump pill via IntersectionObserver
-  let gatherEl = $state<HTMLElement | undefined>(undefined)
-  let showJumpToIngredients = $state(false)
+  const crossedIngredients = new SvelteSet<string>()
+  const doneSteps = new SvelteSet<string>()
+  let openRecipeId = $state<string | null>(null)
 
-  // Sync multiplier when initialScale prop changes (e.g. opened from Plan with ?scale=2)
+  let titleEl = $state<HTMLElement | undefined>(undefined)
+  let ingredientsEl = $state<HTMLElement | undefined>(undefined)
+  let titleGone = $state(false)
+  let ingredientsStarted = $state(false)
+  let ingredientsGone = $state(false)
+
+  // --- How many people ---
+
+  const planned = $derived(weeklyPlanStore.meals.find((meal) => meal.recipeId === recipe.id))
+  let ownMultiplier = $state(1)
+  let unsavedMultiplier = $state<number | null>(null)
+  let saveTimer: ReturnType<typeof setTimeout> | undefined
+  const multiplier = $derived(unsavedMultiplier ?? planned?.servingsMultiplier ?? ownMultiplier)
+
   $effect(() => {
-    const next = Number.isFinite(initialScale) && initialScale > 0 ? Math.min(initialScale, 100) : 1
-    multiplier = next
-    customScaleOpen = !SCALE_PRESETS.some((preset) => Math.abs(preset.value - next) < 1e-6)
-    customScaleInput = customScaleOpen ? String(next) : ''
-  })
-
-  // Reset ephemeral kitchen checkmarks and viewer state only when switching to a different recipe
-  $effect(() => {
-    if (recipe.id !== lastRecipeId) {
-      lastRecipeId = recipe.id
-      checkedIngredients.clear()
-      completedSteps.clear()
-      actionError = null
-      noteFeedback = null
-      lastSyncedPinnedNote = null
-      lightboxOpen = false
-      lightboxIndex = 0
-    }
-  })
-
-  function openLightbox(index: number) {
-    lightboxIndex = index
-    lightboxOpen = true
-  }
-
-  // Keep pinned note draft synced with live Firestore updates without reverting mid-save on blur
-  $effect(() => {
-    const remoteNote = recipeData?.pinnedNote ?? ''
-    if (remoteNote !== lastSyncedPinnedNote) {
-      lastSyncedPinnedNote = remoteNote
-      if (!pinnedNoteFocused && !noteSaving) {
-        pinnedNoteDraft = remoteNote
-      }
-    }
-  })
-
-  // Track Gather section to reveal mobile sticky "Ingredients ↑" pill once scrolled past.
-  // Combine IntersectionObserver with rAF-throttled scroll/resize listeners so fast scrolls
-  // or instant jumps from above the fold directly past Gather never miss the transition.
-  $effect(() => {
-    const el = gatherEl
-    if (!el || typeof window === 'undefined') {
-      showJumpToIngredients = false
-      return
-    }
-
-    let rafId: number | null = null
-    const syncVisibility = () => {
-      rafId = null
-      showJumpToIngredients = el.getBoundingClientRect().bottom < 80
-    }
-    const scheduleSync = () => {
-      if (rafId !== null) return
-      rafId = window.requestAnimationFrame(syncVisibility)
-    }
-
-    syncVisibility()
-    window.addEventListener('scroll', scheduleSync, { passive: true })
-    window.addEventListener('resize', scheduleSync, { passive: true })
-
-    const observer =
-      typeof IntersectionObserver !== 'undefined'
-        ? new IntersectionObserver(
-            (entries) => {
-              const entry = entries[0]
-              if (!entry) return
-              showJumpToIngredients = entry.boundingClientRect.bottom < 80
-            },
-            { threshold: 0 },
-          )
-        : null
-    observer?.observe(el)
-
-    return () => {
-      if (rafId !== null) {
-        window.cancelAnimationFrame(rafId)
-      }
-      observer?.disconnect()
-      window.removeEventListener('scroll', scheduleSync)
-      window.removeEventListener('resize', scheduleSync)
-    }
+    ownMultiplier = Number.isFinite(initialScale) && initialScale > 0 ? Math.min(initialScale, 100) : 1
   })
 
   const view = $derived(toRenderableRecipe(recipe, multiplier))
-  const activeTimeLabel = $derived(formatMinutesLabel(view.activeMinutes))
-  const totalTimeLabel = $derived(formatMinutesLabel(view.totalMinutes))
-  const inPlan = $derived(weeklyPlanStore.meals.some((meal) => meal.recipeId === recipe.id))
+  const phases = $derived(buildCookingPhases(view, recipe))
+  const people = $derived(view.baseServings === null ? null : view.baseServings * multiplier)
+  const isScaled = $derived(Math.abs(multiplier - 1) > 1e-6)
+  const week = $derived(weekLabel(weeklyPlanStore.weekStartDate))
 
-  const matchedExclusions = $derived(
+  /**
+   * A planned dinner keeps its number of people on the plan, so the shopping list and everyone's
+   * phone agree. Tapping + three times saves once, because each save rebuilds the shopping list.
+   */
+  function setMultiplier(next: number) {
+    actionError = null
+    if (!planned) {
+      ownMultiplier = next
+      return
+    }
+    unsavedMultiplier = next
+    clearTimeout(saveTimer)
+    saveTimer = setTimeout(() => void saveMultiplier(recipe.id), SERVINGS_SAVE_DELAY_MS)
+  }
+
+  async function saveMultiplier(recipeId: string) {
+    clearTimeout(saveTimer)
+    saveTimer = undefined
+    const wanted = unsavedMultiplier
+    if (wanted === null) return
+    const editedWeek = weeklyPlanStore.weekStartDate
+    try {
+      const meals = await weeklyPlanStore.setMultiplier(recipeId, wanted)
+      syncGroceries(meals, editedWeek)
+    } catch (err) {
+      actionError = err instanceof Error ? err.message : 'Could not save the number of people.'
+    } finally {
+      if (unsavedMultiplier === wanted) unsavedMultiplier = null
+    }
+  }
+
+  function stepPeople(change: 1 | -1) {
+    if (view.baseServings === null || people === null) {
+      setMultiplier(Math.min(Math.max(multiplier + change * 0.5, 0.5), 100))
+      return
+    }
+    // From 4½ people, + goes to 5 and − to 4.
+    const next = change > 0 ? Math.floor(people + 1e-6) + 1 : Math.ceil(people - 1e-6) - 1
+    setMultiplier(Math.min(Math.max(next, 1), MAX_PEOPLE) / view.baseServings)
+  }
+
+  function syncGroceries(meals: typeof weeklyPlanStore.meals, editedWeek: string) {
+    groceryListStore.syncFromPlan(meals, householdStore.pantryStaples, editedWeek).catch(() => {})
+  }
+
+  // --- Opening and leaving a recipe ---
+
+  $effect(() => {
+    const id = recipe.id
+    untrack(() => {
+      if (id === openRecipeId) return
+      openRecipeId = id
+      const saved = loadProgress(id)
+      crossedIngredients.clear()
+      doneSteps.clear()
+      saved.ingredients.forEach((mark) => crossedIngredients.add(mark))
+      saved.steps.forEach((mark) => doneSteps.add(mark))
+      actionError = null
+      lightboxOpen = false
+      lightboxIndex = 0
+    })
+    return () => {
+      if (untrack(() => unsavedMultiplier) !== null) void saveMultiplier(id)
+    }
+  })
+
+  $effect(() => keepScreenOn())
+
+  $effect(() => {
+    const title = titleEl
+    const list = ingredientsEl
+    if (!title || !list) return
+    let frame: number | null = null
+    const BAR = 90
+    const measure = () => {
+      frame = null
+      titleGone = title.getBoundingClientRect().bottom < BAR
+      const box = list.getBoundingClientRect()
+      ingredientsStarted = window.scrollY > 40 && box.top < window.innerHeight * 0.4
+      ingredientsGone = box.bottom < BAR
+    }
+    const schedule = () => {
+      frame ??= requestAnimationFrame(measure)
+    }
+    measure()
+    window.addEventListener('scroll', schedule, { passive: true })
+    window.addEventListener('resize', schedule, { passive: true })
+    return () => {
+      if (frame !== null) cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
+    }
+  })
+
+  // --- Crossing things off ---
+
+  /** The name is part of the mark, so editing the list never crosses off a different food. */
+  const ingredientMark = (item: { id: string; name: string }) => `${item.id}:${item.name}`
+
+  const allIngredients = $derived(view.ingredientGroups.flatMap((group) => group.items))
+  const allSteps = $derived(phases.flatMap((phase) => phase.steps))
+  const readyCount = $derived(
+    allIngredients.filter((item) => crossedIngredients.has(ingredientMark(item))).length,
+  )
+  const doneCount = $derived(allSteps.filter((step) => doneSteps.has(step.id)).length)
+
+  function toggle(marks: SvelteSet<string>, mark: string) {
+    if (!marks.delete(mark)) marks.add(mark)
+    saveProgress(recipe.id, { ingredients: [...crossedIngredients], steps: [...doneSteps] })
+  }
+
+  function startOver() {
+    crossedIngredients.clear()
+    doneSteps.clear()
+    saveProgress(recipe.id, { ingredients: [], steps: [] })
+  }
+
+  // --- AI format ---
+
+  const isStaleProcessing = $derived.by(() => {
+    if (view.normalizationStatus !== 'processing') return false
+    const claimedAt = Date.parse(recipe.normalizationClaimedAt ?? '')
+    return !Number.isFinite(claimedAt) || Date.now() - claimedAt >= STALE_PROCESSING_MS
+  })
+  const isFormatting = $derived(
+    normalizing ||
+      view.normalizationStatus === 'pending' ||
+      (view.normalizationStatus === 'processing' && !isStaleProcessing),
+  )
+  const formatFailed = $derived(
+    !isFormatting && (view.normalizationStatus === 'error' || isStaleProcessing),
+  )
+
+  // A recipe that is still waiting to be formatted gets started when someone opens it, once.
+  $effect(() => {
+    const id = recipe.id
+    const waiting = view.normalizationStatus === 'pending' && !view.isNormalized
+    const familyId = authStore.familyId
+    untrack(() => {
+      if (isTestModeActive() || !familyId || !waiting || autoResumedIds.has(id)) return
+      autoResumedIds.add(id)
+      void runFormatting(() => requestServerNormalization({ recipeId: id }))
+    })
+  })
+
+  async function runFormatting(start: () => Promise<unknown>) {
+    normalizing = true
+    actionError = null
+    try {
+      await start()
+    } catch (err) {
+      actionError = err instanceof Error ? err.message : 'Could not format this recipe.'
+    } finally {
+      normalizing = false
+    }
+  }
+
+  function formatRecipe() {
+    const familyId = authStore.familyId
+    if (familyId) void runFormatting(() => triggerNormalization({ recipe, familyId }))
+  }
+
+  // --- Plan ---
+
+  async function togglePlan() {
+    planBusy = true
+    actionError = null
+    const editedWeek = weeklyPlanStore.weekStartDate
+    try {
+      if (planned) ownMultiplier = multiplier
+      const meals = planned
+        ? await weeklyPlanStore.removeMeal(recipe.id)
+        : await weeklyPlanStore.addMeal(recipe.id, null, multiplier)
+      syncGroceries(meals, editedWeek)
+    } catch (err) {
+      actionError = err instanceof Error ? err.message : 'Could not update the week.'
+    } finally {
+      planBusy = false
+    }
+  }
+
+  // --- Words on the page ---
+
+  function minutes(value: number | null): { short: string; full: string } | null {
+    if (value === null || value <= 0) return null
+    const total = Math.round(value)
+    const hours = Math.floor(total / 60)
+    const rest = total % 60
+    if (hours === 0) return { short: `${rest} min`, full: `${rest} minutes` }
+    return {
+      short: rest ? `${hours} h ${rest}` : `${hours} h`,
+      full: `${hours} ${hours === 1 ? 'hour' : 'hours'}${rest ? ` ${rest} minutes` : ''}`,
+    }
+  }
+
+  const handsOn = $derived(minutes(view.activeMinutes))
+  const total = $derived(minutes(view.totalMinutes))
+
+  const subtitle = $derived.by(() => {
+    const text = view.subtitle
+    if (!text) return null
+    const squash = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+    return squash(view.title).includes(squash(text)) ? null : text
+  })
+
+  const avoided = $derived(
     householdStore.dietaryExclusions.length > 0
       ? matchDietaryExclusions(
           view.ingredientNames,
@@ -168,690 +298,293 @@
         )
       : [],
   )
-
-  const noteIsDirty = $derived(
-    pinnedNoteDraft.trim() !== (recipeData?.pinnedNote ?? '').trim(),
+  const dietNotChecked = $derived(
+    householdStore.dietaryExclusions.length > 0 && !canCheckDiet(view.ingredientNames),
   )
 
-  const isStaleProcessing = $derived.by(() => {
-    if (view.normalizationStatus !== 'processing') return false
-    const claimedAt = recipe.normalizationClaimedAt
-    if (!claimedAt) return true
-    const parsed = Date.parse(claimedAt)
-    return !Number.isFinite(parsed) || Date.now() - parsed >= STALE_PROCESSING_MS
-  })
-
-  const isFormatting = $derived(
-    normalizing ||
-      view.normalizationStatus === 'pending' ||
-      (view.normalizationStatus === 'processing' && !isStaleProcessing),
-  )
-
-  const displayedError = $derived(
-    actionError ?? (view.normalizationStatus === 'error' ? (view.normalizationError ?? null) : null),
-  )
-
-  // Auto-resume any recipe opened while stuck in `pending` (e.g. queued before server normalization
-  // existed, or freshly captured via URL/paste). Tracks only primitive dependencies and runs inside
-  // `untrack` with a per-recipe guard so it executes at most once per visit without looping.
+  // The note sits above the ingredients when there is one, and out of the way when there isn't.
+  // It stays put while the page is open, so saving a first note doesn't make it jump.
+  let noteOnTop = $state<boolean | null>(null)
   $effect(() => {
-    const id = recipe.id
-    const status = view.normalizationStatus
-    const isNormalized = view.isNormalized
-    const familyId = authStore.familyId
-
-    untrack(() => {
-      if (
-        !isTestModeActive() &&
-        familyId &&
-        !isNormalized &&
-        status === 'pending' &&
-        !autoResumedIds.has(id)
-      ) {
-        autoResumedIds.add(id)
-        normalizing = true
-        actionError = null
-        requestServerNormalization({ recipeId: id })
-          .catch((err) => {
-            actionError = err instanceof Error ? err.message : 'Could not format recipe.'
-          })
-          .finally(() => {
-            normalizing = false
-          })
-      }
-    })
+    if (recipeData && untrack(() => noteOnTop) === null) noteOnTop = Boolean(recipeData.pinnedNote)
   })
+  const note = $derived(recipeData?.pinnedNote?.trim() ?? '')
 
-  function selectPresetScale(value: number) {
-    multiplier = value
-    customScaleOpen = false
-    customScaleInput = ''
-  }
-
-  function applyCustomScale(event: SubmitEvent) {
-    event.preventDefault()
-    const parsed = Number(customScaleInput)
-    if (!Number.isFinite(parsed) || parsed <= 0) return
-    multiplier = Math.min(Math.round(parsed * 4) / 4, 100)
-  }
-
-  function toggleIngredient(id: string) {
-    if (checkedIngredients.has(id)) checkedIngredients.delete(id)
-    else checkedIngredients.add(id)
-  }
-
-  function toggleStep(id: string) {
-    if (completedSteps.has(id)) completedSteps.delete(id)
-    else completedSteps.add(id)
-  }
-
-  async function persistPinnedNote() {
-    const familyId = authStore.familyId
-    if (!familyId || !noteIsDirty) return
-    noteSaving = true
-    noteFeedback = null
-    actionError = null
-    try {
-      await savePinnedNote({
-        familyId,
-        recipeId: recipe.id,
-        pinnedNote: pinnedNoteDraft,
-      })
-      noteFeedback = pinnedNoteDraft.trim() ? 'Note saved' : 'Note cleared'
-      setTimeout(() => {
-        noteFeedback = null
-      }, 2200)
-    } catch (err) {
-      actionError = err instanceof Error ? err.message : 'Could not save family note.'
-    } finally {
-      noteSaving = false
-    }
-  }
-
-  async function handleTogglePlan() {
-    planBusy = true
-    actionError = null
-    const editedWeek = weeklyPlanStore.weekStartDate
-    try {
-      const nextMeals = inPlan
-        ? await weeklyPlanStore.removeMeal(recipe.id)
-        : await weeklyPlanStore.addMeal(recipe.id, null, multiplier)
-      groceryListStore
-        .syncFromPlan(nextMeals, householdStore.pantryStaples, editedWeek)
-        .catch(() => {})
-    } catch (err) {
-      actionError = err instanceof Error ? err.message : 'Could not update weekly plan.'
-    } finally {
-      planBusy = false
-    }
-  }
-
-  async function handleTriggerNormalization() {
-    const familyId = authStore.familyId
-    if (!familyId) return
-    normalizing = true
-    actionError = null
-    try {
-      await triggerNormalization({ recipe, familyId })
-    } catch (err) {
-      actionError = err instanceof Error ? err.message : 'Could not queue formatting.'
-    } finally {
-      normalizing = false
-    }
-  }
-
-  function scrollToGather() {
-    gatherEl?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
+  const alertBox =
+    'rounded-2xl border-[1.5px] border-warn-edge bg-warn px-4 py-3 text-[16px] leading-snug text-ink'
 </script>
 
-<article class="space-y-8">
-  <!-- Top Action Strip -->
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <a
-      href="{base}/"
-      class="inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2 text-sm font-medium text-muted transition-colors hover:text-heading focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
-    >
-      <svg
-        class="h-4 w-4 shrink-0"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <path d="m15 18-6-6 6-6" />
-      </svg>
-      <span>Recipes</span>
-    </a>
+<svelte:window onpagehide={() => void saveMultiplier(recipe.id)} />
 
-    <div class="flex items-center gap-2">
+<TopBar title={titleGone ? view.title : 'Recipe'}>
+  {#snippet left()}<a href={backHref} onclick={onback}>Back</a>{/snippet}
+  {#snippet right()}<a href="{base}/recipes/{recipe.id}/edit">Edit</a>{/snippet}
+</TopBar>
+
+<main class="mx-auto max-w-5xl pb-[calc(7rem+env(safe-area-inset-bottom))]">
+  <article>
+    {#if view.heroImageUrl}
       <button
         type="button"
-        disabled={planBusy}
-        aria-pressed={inPlan}
-        class="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-4 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper disabled:opacity-60 {inPlan
-          ? 'border-sage-soft bg-sage-tint text-sage hover:bg-surface'
-          : 'border-copper-soft bg-canvas text-copper hover:bg-copper-tint'}"
-        onclick={handleTogglePlan}
+        class="relative block h-[168px] w-full cursor-zoom-in overflow-hidden bg-soft focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-[-3px] focus-visible:outline-edge min-[680px]:h-[240px]"
+        aria-label={view.galleryImages.length > 1
+          ? `Open the ${view.galleryImages.length} photos`
+          : `Open the photo of ${view.title}`}
+        onclick={() => {
+          lightboxIndex = 0
+          lightboxOpen = true
+        }}
       >
-        {inPlan ? '✓ In Plan' : '+ Plan'}
-      </button>
-
-      <a
-        href="{base}/recipes/{recipe.id}/edit"
-        class="inline-flex min-h-[44px] items-center rounded-full border border-gold bg-elevated px-4 text-sm font-medium text-heading transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
-      >
-        Edit
-      </a>
-    </div>
-  </div>
-
-  {#if displayedError}
-    <p
-      role="alert"
-      class="rounded-xl border border-copper-soft bg-copper-tint px-4 py-3 text-sm font-medium text-copper"
-    >
-      {displayedError}
-    </p>
-  {/if}
-
-  <!-- PHASE 1: ASSESS -->
-  <header class="space-y-5">
-    {#if view.heroImageUrl}
-      <figure class="space-y-2.5">
-        <button
-          type="button"
-          class="group relative block w-full cursor-zoom-in overflow-hidden rounded-2xl border border-gold bg-elevated text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
-          aria-label={view.galleryImages.length > 1
-            ? `Open full-screen photo gallery (${view.galleryImages.length} photos)`
-            : `Open full-screen photo of ${view.title}`}
-          onclick={() => openLightbox(0)}
-        >
-          <img
-            src={view.heroImageUrl}
-            alt={view.title}
-            class="aspect-[16/10] max-h-[280px] w-full object-cover transition-transform duration-200 group-hover:scale-[1.01] sm:max-h-[340px]"
-          />
-          <span
-            class="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-black/60 px-3 py-1.5 text-xs font-medium text-[#faf5e8] backdrop-blur-sm transition-colors group-hover:bg-black/75"
-          >
-            <svg
-              class="h-3.5 w-3.5 shrink-0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M15 3h6v6" />
-              <path d="M9 21H3v-6" />
-              <path d="M21 3l-7 7" />
-              <path d="M3 21l7-7" />
-            </svg>
-            <span>
-              {view.galleryImages.length > 1 ? `1 / ${view.galleryImages.length} photos` : 'View photo'}
-            </span>
-          </span>
-        </button>
-
+        <img src={view.heroImageUrl} alt="" class="h-full w-full object-cover" />
         {#if view.galleryImages.length > 1}
-          <div class="flex items-center gap-2 overflow-x-auto pb-1" role="group" aria-label="Recipe photos">
-            {#each view.galleryImages as imageUrl, imgIdx (imageUrl)}
-              <button
-                type="button"
-                class="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-gold bg-elevated transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
-                aria-label="Open photo {imgIdx + 1} of {view.galleryImages.length}"
-                onclick={() => openLightbox(imgIdx)}
-              >
-                <img
-                  src={imageUrl}
-                  alt=""
-                  width="56"
-                  height="56"
-                  loading="lazy"
-                  decoding="async"
-                  class="h-full w-full object-cover"
-                />
-              </button>
-            {/each}
-          </div>
+          <span
+            class="absolute bottom-2.5 right-3 rounded-full bg-black/70 px-3 py-1 text-[15px] font-semibold text-white"
+          >
+            {view.galleryImages.length} photos
+          </span>
         {/if}
-      </figure>
+      </button>
     {/if}
 
-    <div class="space-y-2.5">
+    <div class="px-4 pt-[15px] sm:px-6">
       <h1
-        class="font-serif text-3xl font-semibold leading-[1.15] tracking-tight text-heading sm:text-[2.35rem]"
+        bind:this={titleEl}
+        class="break-words text-[31px] font-semibold leading-[1.1] min-[680px]:text-[38px]"
       >
         {view.title}
       </h1>
-
-      {#if view.subtitle}
-        <p class="font-serif text-lg italic text-muted">{view.subtitle}</p>
+      {#if subtitle}
+        <p class="mt-1.5 text-[18px] leading-snug text-muted">{subtitle}</p>
       {/if}
 
-      <!-- Source, Original Text, and Normalization Status -->
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-2 pt-0.5 text-sm text-muted">
-        {#if view.sourceUrl}
-          <a
-            href={view.sourceUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            class="inline-flex min-h-[44px] items-center gap-1 font-medium text-muted underline-offset-4 transition-colors hover:text-heading hover:underline"
-          >
-            <span>{view.sourceLabel || 'Source'}</span>
-            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-              <polyline points="15 3 21 3 21 9" />
-              <line x1="10" x2="21" y1="14" y2="3" />
-            </svg>
-          </a>
-        {:else if view.sourceLabel}
-          <span class="inline-flex min-h-[44px] items-center">From {view.sourceLabel}</span>
-        {/if}
-
-        <button
-          type="button"
-          class="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-gold bg-elevated-subtle px-3.5 text-xs font-medium text-heading transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
-          onclick={() => (originalOpen = true)}
-        >
-          <svg class="h-3.5 w-3.5 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-            <polyline points="14 2 14 8 20 8" />
-            <line x1="16" x2="8" y1="13" y2="13" />
-            <line x1="16" x2="8" y1="17" y2="17" />
-          </svg>
-          <span>Original text</span>
+      <div class="mt-1 flex flex-wrap items-center gap-x-5">
+        <button type="button" class="text-link" onclick={() => (originalOpen = true)}>
+          Original recipe
         </button>
-
-        {#if isFormatting}
-          <span
-            role="status"
-            class="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-sage-soft bg-sage-tint px-3 text-xs font-medium text-sage"
-          >
-            <span class="h-2 w-2 animate-pulse rounded-full bg-sage" aria-hidden="true"></span>
-            <span>Formatting for cooking…</span>
-          </span>
-        {:else if view.normalizationStatus === 'error' || isStaleProcessing}
-          <div class="inline-flex items-center gap-1.5 rounded-full border border-copper-soft bg-copper-tint pl-3 pr-1 text-xs font-medium text-copper">
-            <span>Formatting paused</span>
-            <button
-              type="button"
-              disabled={normalizing}
-              class="min-h-[44px] rounded-full px-2.5 font-semibold underline-offset-2 hover:underline disabled:opacity-50"
-              onclick={handleTriggerNormalization}
-            >
-              {normalizing ? 'Retrying…' : 'Retry'}
-            </button>
-          </div>
-        {:else if !view.isNormalized}
-          <button
-            type="button"
-            disabled={normalizing}
-            class="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-sage-soft bg-canvas px-3.5 text-xs font-medium text-sage transition-colors hover:bg-sage-tint disabled:opacity-50"
-            onclick={handleTriggerNormalization}
-          >
-            <span>{normalizing ? 'Queuing…' : 'Format for cooking'}</span>
-          </button>
+        {#if !view.isNormalized && !isFormatting && !formatFailed}
+          <button type="button" class="text-link" onclick={formatRecipe}>Format this recipe</button>
         {/if}
       </div>
 
-      {#if matchedExclusions.length > 0}
-        <p class="inline-flex items-center gap-1.5 rounded-full border border-copper-soft bg-copper-tint px-3 py-1 text-xs font-medium text-copper">
-          <span>Contains {matchedExclusions.join(', ')}</span>
-        </p>
-      {:else if householdStore.dietaryExclusions.length > 0 && !canCheckDiet(view.ingredientNames)}
-        <p class="inline-flex items-center rounded-full border border-gold bg-canvas px-3 py-1 text-xs font-medium text-muted">
-          Not checked: no ingredients yet
-        </p>
+      <section
+        aria-label="Time and servings"
+        class="mt-2 grid grid-cols-[minmax(0,1fr)_132px_minmax(0,1fr)] border-y border-gold py-[11px] text-center min-[680px]:max-w-md"
+      >
+        <div>
+          <p class="text-[15px] leading-snug text-muted">Hands-on</p>
+          <p class="text-[18px] font-bold leading-[44px] text-heading">
+            <span aria-hidden="true">{handsOn?.short ?? '–'}</span>
+            <span class="sr-only">{handsOn?.full ?? 'not known'}</span>
+          </p>
+        </div>
+        <div class="border-x border-gold">
+          <p class="text-[15px] leading-snug text-muted">{people === null ? 'Amounts' : 'Serves'}</p>
+          <ServingsStepper
+            value={people === null
+              ? `${formatQuantity(multiplier)}×`
+              : formatQuantity(Math.round(people * 4) / 4)}
+            canLess={people === null ? multiplier > 0.5 : people > 1}
+            canMore={people === null ? multiplier < 100 : people < MAX_PEOPLE}
+            onless={() => stepPeople(-1)}
+            onmore={() => stepPeople(1)}
+            {...people === null ? { lessLabel: 'Make less', moreLabel: 'Make more' } : {}}
+          />
+        </div>
+        <div>
+          <p class="text-[15px] leading-snug text-muted">Total</p>
+          <p class="text-[18px] font-bold leading-[44px] text-heading">
+            <span aria-hidden="true">{total?.short ?? '–'}</span>
+            <span class="sr-only">{total?.full ?? 'not known'}</span>
+          </p>
+        </div>
+      </section>
+      {#if isScaled}
+        <button type="button" class="text-link mt-1" onclick={() => setMultiplier(1)}>
+          {view.baseServings === null
+            ? 'Back to the recipe’s amounts'
+            : `Back to the recipe’s ${formatQuantity(view.baseServings)}`}
+        </button>
       {/if}
-      <DietNote />
+
+      <div class="mt-4 space-y-4 empty:hidden">
+        {#if actionError}
+          <p role="alert" class={alertBox}>{actionError}</p>
+        {/if}
+        {#if isFormatting}
+          <p role="status" class="text-[16px] text-muted">Putting this recipe in your format…</p>
+        {:else if formatFailed}
+          <div class={alertBox}>
+            <p>{view.normalizationError || 'This recipe isn’t in your format yet.'}</p>
+            <button type="button" class="text-link" onclick={formatRecipe}>Try again</button>
+          </div>
+        {/if}
+        {#if avoided.length > 0 || dietNotChecked}
+          <div class={alertBox}>
+            <p class="font-bold">
+              {avoided.length > 0
+                ? `Contains ${avoided.join(', ')}`
+                : 'Not checked for foods you avoid: no ingredients yet'}
+            </p>
+            <DietNote class="mt-1 !text-[15px] !text-ink" />
+          </div>
+        {:else}
+          <DietNote class="!text-[15px]" />
+        {/if}
+
+        <FamilyVerdict recipeId={recipe.id} reviews={recipeData?.reviews} />
+        {#if noteOnTop}
+          <FamilyNote recipeId={recipe.id} {note} />
+        {/if}
+      </div>
     </div>
 
-    <!-- Scannable Spec Bar -->
-    <section
-      aria-label="Recipe specifications"
-      class="rounded-2xl border border-gold bg-elevated-card p-4 sm:p-5"
+    <div
+      class="px-4 sm:px-6 min-[680px]:grid min-[680px]:grid-cols-[minmax(270px,38%)_minmax(0,1fr)] min-[680px]:items-start min-[680px]:gap-8"
     >
-      <div class="flex flex-wrap items-center justify-between gap-4">
-        <dl class="flex flex-wrap items-center gap-x-6 gap-y-2">
-          {#if view.protein}
-            <div>
-              <dt class="text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Protein</dt>
-              <dd class="font-semibold text-heading">{view.protein}</dd>
-            </div>
-          {/if}
-          {#if activeTimeLabel}
-            <div>
-              <dt class="text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Active</dt>
-              <dd class="font-semibold tabular-nums text-heading">{activeTimeLabel}</dd>
-            </div>
-          {/if}
-          {#if totalTimeLabel}
-            <div>
-              <dt class="text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Total</dt>
-              <dd class="font-semibold tabular-nums text-heading">{totalTimeLabel}</dd>
-            </div>
-          {/if}
-          {#if view.scaledServings !== null}
-            <div>
-              <dt class="text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Yield</dt>
-              <dd class="font-semibold tabular-nums text-heading">
-                {formatQuantity(view.scaledServings)} serving{view.scaledServings === 1 ? '' : 's'}
-                {#if multiplier !== 1}
-                  <span class="ml-1 text-xs font-normal text-copper">({formatQuantity(multiplier)}×)</span>
-                {/if}
-              </dd>
-            </div>
-          {/if}
-        </dl>
-
-        <!-- Inline Serving Scaler -->
-        <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Scale recipe">
-          {#each SCALE_PRESETS as preset (preset.value)}
-            <button
-              type="button"
-              aria-pressed={!customScaleOpen && Math.abs(multiplier - preset.value) < 1e-6}
-              class="min-h-[44px] min-w-[44px] rounded-full border px-3 text-xs font-semibold tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper {!customScaleOpen &&
-              Math.abs(multiplier - preset.value) < 1e-6
-                ? 'border-copper bg-copper text-[#faf5e8]'
-                : 'border-gold bg-canvas text-ink hover:bg-surface'}"
-              onclick={() => selectPresetScale(preset.value)}
-            >
-              {preset.label}
-            </button>
-          {/each}
-
-          {#if customScaleOpen}
-            <form class="flex items-center gap-1" onsubmit={applyCustomScale}>
-              <label for="custom-scale-input" class="sr-only">Custom scale multiplier</label>
-              <input
-                id="custom-scale-input"
-                type="number"
-                min="0.25"
-                max="100"
-                step="0.25"
-                bind:value={customScaleInput}
-                placeholder="1.5"
-                class="min-h-[44px] w-20 rounded-full border border-copper-soft bg-canvas px-3 text-center text-xs font-semibold tabular-nums text-heading focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
-              />
-              <button
-                type="submit"
-                class="min-h-[44px] rounded-full border border-copper bg-copper-tint px-3 text-xs font-semibold text-copper"
-              >
-                Set
-              </button>
-            </form>
-          {:else}
-            <button
-              type="button"
-              class="min-h-[44px] rounded-full border border-gold bg-canvas px-3 text-xs font-medium text-muted transition-colors hover:bg-surface hover:text-heading"
-              onclick={() => {
-                customScaleOpen = true
-                customScaleInput = String(multiplier)
-              }}
-            >
-              Custom
-            </button>
-          {/if}
+      <section
+        id="ingredients"
+        bind:this={ingredientsEl}
+        aria-labelledby="ingredients-heading"
+        class="scroll-mt-[calc(3.75rem+env(safe-area-inset-top))] min-[680px]:sticky min-[680px]:top-[calc(3.75rem+env(safe-area-inset-top))] min-[680px]:max-h-[calc(100dvh-4.5rem)] min-[680px]:overflow-y-auto"
+      >
+        <div class="section-head">
+          <h2 id="ingredients-heading">Ingredients</h2>
+          <p>{readyCount > 0 ? `${readyCount} of ${allIngredients.length} ready` : allIngredients.length || ''}</p>
         </div>
-      </div>
 
-      {#if view.equipment.length > 0 || view.tags.length > 0}
-        <div class="mt-4 flex flex-wrap items-center gap-1.5 border-t border-gold pt-3.5">
-          {#each view.equipment as item (item)}
-            <span
-              class="rounded-full border border-gold bg-canvas px-2.5 py-1 text-xs font-medium text-heading"
-            >
-              {item}
-            </span>
-          {/each}
-          {#each view.tags as tag (tag)}
-            <span class="rounded-full bg-surface px-2.5 py-1 text-xs text-muted">#{tag}</span>
-          {/each}
-        </div>
-      {/if}
-    </section>
-
-    <!-- Pinned Family Notes Callout -->
-    <section
-      aria-labelledby="pinned-notes-heading"
-      class="rounded-r-2xl border border-gold border-l-[3px] border-l-[#b08a42] bg-callout px-4 py-3.5"
-    >
-      <div class="flex items-center justify-between gap-2">
-        <label
-          id="pinned-notes-heading"
-          for="pinned-family-note"
-          class="text-xs font-semibold uppercase tracking-[0.14em] text-sage"
-        >
-          Pinned Family Notes
-        </label>
-        <div class="flex items-center gap-2">
-          {#if noteFeedback}
-            <span role="status" class="text-xs font-medium text-sage">{noteFeedback}</span>
-          {/if}
-          {#if noteIsDirty}
-            <button
-              type="button"
-              disabled={noteSaving}
-              class="min-h-[44px] rounded-full border border-gold bg-canvas px-3 text-xs font-semibold text-heading transition-colors hover:bg-surface disabled:opacity-50"
-              onclick={persistPinnedNote}
-            >
-              {noteSaving ? 'Saving…' : 'Save note'}
-            </button>
-          {/if}
-        </div>
-      </div>
-
-      <textarea
-        id="pinned-family-note"
-        rows="2"
-        maxlength="2000"
-        bind:value={pinnedNoteDraft}
-        onfocus={() => (pinnedNoteFocused = true)}
-        onblur={() => {
-          pinnedNoteFocused = false
-          void persistPinnedNote()
-        }}
-        placeholder="Add a kitchen tweak, substitution, or family verdict (saves automatically)…"
-        class="mt-1.5 w-full resize-y rounded-lg border border-transparent bg-transparent px-1 py-1 text-sm leading-relaxed text-ink placeholder:italic placeholder:text-muted focus:border-gold focus:bg-canvas focus:px-2.5 focus:outline-none"
-      ></textarea>
-    </section>
-  </header>
-
-  <!-- PHASES 2 & 3: OPEN-BOOK GATHER + EXECUTE SPREAD -->
-  <div
-    class="space-y-10 min-[900px]:grid min-[900px]:grid-cols-[minmax(280px,35%)_1fr] min-[900px]:items-start min-[900px]:gap-10 min-[900px]:space-y-0"
-  >
-    <!-- PHASE 2: GATHER (Left Sticky Rail >= 900px) -->
-    <section
-      id="gather-section"
-      bind:this={gatherEl}
-      aria-labelledby="gather-heading"
-      class="scroll-mt-20 space-y-5 min-[900px]:sticky min-[900px]:top-[4.5rem] min-[900px]:max-h-[calc(100dvh-5.5rem)] min-[900px]:overflow-y-auto min-[900px]:border-r min-[900px]:border-gold min-[900px]:pr-7"
-    >
-      <div class="flex items-center justify-between gap-2">
-        <h2
-          id="gather-heading"
-          class="font-sans text-xs font-semibold uppercase tracking-[0.18em] text-sage"
-        >
-          Gather
-        </h2>
-        {#if checkedIngredients.size > 0}
-          <button
-            type="button"
-            class="min-h-[44px] px-2 text-xs font-medium text-muted underline-offset-4 hover:text-heading hover:underline"
-            onclick={() => checkedIngredients.clear()}
-          >
-            Reset ({checkedIngredients.size})
-          </button>
+        {#if allIngredients.length === 0}
+          <p class="py-4 text-[18px] text-muted">
+            {isFormatting ? 'These show up once the recipe is ready.' : 'No ingredients yet. Tap Edit to add them.'}
+          </p>
         {/if}
-      </div>
-
-      {#if view.ingredientGroups.length === 0}
-        <p class="text-sm italic text-muted">
-          {#if isFormatting}
-            Ingredients will appear here once formatting finishes.
-          {:else}
-            No ingredients listed yet. Use Edit to add them.
+        {#each view.ingredientGroups as group, groupIndex (`${groupIndex}-${group.label}`)}
+          {#if view.ingredientGroups.length > 1}
+            <h3 class="part-heading">{group.label}</h3>
           {/if}
-        </p>
-      {:else}
-        <div class="space-y-6">
-          {#each view.ingredientGroups as group, groupIdx (`${group.label}-${groupIdx}`)}
-            <div class="space-y-1.5">
-              {#if view.ingredientGroups.length > 1 || group.label !== 'Ingredients'}
-                <h3 class="font-serif text-base font-semibold text-heading">{group.label}</h3>
-              {/if}
+          <ul>
+            {#each group.items as item (item.id)}
+              <li>
+                <button
+                  type="button"
+                  aria-pressed={crossedIngredients.has(ingredientMark(item))}
+                  class="row grid-cols-[78px_minmax(0,1fr)] gap-3.5 py-[10.5px] text-[18px] leading-[1.35]"
+                  onclick={() => toggle(crossedIngredients, ingredientMark(item))}
+                >
+                  <span class="text-right">{item.amountText}</span>
+                  <span class="min-w-0 break-words">
+                    <strong>{item.name}</strong>{#if item.prep}<span class="aside">, {item.prep}</span>{/if}{#if item.note}<span class="aside">{' '}({item.note})</span>{/if}{#if item.isOptional}<span class="aside">{' '}(optional)</span>{/if}{#if item.grams !== null}<span class="aside whitespace-nowrap">&nbsp; {item.grams} g</span>{/if}
+                  </span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/each}
+        {#if view.equipment.length > 0}
+          <p class="py-3.5 text-[16px] leading-snug text-muted">
+            <span class="font-bold text-heading">Pans and tools:</span>
+            {view.equipment.join(', ')}
+          </p>
+        {/if}
+      </section>
 
-              <ul class="divide-y divide-gold">
-                {#each group.items as item (item.id)}
-                  <li>
-                    <button
-                      type="button"
-                      aria-pressed={checkedIngredients.has(item.id)}
-                      class="flex min-h-[44px] w-full cursor-pointer items-baseline gap-2.5 rounded-lg px-1.5 py-2.5 text-left text-[0.95rem] leading-snug transition-opacity hover:bg-elevated-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper {checkedIngredients.has(
-                        item.id,
-                      )
-                        ? 'opacity-45 line-through'
-                        : ''}"
-                      onclick={() => toggleIngredient(item.id)}
-                    >
-                      {#if item.amountText || item.gramHint}
-                        <span class="shrink-0 tabular-nums text-ink">
-                          {#if item.amountText}
-                            <span class="font-medium">{item.amountText}</span>
-                          {/if}
-                          {#if item.gramHint}
-                            <span class="ml-1 text-xs font-normal text-muted">{item.gramHint}</span>
-                          {/if}
-                        </span>
-                      {/if}
+      <section id="instructions" aria-labelledby="instructions-heading">
+        <div class="section-head">
+          <h2 id="instructions-heading">Instructions</h2>
+          <p>{doneCount > 0 ? `${doneCount} of ${allSteps.length} done` : ''}</p>
+        </div>
 
-                      <span class="min-w-0 flex-1">
-                        <strong class="font-semibold text-heading">{item.name}</strong>{#if item.prep}<span class="text-muted">, {item.prep}</span>{/if}{#if item.note}<span class="text-muted"> ({item.note})</span>{/if}{#if item.isOptional}<span class="ml-1 text-xs italic text-muted">(optional)</span>{/if}
+        {#if allSteps.length === 0}
+          <p class="py-4 text-[18px] text-muted">
+            {isFormatting ? 'These show up once the recipe is ready.' : 'No steps yet. Tap Edit to add them.'}
+          </p>
+        {:else if isScaled && !view.isNormalized}
+          <p class="border-b border-gold py-3 text-[16px] leading-snug text-muted">
+            Amounts written inside these steps are still the recipe’s own. Go by the ingredients.
+          </p>
+        {/if}
+        {#each phases as phase, phaseIndex (`${phaseIndex}-${phase.title}`)}
+          {#if phase.title}
+            <h3 class="part-heading">{phase.title}</h3>
+          {/if}
+          <ol start={phase.steps[0]?.number}>
+            {#each phase.steps as step (step.id)}
+              <li>
+                <button
+                  type="button"
+                  aria-pressed={doneSteps.has(step.id)}
+                  class="row grid-cols-[26px_minmax(0,1fr)] gap-3 py-3.5"
+                  onclick={() => toggle(doneSteps, step.id)}
+                >
+                  <span
+                    class="number text-right font-serif text-[23px] font-semibold leading-[1.25]"
+                    aria-label="Step {step.number}"
+                  >
+                    {step.number}
+                  </span>
+                  <span class="min-w-0 break-words">
+                    <span class="block text-[19px] leading-[1.48]">
+                      {#if step.opening}<strong>{step.opening}</strong>{/if}{#each step.segments as segment, i (i)}{#if segment.type === 'amount'}<b class="font-bold">{segment.value}</b>{:else}{segment.value}{/if}{/each}
+                    </span>
+                    {#if step.tip}
+                      <span class="aside mt-1.5 block text-[16px] leading-snug">{step.tip}</span>
+                    {/if}
+                    {#if step.ingredients.length > 0}
+                      <span class="mt-2.5 flex flex-wrap gap-x-[5px] gap-y-1.5">
+                        {#each step.ingredients as item (item.id)}
+                          <span class="pill">{item.amount} <strong>{item.name}</strong></span>
+                        {/each}
                       </span>
-                    </button>
-                  </li>
-                {/each}
-              </ul>
-            </div>
-          {/each}
-        </div>
-      {/if}
-    </section>
+                    {/if}
+                  </span>
+                </button>
+              </li>
+            {/each}
+          </ol>
+        {/each}
 
-    <!-- PHASE 3: EXECUTE (Right Column >= 900px) -->
-    <section aria-labelledby="execute-heading" class="space-y-6">
-      <div class="flex items-center justify-between gap-2">
-        <h2
-          id="execute-heading"
-          class="font-sans text-xs font-semibold uppercase tracking-[0.18em] text-sage"
-        >
-          Execute
-        </h2>
-        {#if completedSteps.size > 0}
-          <button
-            type="button"
-            class="min-h-[44px] px-2 text-xs font-medium text-muted underline-offset-4 hover:text-heading hover:underline"
-            onclick={() => completedSteps.clear()}
-          >
-            Clear progress ({completedSteps.size})
+        <div class="mt-3 flex flex-wrap items-center gap-x-5">
+          <button type="button" class="text-link" onclick={() => (originalOpen = true)}>
+            See the original
           </button>
-        {/if}
-      </div>
-
-      {#if view.stepPhases.length === 0}
-        <p class="text-sm italic text-muted">
-          {#if isFormatting}
-            Steps are being organized into clear phases…
-          {:else}
-            No cooking steps listed yet. Use Edit to add them.
+          {#if readyCount + doneCount > 0}
+            <button type="button" class="text-link" onclick={startOver}>Clear the marks</button>
           {/if}
-        </p>
-      {:else}
-        <div class="space-y-8">
-          {#each view.stepPhases as phase, phaseIdx (`${phase.title}-${phaseIdx}`)}
-            <div class="space-y-3">
-              <h3 class="border-b border-gold pb-2 font-serif text-xl font-semibold text-heading">
-                {phase.title}
-              </h3>
-
-              <ol class="space-y-2.5">
-                {#each phase.steps as step (step.id)}
-                  <li>
-                    <button
-                      type="button"
-                      aria-pressed={completedSteps.has(step.id)}
-                      class="block min-h-[44px] w-full cursor-pointer rounded-xl px-3 py-3 text-left transition-all hover:bg-elevated-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper {completedSteps.has(
-                        step.id,
-                      )
-                        ? 'opacity-45'
-                        : ''}"
-                      onclick={() => toggleStep(step.id)}
-                    >
-                      <div class="flex items-start gap-3">
-                        <span
-                          class="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-gold bg-elevated text-xs font-semibold tabular-nums text-sage"
-                        >
-                          {step.number}
-                        </span>
-
-                        <div class="min-w-0 flex-1 space-y-2">
-                          <p class="text-[1.02rem] leading-[1.68] text-ink">
-                            {#if step.leadIn}
-                              <strong class="mr-1.5 font-semibold text-heading">{step.leadIn}.</strong>
-                            {/if}
-                            {#each step.segments as segment, segIdx (segIdx)}
-                              {#if segment.type === 'amount'}
-                                <span
-                                  class="inline-block rounded-md bg-copper-tint px-1.5 py-0.5 font-semibold leading-none tabular-nums text-copper"
-                                >
-                                  {segment.value}
-                                </span>
-                              {:else if segment.type === 'cue'}
-                                <em class="font-serif text-[1.06em] italic text-heading">
-                                  {segment.value}
-                                </em>
-                              {:else}
-                                {segment.value}
-                              {/if}
-                            {/each}
-                          </p>
-
-                          {#if step.techniqueNote}
-                            <p class="border-l-2 border-gold pl-3 text-sm leading-relaxed text-muted">
-                              {step.techniqueNote}
-                            </p>
-                          {/if}
-                        </div>
-                      </div>
-                    </button>
-                  </li>
-                {/each}
-              </ol>
-            </div>
-          {/each}
         </div>
-      {/if}
-    </section>
-  </div>
-</article>
+        {#if !noteOnTop}
+          <div class="mt-2"><FamilyNote recipeId={recipe.id} {note} /></div>
+        {/if}
+      </section>
+    </div>
+  </article>
+</main>
 
-<!-- Mobile Sticky Jump-Back-To-Ingredients Pill (< 900px) -->
-{#if showJumpToIngredients}
+<!-- Out of the way once she starts cooking. -->
+{#if !ingredientsStarted}
+  <div
+    class="fixed inset-x-0 bottom-0 z-10 border-t border-gold bg-canvas px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3"
+  >
+    <div class="mx-auto flex max-w-md items-center gap-3">
+      {#if planned}
+        <p class="flex-1 text-[17px] font-bold leading-tight text-heading">On {week}’s plan</p>
+        <button type="button" class="btn-second" disabled={planBusy} onclick={togglePlan}>
+          Take it off
+        </button>
+      {:else}
+        <button type="button" class="btn-main w-full" disabled={planBusy} onclick={togglePlan}>
+          Add to {week}
+        </button>
+      {/if}
+    </div>
+  </div>
+{/if}
+
+{#if ingredientsGone}
   <button
     type="button"
-    class="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-4 z-10 inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-gold bg-canvas-bar px-4 text-xs font-semibold text-heading shadow-md backdrop-blur-sm transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper min-[900px]:hidden"
-    onclick={scrollToGather}
+    class="chip fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-10 shadow-md min-[680px]:hidden"
+    onclick={() => ingredientsEl?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
   >
-    <span>Ingredients</span>
-    <span aria-hidden="true">↑</span>
+    Ingredients <span aria-hidden="true" class="ml-1.5">↑</span>
   </button>
 {/if}
 
@@ -871,3 +604,59 @@
     title={view.title}
   />
 {/if}
+
+<style lang="postcss">
+  .section-head {
+    @apply flex items-baseline justify-between gap-3 border-b-[1.5px] border-edge pb-2 pt-[18px];
+  }
+
+  .section-head h2 {
+    @apply text-[26px] font-semibold leading-[1.2];
+  }
+
+  .section-head p {
+    @apply shrink-0 text-[16px] font-semibold text-muted;
+  }
+
+  .part-heading {
+    @apply border-b border-gold pb-1.5 pt-4 font-sans text-[16px] font-bold leading-snug tracking-normal;
+  }
+
+  .row {
+    @apply grid min-h-[44px] w-full cursor-pointer items-start border-b border-gold text-left;
+  }
+
+  .row:focus-visible {
+    outline: 3px solid var(--edge);
+    outline-offset: -3px;
+  }
+
+  .row strong,
+  .number {
+    @apply font-bold text-heading;
+  }
+
+  .number {
+    @apply font-semibold;
+  }
+
+  .aside {
+    @apply text-[16px] text-muted;
+  }
+
+  .pill {
+    @apply rounded-[17px] border border-gold bg-soft px-[11px] py-1 text-[16px] leading-[1.4];
+  }
+
+  .row[aria-pressed='true'],
+  .row[aria-pressed='true'] strong,
+  .row[aria-pressed='true'] b,
+  .row[aria-pressed='true'] .number {
+    @apply font-normal text-muted line-through;
+  }
+
+  /* The list under a crossed-off step only adds noise. */
+  .row[aria-pressed='true'] .pill {
+    display: none;
+  }
+</style>

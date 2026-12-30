@@ -284,7 +284,7 @@
       <button
         type="submit"
         disabled={saving || uploadingPhoto || !title.trim()}
-        class="inline-flex min-h-[44px] items-center rounded-full bg-copper px-5 text-sm font-semibold text-[#faf5e8] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+        class="inline-flex min-h-[44px] items-center rounded-full bg-copper px-5 text-sm font-semibold text-on-copper transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
       >
         {saving ? 'Saving…' : 'Save Changes'}
       </button>
@@ -663,7 +663,7 @@
     <button
       type="submit"
       disabled={saving || uploadingPhoto || !title.trim()}
-      class="inline-flex min-h-[44px] items-center rounded-full bg-copper px-6 text-sm font-semibold text-[#faf5e8] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+      class="inline-flex min-h-[44px] items-center rounded-full bg-copper px-6 text-sm font-semibold text-on-copper transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
     >
       {saving ? 'Saving…' : 'Save Changes'}
     </button>

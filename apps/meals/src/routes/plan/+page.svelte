@@ -239,7 +239,7 @@
       {/if}
       <button
         type="button"
-        class="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-copper px-5 text-sm font-semibold text-[#faf5e8] transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
+        class="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-copper px-5 text-sm font-semibold text-on-copper transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
         onclick={() => (drawerOpen = true)}
       >
         <svg
@@ -320,7 +320,7 @@
         type="button"
         aria-pressed={activeWeekStart === todayMonday}
         class="min-h-[44px] flex-1 rounded-full border px-4 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper sm:flex-initial {activeWeekStart === todayMonday
-          ? 'border-copper bg-copper text-[#faf5e8]'
+          ? 'border-select bg-select text-on-select'
           : 'border-gold bg-canvas text-heading hover:bg-surface'}"
         onclick={() => weeklyPlanStore.setWeek(todayMonday)}
       >
@@ -330,7 +330,7 @@
         type="button"
         aria-pressed={activeWeekStart === nextMonday}
         class="min-h-[44px] flex-1 rounded-full border px-4 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper sm:flex-initial {activeWeekStart === nextMonday
-          ? 'border-copper bg-copper text-[#faf5e8]'
+          ? 'border-select bg-select text-on-select'
           : 'border-gold bg-canvas text-heading hover:bg-surface'}"
         onclick={() => weeklyPlanStore.setWeek(nextMonday)}
       >
@@ -366,7 +366,7 @@
       <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
         <button
           type="button"
-          class="min-h-[44px] rounded-full bg-copper px-5 text-sm font-semibold text-[#faf5e8] transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
+          class="min-h-[44px] rounded-full bg-copper px-5 text-sm font-semibold text-on-copper transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
           onclick={() => (drawerOpen = true)}
         >
           Add Meal to Lineup
@@ -531,7 +531,7 @@
                           disabled={busyRecipeIds.has(meal.recipeId)}
                           aria-pressed={Math.abs(meal.servingsMultiplier - preset.value) < 1e-6}
                           class="min-h-[44px] min-w-[44px] px-2.5 text-xs font-semibold tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-copper disabled:opacity-50 {Math.abs(meal.servingsMultiplier - preset.value) < 1e-6
-                            ? 'bg-copper text-[#faf5e8]'
+                            ? 'bg-copper text-on-copper'
                             : 'text-muted hover:bg-surface hover:text-heading'}"
                           onclick={() => handleMultiplierChange(meal.recipeId, preset.value)}
                         >

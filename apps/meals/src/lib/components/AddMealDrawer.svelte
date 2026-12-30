@@ -221,7 +221,7 @@
             type="button"
             aria-pressed={selectedProtein === protein}
             class="min-h-[44px] rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper {selectedProtein === protein
-              ? 'border-copper bg-copper text-[#faf5e8]'
+              ? 'border-select bg-select text-on-select'
               : 'border-gold bg-elevated-soft text-ink hover:bg-surface'}"
             onclick={() => (selectedProtein = selectedProtein === protein ? null : protein)}
           >
@@ -238,7 +238,7 @@
           type="button"
           aria-pressed={maxActiveMinutes === option.minutes}
           class="min-h-[44px] rounded-full border px-3 text-xs font-medium tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper {maxActiveMinutes === option.minutes
-            ? 'border-copper bg-copper text-[#faf5e8]'
+            ? 'border-select bg-select text-on-select'
             : 'border-gold bg-elevated-soft text-ink hover:bg-surface'}"
           onclick={() =>
             (maxActiveMinutes = maxActiveMinutes === option.minutes ? null : option.minutes)}
@@ -252,7 +252,7 @@
           type="button"
           aria-pressed={selectedEquipment === equipment}
           class="min-h-[44px] rounded-full border px-3 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper {selectedEquipment === equipment
-            ? 'border-sage bg-sage text-[#faf5e8]'
+            ? 'border-select bg-select text-on-select'
             : 'border-gold bg-elevated-soft text-ink hover:bg-surface'}"
           onclick={() => (selectedEquipment = selectedEquipment === equipment ? null : equipment)}
         >
@@ -376,7 +376,7 @@
 
               <span
                 class="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border px-3 text-xs font-semibold {plannedRecipeIds.has(entry.id)
-                  ? 'border-sage bg-sage text-[#faf5e8]'
+                  ? 'border-select bg-select text-on-select'
                   : 'border-copper-soft bg-canvas text-copper'}"
               >
                 {#if plannedRecipeIds.has(entry.id)}
@@ -406,7 +406,7 @@
     <div class="border-t border-gold pt-4">
       <button
         type="button"
-        class="min-h-[44px] w-full rounded-full bg-copper px-5 text-sm font-semibold text-[#faf5e8] transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
+        class="min-h-[44px] w-full rounded-full bg-copper px-5 text-sm font-semibold text-on-copper transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
         onclick={() => (open = false)}
       >
         Done
