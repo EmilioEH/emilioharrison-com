@@ -12,11 +12,13 @@
   import { keepScreenOn } from '$lib/keep-screen-on'
   import { loadProgress, saveProgress } from '$lib/recipes/cooking-progress'
   import { buildCookingPhases } from '$lib/recipes/cooking-steps'
+  import { canStepPeople, peopleText, stepPeople } from '$lib/recipes/people'
+  import { createPeopleSaver } from '$lib/recipes/people-saver.svelte'
+  import { togglePlanned } from '$lib/recipes/plan-actions'
   import { requestServerNormalization, triggerNormalization } from '$lib/recipes/recipe-mutations'
   import { toRenderableRecipe } from '$lib/recipes/recipe-view-model'
   import { weekLabel } from '$lib/recipes/week-label'
   import { authStore } from '$lib/stores/auth.svelte'
-  import { groceryListStore } from '$lib/stores/grocery-list.svelte'
   import { householdStore } from '$lib/stores/household.svelte'
   import { weeklyPlanStore } from '$lib/stores/weekly-plan.svelte'
   import DietNote from './DietNote.svelte'
@@ -28,8 +30,6 @@
   import TopBar from './TopBar.svelte'
 
   const STALE_PROCESSING_MS = 90_000
-  const SERVINGS_SAVE_DELAY_MS = 700
-  const MAX_PEOPLE = 100
   const autoResumedIds = new Set<string>()
 
   interface Props {
@@ -70,9 +70,12 @@
 
   const planned = $derived(weeklyPlanStore.meals.find((meal) => meal.recipeId === recipe.id))
   let ownMultiplier = $state(1)
-  let unsavedMultiplier = $state<number | null>(null)
-  let saveTimer: ReturnType<typeof setTimeout> | undefined
-  const multiplier = $derived(unsavedMultiplier ?? planned?.servingsMultiplier ?? ownMultiplier)
+  // A planned dinner keeps its number of people on the plan, so the shopping list and everyone's
+  // phone agree.
+  const peopleSaver = createPeopleSaver((message) => (actionError = message))
+  const multiplier = $derived(
+    peopleSaver.multiplierFor(recipe.id) ?? planned?.servingsMultiplier ?? ownMultiplier,
+  )
 
   $effect(() => {
     ownMultiplier = Number.isFinite(initialScale) && initialScale > 0 ? Math.min(initialScale, 100) : 1
@@ -80,53 +83,13 @@
 
   const view = $derived(toRenderableRecipe(recipe, multiplier))
   const phases = $derived(buildCookingPhases(view, recipe))
-  const people = $derived(view.baseServings === null ? null : view.baseServings * multiplier)
   const isScaled = $derived(Math.abs(multiplier - 1) > 1e-6)
   const week = $derived(weekLabel(weeklyPlanStore.weekStartDate))
 
-  /**
-   * A planned dinner keeps its number of people on the plan, so the shopping list and everyone's
-   * phone agree. Tapping + three times saves once, because each save rebuilds the shopping list.
-   */
   function setMultiplier(next: number) {
     actionError = null
-    if (!planned) {
-      ownMultiplier = next
-      return
-    }
-    unsavedMultiplier = next
-    clearTimeout(saveTimer)
-    saveTimer = setTimeout(() => void saveMultiplier(recipe.id), SERVINGS_SAVE_DELAY_MS)
-  }
-
-  async function saveMultiplier(recipeId: string) {
-    clearTimeout(saveTimer)
-    saveTimer = undefined
-    const wanted = unsavedMultiplier
-    if (wanted === null) return
-    const editedWeek = weeklyPlanStore.weekStartDate
-    try {
-      const meals = await weeklyPlanStore.setMultiplier(recipeId, wanted)
-      syncGroceries(meals, editedWeek)
-    } catch (err) {
-      actionError = err instanceof Error ? err.message : 'Could not save the number of people.'
-    } finally {
-      if (unsavedMultiplier === wanted) unsavedMultiplier = null
-    }
-  }
-
-  function stepPeople(change: 1 | -1) {
-    if (view.baseServings === null || people === null) {
-      setMultiplier(Math.min(Math.max(multiplier + change * 0.5, 0.5), 100))
-      return
-    }
-    // From 4½ people, + goes to 5 and − to 4.
-    const next = change > 0 ? Math.floor(people + 1e-6) + 1 : Math.ceil(people - 1e-6) - 1
-    setMultiplier(Math.min(Math.max(next, 1), MAX_PEOPLE) / view.baseServings)
-  }
-
-  function syncGroceries(meals: typeof weeklyPlanStore.meals, editedWeek: string) {
-    groceryListStore.syncFromPlan(meals, householdStore.pantryStaples, editedWeek).catch(() => {})
+    if (planned) peopleSaver.set(recipe.id, next)
+    else ownMultiplier = next
   }
 
   // --- Opening and leaving a recipe ---
@@ -146,9 +109,7 @@
       lightboxOpen = false
       lightboxIndex = 0
     })
-    return () => {
-      if (untrack(() => unsavedMultiplier) !== null) void saveMultiplier(id)
-    }
+    return () => void untrack(() => peopleSaver.flush())
   })
 
   $effect(() => keepScreenOn())
@@ -252,13 +213,9 @@
   async function togglePlan() {
     planBusy = true
     actionError = null
-    const editedWeek = weeklyPlanStore.weekStartDate
     try {
       if (planned) ownMultiplier = multiplier
-      const meals = planned
-        ? await weeklyPlanStore.removeMeal(recipe.id)
-        : await weeklyPlanStore.addMeal(recipe.id, null, multiplier)
-      syncGroceries(meals, editedWeek)
+      await togglePlanned(recipe.id, multiplier)
     } catch (err) {
       actionError = err instanceof Error ? err.message : 'Could not update the week.'
     } finally {
@@ -310,12 +267,9 @@
     if (recipeData && untrack(() => noteOnTop) === null) noteOnTop = Boolean(recipeData.pinnedNote)
   })
   const note = $derived(recipeData?.pinnedNote?.trim() ?? '')
-
-  const alertBox =
-    'rounded-2xl border-[1.5px] border-warn-edge bg-warn px-4 py-3 text-[16px] leading-snug text-ink'
 </script>
 
-<svelte:window onpagehide={() => void saveMultiplier(recipe.id)} />
+<svelte:window onpagehide={() => void peopleSaver.flush()} />
 
 <TopBar title={titleGone ? view.title : 'Recipe'}>
   {#snippet left()}<a href={backHref} onclick={onback}>Back</a>{/snippet}
@@ -379,16 +333,14 @@
           </p>
         </div>
         <div class="border-x border-gold">
-          <p class="text-[15px] leading-snug text-muted">{people === null ? 'Amounts' : 'Serves'}</p>
+          <p class="text-[15px] leading-snug text-muted">{view.baseServings === null ? 'Amounts' : 'Serves'}</p>
           <ServingsStepper
-            value={people === null
-              ? `${formatQuantity(multiplier)}×`
-              : formatQuantity(Math.round(people * 4) / 4)}
-            canLess={people === null ? multiplier > 0.5 : people > 1}
-            canMore={people === null ? multiplier < 100 : people < MAX_PEOPLE}
-            onless={() => stepPeople(-1)}
-            onmore={() => stepPeople(1)}
-            {...people === null ? { lessLabel: 'Make less', moreLabel: 'Make more' } : {}}
+            value={peopleText(multiplier, view.baseServings)}
+            canLess={canStepPeople(multiplier, view.baseServings, -1)}
+            canMore={canStepPeople(multiplier, view.baseServings, 1)}
+            onless={() => setMultiplier(stepPeople(multiplier, view.baseServings, -1))}
+            onmore={() => setMultiplier(stepPeople(multiplier, view.baseServings, 1))}
+            {...view.baseServings === null ? { lessLabel: 'Make less', moreLabel: 'Make more' } : {}}
           />
         </div>
         <div>
@@ -409,18 +361,18 @@
 
       <div class="mt-4 space-y-4 empty:hidden">
         {#if actionError}
-          <p role="alert" class={alertBox}>{actionError}</p>
+          <p role="alert" class="alert-box">{actionError}</p>
         {/if}
         {#if isFormatting}
           <p role="status" class="text-[16px] text-muted">Putting this recipe in your format…</p>
         {:else if formatFailed}
-          <div class={alertBox}>
+          <div class="alert-box">
             <p>{view.normalizationError || 'This recipe isn’t in your format yet.'}</p>
             <button type="button" class="text-link" onclick={formatRecipe}>Try again</button>
           </div>
         {/if}
         {#if avoided.length > 0 || dietNotChecked}
-          <div class={alertBox}>
+          <div class="alert-box">
             <p class="font-bold">
               {avoided.length > 0
                 ? `Contains ${avoided.join(', ')}`

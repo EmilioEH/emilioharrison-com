@@ -20,20 +20,6 @@ export interface GroceryAisleGroup {
   items: GroceryItem[]
 }
 
-const MONTH_SHORT = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-] as const
 
 /**
  * Builds an atomic Firestore patch (`GroceryPatch`) from the active week's planned meals
@@ -164,26 +150,6 @@ export function shiftWeekIso(weekStartIso: string, deltaWeeks: number): string {
   return formatIsoDateLocal(date)
 }
 
-/** Formats a Monday-to-Sunday week range label, e.g. `Dec 21 – Dec 27` or `Dec 28 – Jan 3`. */
-export function formatWeekRange(weekStartIso: string): string {
-  const start = parseIsoDateLocal(weekStartIso)
-  const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6)
-  const startLabel = `${MONTH_SHORT[start.getMonth()]} ${start.getDate()}`
-  const endLabel = `${MONTH_SHORT[end.getMonth()]} ${end.getDate()}`
-  return `${startLabel} – ${endLabel}`
-}
-
-/** Returns `'This Week'`, `'Next Week'`, `'Last Week'`, or `null` relative to `todayMondayIso`. */
-export function getWeekRelativeLabel(
-  weekStartIso: string,
-  todayMondayIso: string,
-): 'This Week' | 'Next Week' | 'Last Week' | null {
-  if (weekStartIso === todayMondayIso) return 'This Week'
-  if (weekStartIso === shiftWeekIso(todayMondayIso, 1)) return 'Next Week'
-  if (weekStartIso === shiftWeekIso(todayMondayIso, -1)) return 'Last Week'
-  return null
-}
-
 /**
  * Groups grocery items strictly in `aisleOrder`, folding any aisle absent from
  * `aisleOrder` into `'Other'` (placed at its position in `aisleOrder`, or at the end).
@@ -244,29 +210,28 @@ export function groupGroceryItemsByAisle(
 }
 
 /**
- * Formats unique recipe sources for a grocery item (`Recipe A · Recipe B`, or
- * `Recipe A (½ cup carrots, diced)` for store-unit optimized items so shoppers can see
- * how recipe prep amounts mapped to store units).
+ * The line under an item on the shopping list: how much, and which dinners need it. When the amount
+ * was turned into store sizes (1 head of garlic), each dinner keeps what its recipe asks for.
  */
-export function formatGrocerySources(item: GroceryItem): string {
-  if (item.isManual) return 'Added manually'
-  const byTitle = new Map<string, { title: string; amounts: string[] }>()
+export function describeGroceryItem(
+  item: GroceryItem,
+  shortName: (title: string) => string = (title) => title,
+): string {
+  const amount = item.amountText?.trim() ?? ''
+  if (item.isManual) return amount
+  const byDinner = new Map<string, string[]>()
   for (const source of item.sourceBreakdown) {
     const title = source.recipeTitle?.trim()
     if (!title) continue
-    const key = title.toLowerCase()
-    const amount = source.amountText?.trim() ?? ''
-    const existing = byTitle.get(key)
-    if (!existing) {
-      byTitle.set(key, { title, amounts: amount ? [amount] : [] })
-    } else if (amount && !existing.amounts.includes(amount)) {
-      existing.amounts.push(amount)
-    }
+    const amounts = byDinner.get(title) ?? []
+    const needed = source.amountText?.trim()
+    if (needed && !amounts.includes(needed)) amounts.push(needed)
+    byDinner.set(title, amounts)
   }
-
-  return [...byTitle.values()]
-    .map(({ title, amounts }) =>
-      item.isStoreOptimized && amounts.length > 0 ? `${title} (${amounts.join(' + ')})` : title,
-    )
-    .join(' · ')
+  const dinners = [...byDinner].map(([title, amounts]) =>
+    item.isStoreOptimized && amounts.length > 0
+      ? `${shortName(title)} (${amounts.join(' + ')})`
+      : shortName(title),
+  )
+  return [amount, dinners.join(', ')].filter(Boolean).join(' · ')
 }

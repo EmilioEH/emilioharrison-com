@@ -30,6 +30,7 @@ export default {
         'on-select': 'var(--on-select)',
         'on-copper': 'var(--on-copper)',
         soft: 'var(--soft)',
+        tray: 'var(--tray)',
         warn: 'var(--warn)',
         'warn-edge': 'var(--warn-edge)',
       },

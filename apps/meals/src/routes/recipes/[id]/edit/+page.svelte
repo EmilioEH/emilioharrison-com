@@ -3,6 +3,7 @@
   import { page } from '$app/state'
   import type { RecipeDoc } from '@emilio/culinary'
   import RecipeEditForm from '$lib/components/RecipeEditForm.svelte'
+  import TopBar from '$lib/components/TopBar.svelte'
   import { getMealsBackend } from '$lib/firebase/client'
   import { authStore } from '$lib/stores/auth.svelte'
 
@@ -43,32 +44,21 @@
   <title>{recipe?.title ? `Edit ${recipe.title} · Our Table` : 'Edit Recipe · Our Table'}</title>
 </svelte:head>
 
-{#if loading}
-  <div class="space-y-4" aria-busy="true" aria-label="Loading recipe editor">
-    <div class="h-10 w-1/2 animate-pulse rounded-xl bg-elevated-subtle"></div>
-    <div class="h-64 animate-pulse rounded-2xl border border-gold bg-elevated-subtle"></div>
-  </div>
-{:else if error}
-  <section class="rounded-2xl border border-copper-soft bg-copper-tint p-6 text-center">
-    <h1 class="font-serif text-2xl font-semibold text-heading">Could not load recipe</h1>
-    <p class="mt-2 text-sm text-copper">{error}</p>
-    <a
-      href="{base}/"
-      class="mt-5 inline-flex min-h-[44px] items-center rounded-full border border-gold bg-canvas px-5 text-sm font-medium text-heading hover:bg-surface"
-    >
-      Back to Recipes
-    </a>
-  </section>
-{:else if !recipe}
-  <section class="rounded-2xl border border-gold bg-elevated-card p-8 text-center">
-    <h1 class="font-serif text-2xl font-semibold text-heading">Recipe not found</h1>
-    <a
-      href="{base}/"
-      class="mt-5 inline-flex min-h-[44px] items-center rounded-full border border-gold bg-canvas px-5 text-sm font-medium text-heading hover:bg-surface"
-    >
-      Back to Recipes
-    </a>
-  </section>
-{:else}
+{#if recipe}
   <RecipeEditForm {recipe} />
+{:else}
+  <TopBar title="Edit recipe">
+    {#snippet left()}<a href="{base}/recipes/{recipeId}">Cancel</a>{/snippet}
+  </TopBar>
+  <main class="mx-auto max-w-2xl px-4 pt-8 text-center sm:px-6">
+    {#if loading}
+      <p role="status" class="text-[18px] text-muted">Opening the recipe…</p>
+    {:else}
+      <h1 class="text-[29px] font-semibold leading-tight">
+        {error ? 'Could not open this recipe' : 'Recipe not found'}
+      </h1>
+      {#if error}<p class="mt-2 text-[18px] text-muted">{error}</p>{/if}
+      <a href="{base}/" class="btn-main mt-6">Back to Recipes</a>
+    {/if}
+  </main>
 {/if}
