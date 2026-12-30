@@ -1,4 +1,8 @@
-import { buildRecipeIndexEntry } from '@emilio/culinary'
+import {
+  buildRecipeIndexEntry,
+  isLayoutWrittenByPerson,
+  recipeContentFingerprint,
+} from '@emilio/culinary'
 import type {
   GoogleGenAI,
   OpenAI,
@@ -182,7 +186,10 @@ export async function runNormalizationForDoc(
       deps.gemini,
       {
         ...(job.title !== undefined ? { title: job.title } : {}),
-        ...(job.sourceText !== undefined ? { sourceText: job.sourceText } : {}),
+        // The original text is out of date once a person has written their own version.
+        ...(job.sourceText !== undefined && !isLayoutWrittenByPerson(job)
+          ? { sourceText: job.sourceText }
+          : {}),
         ...(job.ingredients !== undefined ? { ingredients: job.ingredients } : {}),
         ...(job.steps !== undefined ? { steps: job.steps } : {}),
         ...(job.servings !== undefined ? { servings: job.servings } : {}),
@@ -206,6 +213,7 @@ export async function runNormalizationForDoc(
       cookingLayout: result.cookingLayout,
       ...(result.suggestedTitle ? { suggestedTitle: result.suggestedTitle } : {}),
       indexEntry,
+      contentBefore: recipeContentFingerprint(job),
     })
 
     console.log(`[worker] normalization complete: ${recipeId}`)

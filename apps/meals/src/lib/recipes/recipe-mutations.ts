@@ -713,7 +713,20 @@ export async function saveRecipeEdits(params: {
     }
   }
 
-  const saved = await backend.saveRecipeDoc(existing.id, patch, { isCreate: false })
+  // A complete recipe written by a person has nothing left to format, so take it out of the queue.
+  // The database refuses this if formatting has just started. The server then sees the edit itself.
+  const leaveQueue =
+    structured.cookingLayout !== undefined &&
+    (existing.normalizationStatus === 'pending' || existing.normalizationStatus === 'error')
+
+  const save = (fields: RecipeDocPatch) =>
+    backend.saveRecipeDoc(existing.id, fields, { isCreate: false })
+  const saved = leaveQueue
+    ? await save({ ...patch, normalizationStatus: 'idle' }).catch((err) => {
+        if ((err as { code?: unknown } | null)?.code !== 'permission-denied') throw err
+        return save(patch)
+      })
+    : await save(patch)
   await backend.upsertIndexEntry(familyId, buildRecipeIndexEntry(saved))
   return saved
 }

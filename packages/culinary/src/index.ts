@@ -67,4 +67,5 @@ export {
 } from './smart-grocery-core'
 export { GEMINI_TEXT_MODEL, createGeminiClient, normalizeRecipeCore } from './normalize-recipe-core'
 export { buildRecipeIndexEntry } from './recipe-index'
+export { isLayoutWrittenByPerson, recipeContentFingerprint } from './recipe-content'
 export { assertSafeExternalUrl } from './url-safety'

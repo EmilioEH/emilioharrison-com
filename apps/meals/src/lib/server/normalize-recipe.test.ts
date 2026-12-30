@@ -34,10 +34,13 @@ function makeLayout(overrides: Partial<CookingLayout> = {}): CookingLayout {
 function makeFakeDb(doc: RecipeDoc | null) {
   return {
     getDocument: vi.fn(async () => doc),
+    getDocumentWithVersion: vi.fn(async () => (doc ? { data: doc, updateTime: 'v1' } : null)),
     updateDocument: vi.fn(async () => ({})),
+    updateDocumentIfUnchanged: vi.fn(async () => {}),
   } as unknown as FirebaseRestService & {
     getDocument: ReturnType<typeof vi.fn>
     updateDocument: ReturnType<typeof vi.fn>
+    updateDocumentIfUnchanged: ReturnType<typeof vi.fn>
   }
 }
 
@@ -188,18 +191,18 @@ describe('normalizeRecipeForHousehold', () => {
     )
 
     // Completion patch clears claim/error and never touches sourceText/ingredients/steps
-    const completePatch = db.updateDocument.mock.calls[1][2] as Record<string, unknown>
+    const completePatch = db.updateDocumentIfUnchanged.mock.calls[0][2] as Record<string, unknown>
     expect(completePatch.normalizationStatus).toBe('complete')
     expect(completePatch.normalizationClaimedAt).toBeNull()
     expect(completePatch.normalizationError).toBeNull()
     expect('sourceText' in completePatch).toBe(false)
     expect('ingredients' in completePatch).toBe(false)
     expect('steps' in completePatch).toBe(false)
-    expect(db.updateDocument.mock.calls[1][3]).toEqual({ deleteNulls: true })
+    expect(db.updateDocumentIfUnchanged.mock.calls[0][3]).toBe('v1')
 
     // Nested recipeIndex patch uses backtick-quoted fieldPaths + currentDocumentExists
     expect(db.updateDocument).toHaveBeenNthCalledWith(
-      3,
+      2,
       'families/fam-1/meta',
       'recipeIndex',
       expect.objectContaining({
@@ -303,8 +306,7 @@ describe('normalizeRecipeForHousehold', () => {
     expect(result.body).toEqual({
       error: 'Formatting took too long. Please tap Retry to try again.',
     })
-    expect(db.updateDocument).toHaveBeenNthCalledWith(
-      2,
+    expect(db.updateDocumentIfUnchanged).toHaveBeenCalledWith(
       'recipes',
       'rec-timeout',
       {
@@ -312,7 +314,7 @@ describe('normalizeRecipeForHousehold', () => {
         normalizationError: 'Formatting took too long. Please tap Retry to try again.',
         normalizationClaimedAt: null,
       },
-      { deleteNulls: true },
+      'v1',
     )
   })
 })

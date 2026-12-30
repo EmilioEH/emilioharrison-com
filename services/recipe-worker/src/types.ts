@@ -1,6 +1,6 @@
 import type { GoogleGenAI } from '@google/genai'
 import type OpenAI from 'openai'
-import type { CookingLayout, IngredientItem, RecipeIndexEntry } from '@emilio/culinary'
+import type { CookingLayout, IngredientItem, RecipeDoc, RecipeIndexEntry } from '@emilio/culinary'
 import type { Recipe, ShoppableIngredient } from '../../../apps/recipes/src/lib/types'
 
 export type { Recipe, ShoppableIngredient }
@@ -91,7 +91,10 @@ export interface NormalizeJobPayload {
   title?: string
   sourceText?: string
   ingredients?: IngredientItem[]
+  ingredientGroups?: RecipeDoc['ingredientGroups']
   steps?: string[]
+  stepGroups?: RecipeDoc['stepGroups']
+  cookingLayout?: CookingLayout
   servings?: number
   prepTime?: number
   cookTime?: number
@@ -111,6 +114,8 @@ export interface NormalizeRecipeResult {
   cookingLayout: CookingLayout
   suggestedTitle?: string
   indexEntry?: Partial<RecipeIndexEntry>
+  /** `recipeContentFingerprint` of the claimed recipe, to notice edits made since. */
+  contentBefore?: string
 }
 
 /** Matches `normalizeRecipeCore` in `@emilio/culinary`. */

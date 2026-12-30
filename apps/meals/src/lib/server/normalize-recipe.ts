@@ -2,12 +2,14 @@ import type { GoogleGenAI } from '@google/genai'
 import {
   buildRecipeIndexEntry,
   createGeminiClient,
+  isLayoutWrittenByPerson,
   normalizeRecipeCore,
+  recipeContentFingerprint,
   type CookingLayout,
   type RecipeDoc,
 } from '@emilio/culinary'
 import { buildLegacySourceText } from '$lib/recipes/recipe-view-model'
-import type { FirebaseRestService } from './firebase-rest'
+import { FirestoreVersionConflictError, type FirebaseRestService } from './firebase-rest'
 
 export const NORMALIZE_TIMEOUT_MS = 25_000
 export const STALE_CLAIM_MS = 90_000
@@ -17,6 +19,7 @@ const MAX_METADATA_ITEMS = 50
 const MAX_METADATA_JOINED_CHARS = 3000
 const MAX_SOURCE_TEXT_CHARS = 100_000
 const MAX_ERROR_MESSAGE_CHARS = 280
+const MAX_FINISH_ATTEMPTS = 4
 
 export type NormalizeRecipeResult =
   | {
@@ -187,6 +190,44 @@ async function updateIndexEntryNonFatal(
   }
 }
 
+/**
+ * Saves the end of a formatting job onto the recipe as it is *now*. People keep editing while the
+ * AI works (up to 25 seconds), so this re-reads the recipe and lets `decide` choose what to save.
+ * If someone saves in the split second between that read and our write, it reads again.
+ */
+async function finishNormalization(
+  db: FirebaseRestService,
+  familyId: string,
+  recipeId: string,
+  finishedAt: string,
+  decide: (latest: RecipeDoc) => Partial<RecipeDoc>,
+): Promise<RecipeDoc> {
+  for (let attempt = 1; ; attempt++) {
+    const found = await db.getDocumentWithVersion<RecipeDoc>('recipes', recipeId)
+    if (!found) throw new Error('Recipe was removed while it was being formatted')
+
+    const patch = decide(found.data)
+    try {
+      await db.updateDocumentIfUnchanged(
+        'recipes',
+        recipeId,
+        { normalizationError: null, ...patch, normalizationClaimedAt: null },
+        found.updateTime,
+      )
+    } catch (err) {
+      if (err instanceof FirestoreVersionConflictError && attempt < MAX_FINISH_ATTEMPTS) continue
+      throw err
+    }
+
+    const saved: RecipeDoc = { ...found.data }
+    delete saved.normalizationClaimedAt
+    delete saved.normalizationError
+    Object.assign(saved, patch)
+    await updateIndexEntryNonFatal(db, familyId, recipeId, saved, finishedAt)
+    return saved
+  }
+}
+
 export function isStaleNormalizationClaim(
   claimedAt: string | undefined,
   nowMs = Date.now(),
@@ -251,6 +292,12 @@ export async function normalizeRecipeForHousehold(params: {
     ? existingSourceText.slice(0, MAX_SOURCE_TEXT_CHARS)
     : buildLegacySourceText(recipe).trim().slice(0, MAX_SOURCE_TEXT_CHARS)
 
+  // Once a person has written their own version, the original text is out of date. Showing the AI
+  // both would make it guess which one is right.
+  const aiSourceText = isLayoutWrittenByPerson(recipe)
+    ? buildLegacySourceText(recipe).trim().slice(0, MAX_SOURCE_TEXT_CHARS)
+    : sourceText
+
   const hasRecipeBody = hasExistingSourceText || ingredients.length > 0 || steps.length > 0
   if (!hasRecipeBody) {
     const message =
@@ -310,13 +357,17 @@ export async function normalizeRecipeForHousehold(params: {
   }
   await db.updateDocument('recipes', recipeId, claimPatch, { deleteNulls: true })
 
+  const contentBefore = recipeContentFingerprint(recipe)
+  const wasEditedMeanwhile = (latest: RecipeDoc) =>
+    recipeContentFingerprint(latest) !== contentBefore
+
   try {
     const gemini = await (params.createGemini ?? createGeminiClient)(apiKey)
     const result = await (params.normalizeCore ?? normalizeRecipeCore)(
       gemini,
       {
         ...(recipe.title?.trim() ? { title: recipe.title.trim() } : {}),
-        ...(sourceText ? { sourceText } : {}),
+        ...(aiSourceText ? { sourceText: aiSourceText } : {}),
         ...(ingredients.length > 0 ? { ingredients } : {}),
         ...(steps.length > 0 ? { steps } : {}),
         ...(typeof recipe.servings === 'number' && Number.isFinite(recipe.servings)
@@ -329,64 +380,42 @@ export async function normalizeRecipeForHousehold(params: {
     const cookingLayout = clampCookingLayout(result.cookingLayout)
     const normalizedAt = nowFn().toISOString()
 
-    // Non-destructive backfills: fill missing top-level metadata only.
-    const backfills: Partial<RecipeDoc> = {}
-    if (!recipe.title?.trim() && result.suggestedTitle?.trim()) {
-      backfills.title = result.suggestedTitle.trim().slice(0, 300)
-    }
-    if (
-      (!Array.isArray(recipe.equipment) || recipe.equipment.length === 0) &&
-      cookingLayout.equipment.length > 0
-    ) {
-      backfills.equipment = cookingLayout.equipment
-    }
-    if (
-      (typeof recipe.prepTime !== 'number' || !Number.isFinite(recipe.prepTime)) &&
-      cookingLayout.activeMinutes !== undefined
-    ) {
-      backfills.prepTime = cookingLayout.activeMinutes
-    }
-    if (
-      (typeof recipe.cookTime !== 'number' || !Number.isFinite(recipe.cookTime)) &&
-      cookingLayout.totalMinutes !== undefined
-    ) {
-      backfills.cookTime =
+    const saved = await finishNormalization(db, familyId, recipeId, normalizedAt, (latest) => {
+      // The person's version wins. It is already complete, so nothing is left to format.
+      if (wasEditedMeanwhile(latest)) return { normalizationStatus: 'idle' }
+
+      // Non-destructive backfills: fill missing top-level metadata only.
+      const backfills: Partial<RecipeDoc> = {}
+      if (!latest.title?.trim() && result.suggestedTitle?.trim()) {
+        backfills.title = result.suggestedTitle.trim().slice(0, 300)
+      }
+      if (
+        (!Array.isArray(latest.equipment) || latest.equipment.length === 0) &&
+        cookingLayout.equipment.length > 0
+      ) {
+        backfills.equipment = cookingLayout.equipment
+      }
+      if (
+        (typeof latest.prepTime !== 'number' || !Number.isFinite(latest.prepTime)) &&
         cookingLayout.activeMinutes !== undefined
-          ? Math.max(0, cookingLayout.totalMinutes - cookingLayout.activeMinutes)
-          : cookingLayout.totalMinutes
-    }
-
-    await db.updateDocument(
-      'recipes',
-      recipeId,
-      {
-        cookingLayout,
-        normalizationStatus: 'complete',
-        normalizedAt,
-        normalizationClaimedAt: null,
-        normalizationError: null,
-        ...backfills,
-      },
-      { deleteNulls: true },
-    )
-
-    const baseRecipe: RecipeDoc = { ...recipe }
-    delete baseRecipe.normalizationClaimedAt
-    delete baseRecipe.normalizationError
-    const updatedRecipe: RecipeDoc = {
-      ...baseRecipe,
-      ...(hasExistingSourceText ? {} : sourceText ? { sourceText } : {}),
-      ...backfills,
-      cookingLayout,
-      normalizationStatus: 'complete',
-      normalizedAt,
-    }
-
-    await updateIndexEntryNonFatal(db, familyId, recipeId, updatedRecipe, normalizedAt)
+      ) {
+        backfills.prepTime = cookingLayout.activeMinutes
+      }
+      if (
+        (typeof latest.cookTime !== 'number' || !Number.isFinite(latest.cookTime)) &&
+        cookingLayout.totalMinutes !== undefined
+      ) {
+        backfills.cookTime =
+          cookingLayout.activeMinutes !== undefined
+            ? Math.max(0, cookingLayout.totalMinutes - cookingLayout.activeMinutes)
+            : cookingLayout.totalMinutes
+      }
+      return { cookingLayout, normalizationStatus: 'complete', normalizedAt, ...backfills }
+    })
 
     return {
       status: 200,
-      body: { recipe: updatedRecipe, status: 'complete' },
+      body: { recipe: saved, status: 'complete' },
     }
   } catch (err) {
     console.error(`[normalize-recipe] Failed to normalize recipe ${recipeId}:`, err)
@@ -394,29 +423,13 @@ export async function normalizeRecipeForHousehold(params: {
     const userMessage = toUserErrorMessage(err)
     const failedAt = nowFn().toISOString()
 
-    await db
-      .updateDocument(
-        'recipes',
-        recipeId,
-        {
-          normalizationStatus: 'error',
-          normalizationError: userMessage,
-          normalizationClaimedAt: null,
-        },
-        { deleteNulls: true },
-      )
-      .catch((writeErr) => {
-        console.error(`[normalize-recipe] Failed to persist error state for ${recipeId}:`, writeErr)
-      })
-
-    const errorSnapshot: RecipeDoc = {
-      ...recipe,
-      ...(hasExistingSourceText ? {} : sourceText ? { sourceText } : {}),
-      normalizationStatus: 'error',
-      normalizationError: userMessage,
-    }
-    delete errorSnapshot.normalizationClaimedAt
-    await updateIndexEntryNonFatal(db, familyId, recipeId, errorSnapshot, failedAt)
+    await finishNormalization(db, familyId, recipeId, failedAt, (latest) =>
+      wasEditedMeanwhile(latest)
+        ? { normalizationStatus: 'idle' }
+        : { normalizationStatus: 'error', normalizationError: userMessage },
+    ).catch((writeErr) => {
+      console.error(`[normalize-recipe] Failed to persist error state for ${recipeId}:`, writeErr)
+    })
 
     return {
       status: timedOut ? 504 : 502,
