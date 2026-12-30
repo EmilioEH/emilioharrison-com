@@ -473,7 +473,7 @@
                 >
                   <span class="text-right">{item.amountText}</span>
                   <span class="min-w-0 break-words">
-                    <strong>{item.name}</strong>{#if item.prep}<span class="aside">, {item.prep}</span>{/if}{#if item.note}<span class="aside">{' '}({item.note})</span>{/if}{#if item.isOptional}<span class="aside">{' '}(optional)</span>{/if}{#if item.grams !== null}{' '}<span class="aside ml-1 whitespace-nowrap">{item.grams} g</span>{/if}
+                    <strong>{item.name}</strong>{#if item.prep}<span class="aside">, {item.prep}</span>{/if}{#if item.note}<span class="aside">{' '}({item.note})</span>{/if}{#if item.isOptional}<span class="aside">{' '}(optional)</span>{/if}{#if item.grams !== null}{' '}<span class="aside">{item.grams}&nbsp;g</span>{/if}
                   </span>
                 </button>
               </li>
