@@ -4,7 +4,7 @@
 [WebServer]       2 │   "extends": "./.svelte-kit/tsconfig.json",
 [WebServer]         ╵              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 [WebServer] 
-[WebServer] [33m10:04:20 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] [33m10:27:49 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
 [WebServer] https://svelte.dev/e/const_tag_deprecated[39m
 [WebServer] 46: 
 [WebServer] 47: {#if constructors[1]}
@@ -12,7 +12,7 @@
 [WebServer]                                           ^
 [WebServer] 49:               <!-- svelte-ignore binding_property_non_reactive -->
 [WebServer] 50:               <Pyramid_0 bind:this={components[0]} data={data_0} {form} params={page.params}>
-[WebServer] [33m10:04:20 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] [33m10:27:49 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
 [WebServer] https://svelte.dev/e/const_tag_deprecated[39m
 [WebServer] 54: 
 [WebServer] 55: {:else}
@@ -23,7 +23,7 @@
 [WebServer] Browserslist: browsers data (caniuse-lite) is 12 months old. Please run:
 [WebServer]   npx update-browserslist-db@latest
 [WebServer]   Why you should do it regularly: https://github.com/browserslist/update-db#readme
-[WebServer] [33m10:04:25 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] [33m10:27:52 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
 [WebServer] https://svelte.dev/e/const_tag_deprecated[39m
 [WebServer] 46: 
 [WebServer] 47: {#if constructors[1]}
@@ -31,7 +31,7 @@
 [WebServer]                                           ^
 [WebServer] 49:               <!-- svelte-ignore binding_property_non_reactive -->
 [WebServer] 50:               <Pyramid_0 bind:this={components[0]} data={data_0} {form} params={page.params}>
-[WebServer] [33m10:04:25 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] [33m10:27:52 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
 [WebServer] https://svelte.dev/e/const_tag_deprecated[39m
 [WebServer] 54: 
 [WebServer] 55: {:else}
@@ -52,15 +52,15 @@
 
 Running 10 tests using 1 worker
 
-  ✓   1 [desktop-chromium] › tests/e2e/plan-and-shop-loop.spec.ts:5:3 › Plan and Shop core loop › plans two meals (pin Tue, scale 2x), merges groceries across weight/volume/each, sweeps pantry, checks off, adds manual staple, and subtracts cooked meal cleanly (2.1s)
-  ✓   2 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:75:3 › Recipes library & cook flow › filters library by search, Active Time, Equipment, and Dietary Exclusions (1.5s)
-  ✓   3 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:148:3 › Recipes library & cook flow › cooking from a recipe: photos, people, crossing off, original, family note and answer (2.0s)
-  ✓   4 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:240:3 › Recipes library & cook flow › the number of people is saved with a planned dinner, and Back returns to where she was (659ms)
-  ✓   5 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:264:3 › Recipes library & cook flow › asks the phone to keep the screen on, and lets go when the recipe closes (425ms)
-  ✓   6 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:286:3 › Recipes library & cook flow › Original recipe drawer light-dismisses via backdrop click and Escape when closedBy is undefined (Safari fallback) (1.5s)
-  ✓   7 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:324:3 › Recipes library & cook flow › legacy un-normalized recipe renders immediately with a way to format it (1.0s)
-  ✓   8 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:350:3 › Recipes library & cook flow › narrow mobile viewport (390x844) reveals sticky Ingredients ↑ jump-pill and scrolls back to Gather (796ms)
-  ✓   9 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:401:3 › Recipes library & cook flow › narrow mobile viewport (360x800) keeps CaptureDialog and OriginalTextDrawer unclipped with zero horizontal scroll (1.1s)
-  ✓  10 [desktop-chromium] › tests/e2e/settings-and-theme.spec.ts:5:3 › Household Settings, theme switching, aisle order, and dietary exclusions › toggles Light / Dark / System color-scheme meta, reorders aisles live in Shop, and flags custom dietary exclusion in Library (2.4s)
+  ✓   1 [desktop-chromium] › tests/e2e/plan-and-shop-loop.spec.ts:5:3 › Plan and Shop core loop › plans two meals (pin Tue, scale 2x), merges groceries across weight/volume/each, sweeps pantry, checks off, adds manual staple, and subtracts cooked meal cleanly (1.8s)
+  ✓   2 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:75:3 › Recipes library & cook flow › filters library by search, Active Time, Equipment, and Dietary Exclusions (1.3s)
+  ✓   3 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:148:3 › Recipes library & cook flow › cooking from a recipe: photos, people, crossing off, original, family note and answer (1.6s)
+  ✓   4 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:240:3 › Recipes library & cook flow › the number of people is saved with a planned dinner, and Back returns to where she was (703ms)
+  ✓   5 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:264:3 › Recipes library & cook flow › asks the phone to keep the screen on, and lets go when the recipe closes (316ms)
+  ✓   6 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:286:3 › Recipes library & cook flow › Original recipe drawer light-dismisses via backdrop click and Escape when closedBy is undefined (Safari fallback) (1.3s)
+  ✓   7 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:324:3 › Recipes library & cook flow › legacy un-normalized recipe renders immediately with a way to format it (329ms)
+  ✓   8 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:350:3 › Recipes library & cook flow › narrow mobile viewport (390x844) reveals sticky Ingredients ↑ jump-pill and scrolls back to Gather (637ms)
+  ✓   9 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:401:3 › Recipes library & cook flow › narrow mobile viewport (360x800) keeps CaptureDialog and OriginalTextDrawer unclipped with zero horizontal scroll (920ms)
+  ✓  10 [desktop-chromium] › tests/e2e/settings-and-theme.spec.ts:5:3 › Household Settings, theme switching, aisle order, and dietary exclusions › toggles Light / Dark / System color-scheme meta, reorders aisles live in Shop, and flags custom dietary exclusion in Library (2.1s)
 
-  10 passed (29.6s)
+  10 passed (23.5s)
