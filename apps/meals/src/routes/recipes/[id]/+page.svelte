@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { base } from '$app/paths'
   import { page } from '$app/state'
   import type { RecipeDoc } from '@emilio/culinary'
@@ -29,7 +30,8 @@
 
     loading = true
     error = null
-    if (recipe?.id !== id) recipe = null
+    // Not a dependency: every live update would otherwise start the subscription again.
+    if (untrack(() => recipe?.id) !== id) recipe = null
     const unsub = getMealsBackend().subscribeRecipe(
       id,
       (doc) => {

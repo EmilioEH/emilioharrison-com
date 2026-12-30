@@ -62,6 +62,16 @@ async function assertStickyGatherAfterDialog(page: Page) {
 }
 
 test.describe('Recipes library & cook flow', () => {
+  // A screen can look right while it is stuck redrawing itself, so any error on the page fails.
+  let pageErrors: string[] = []
+  test.beforeEach(({ page }) => {
+    pageErrors = []
+    page.on('pageerror', (error) => pageErrors.push(error.message))
+  })
+  test.afterEach(() => {
+    expect(pageErrors).toEqual([])
+  })
+
   test('filters library by search, Active Time, Equipment, and Dietary Exclusions', async ({
     page,
   }) => {
