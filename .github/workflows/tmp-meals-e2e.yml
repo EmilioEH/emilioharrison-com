@@ -1,0 +1,26 @@
+# Temporary: runs the Our Table browser tests on this scratch branch only. Never merged.
+name: tmp-meals-e2e
+on:
+  push:
+    branches: [claude/our-table-top-five-e2e]
+permissions:
+  contents: read
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [desktop-chromium, mobile-webkit]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm --prefix apps/meals run test:e2e -- --project=${{ matrix.project }}
