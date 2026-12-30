@@ -331,7 +331,13 @@ describe('generateStoreGroceryList', () => {
     expect(promptUserText).toContain('1 cup carrots, diced')
     expect(promptUserText).toContain('4 tbsp fresh flat-leaf parsley')
 
-    expect(items).toHaveLength(3)
+    // Gemini's answer left four foods off. They are added back in the recipes' own amounts.
+    expect(items.slice(3).map((i) => `${i.amountText} ${i.displayName}`)).toEqual([
+      '1 cup celery',
+      '2 sprigs fresh thyme',
+      '4 tbsp white or yellow onion',
+      '12 cups chicken broth',
+    ])
     const carrots = items.find((i) => i.key === 'carrot')
     expect(carrots?.amountText).toBe('2')
     expect(carrots?.displayName).toBe('carrots')

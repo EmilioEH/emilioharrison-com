@@ -1,5 +1,6 @@
 import type { GoogleGenAI, Schema } from '@google/genai'
 import { DEFAULT_AISLE_ORDER, classifyAisle } from './aisles'
+import { addMissingIngredients } from './grocery-coverage'
 import { usableGroceryItems } from './grocery-items'
 import { ingredientKey, singularize } from './ingredient-names'
 import { amountMeasure, parseIngredientLine } from './ingredient-parse'
@@ -867,7 +868,7 @@ async function runSingleAttempt(
 /**
  * Analyzes all uncooked planned recipes with Gemini and converts their scaled ingredients into
  * common grocery-store purchasable units, then runs deterministic cleanup and maps to Our Table
- * `GroceryItem[]`.
+ * `GroceryItem[]`. Any ingredient the AI left off is added back in the recipe's own amounts.
  */
 export async function generateStoreGroceryList(
   gemini: GoogleGenAI,
@@ -890,10 +891,11 @@ export async function generateStoreGroceryList(
     })
     lastRows = tidyGeneratedStoreRows(rawIngredients)
     if (lastRows.length > 0) {
-      return storeRowsToGroceryItems(lastRows, {
+      const items = storeRowsToGroceryItems(lastRows, {
         householdStaples: opts.householdStaples,
         planSignature: opts.planSignature,
       })
+      return addMissingIngredients(items, meals, opts)
     }
   }
 

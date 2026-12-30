@@ -75,7 +75,7 @@ function legacyCategoryLookup(recipe: RecipeDoc): Map<string, string> {
   return byKey
 }
 
-function extractItemsForRecipe(recipe: RecipeDoc): Array<{ item: IngredientItem; legacyCategory?: string }> {
+export function extractItemsForRecipe(recipe: RecipeDoc): Array<{ item: IngredientItem; legacyCategory?: string }> {
   if (recipe.cookingLayout && recipe.cookingLayout.ingredientGroups.length > 0) {
     return recipe.cookingLayout.ingredientGroups.flatMap((group) =>
       group.items.map((item) => ({ item })),

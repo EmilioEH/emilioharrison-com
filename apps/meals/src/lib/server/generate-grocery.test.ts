@@ -467,4 +467,56 @@ describe('generateGroceryForHousehold', () => {
       'yellow onion',
     ])
   })
+
+  it('puts food back on the list when the AI leaves it off', async () => {
+    const plan: WeeklyPlanDoc = {
+      weekStartDate: WEEK_ID,
+      updatedAt: '2026-12-21T10:00:00.000Z',
+      meals: [
+        {
+          recipeId: 'soup-1',
+          day: null,
+          servingsMultiplier: 2,
+          isCooked: false,
+          addedAt: '2026-12-21T10:00:00.000Z',
+        },
+      ],
+    }
+    const { db, store } = makeFakeDb({
+      [`families/${FAMILY_ID}/weeklyPlans/${WEEK_ID}`]: plan,
+      'recipes/soup-1': soupRecipe,
+    })
+    const onlyCarrots = {
+      ingredients: [
+        {
+          name: 'carrots',
+          purchaseAmount: 2,
+          purchaseUnit: 'whole',
+          aisle: 'Produce',
+          sources: [
+            { recipeId: 'soup-1', recipeTitle: soupRecipe.title, originalAmount: '1 cup carrots, diced' },
+          ],
+        },
+      ],
+    }
+
+    const request = {
+      db,
+      familyId: FAMILY_ID,
+      weekStartDate: WEEK_ID,
+      geminiApiKey: 'test-key',
+      createGemini: async () =>
+        ({
+          models: { generateContent: async () => ({ text: JSON.stringify(onlyCarrots) }) },
+        }) as unknown as GoogleGenAI,
+    }
+    expect((await generateGroceryForHousehold(request)).status).toBe(200)
+
+    const saved = store.get(`families/${FAMILY_ID}/groceryLists/${WEEK_ID}`) as GroceryListDoc
+    expect(
+      Object.values(saved.itemsByKey).map((i) => `${i.amountText} ${i.displayName}`).sort(),
+    ).toEqual(['1 cup celery', '2 carrots', '2 sprigs fresh thyme'])
+    // The completed list counts as up to date, so opening Shop again doesn't rebuild it.
+    expect((await generateGroceryForHousehold(request)).body).toMatchObject({ status: 'fresh' })
+  })
 })
