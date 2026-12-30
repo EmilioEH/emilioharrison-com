@@ -130,7 +130,7 @@ for (const [size, [width, height]] of Object.entries(SIZES)) {
         }
         })
         await part('14', async () => {
-          await btn('Settings').click(); await snap('settings'); await page.locator('dialog[open]').evaluate((d) => { for (const e of [d, ...d.querySelectorAll('*')]) if (e.scrollHeight > e.clientHeight + 40 && getComputedStyle(e).overflowY !== 'visible') e.scrollTop = 700 }); await snap('settings-mid'); await btn('Close').click()
+          await btn('Settings').click(); await snap('settings'); await page.locator('dialog[open]').evaluate((d) => { for (const e of [d, ...d.querySelectorAll('*')]) if (e.scrollHeight > e.clientHeight + 40 && getComputedStyle(e).overflowY === 'auto') e.scrollTop = 700 }); await snap('settings-mid'); await btn('Close').click()
         })
         await part('15', async () => {
           await tab('Recipes'); await page.getByRole('link', { name: /Nana’s/ }).click(); await h1('Nana’s White Bean Chili'); await page.getByRole('link', { name: 'Edit', exact: true }).click(); await page.locator('#edit-title').waitFor(); await snap('edit')
