@@ -7,5 +7,14 @@
   "time": "false",
   "scroll": 251
  },
- "afterVisitingPlan": "false"
+ "afterVisitingPlan": "false",
+ "recipesMentionsWeek": false,
+ "salmonWentToNextWeek": true,
+ "drawerButtonsAboveList": 16,
+ "drawerFirstResultY": 454,
+ "drawerHasTags": false,
+ "drawerFilterStaysAfterAdd": "true",
+ "drawerNamesPlanned": "Add to Lineup\nJan 4 – Jan 10 · 2 planned\n\n",
+ "drawerFiltersVisibleAfterScroll": false,
+ "drawerFilterAfterReopen": "true"
 }
