@@ -239,6 +239,22 @@ describe('recipe-mutations', () => {
     expect(indexDoc?.recipes[created.id]?.title).toBe('Roasted Carrots with Dill')
   })
 
+  it('raises the total time when the new hands-on time is longer', async () => {
+    const created = await createManualRecipe({
+      backend: createMockBackend(),
+      familyId: TEST_FAMILY_ID,
+      createdBy: TEST_USER.id,
+      title: 'Simple Garlic Toast',
+      activeMinutes: 30,
+      totalMinutes: 20,
+      equipment: [],
+      tags: [],
+      ingredientGroups: [{ label: 'Toast', items: [{ name: 'bread', amount: '2 slices' }] }],
+      stepPhases: [{ title: 'Method', steps: [{ leadIn: '', markup: 'Toast the bread.' }] }],
+    })
+    expect(toRenderableRecipe(created, 1).totalMinutes).toBe(30)
+  })
+
   it('creates a manual recipe with idle status and structured cookingLayout', async () => {
     const backend = createMockBackend()
     const created = await createManualRecipe({

@@ -76,7 +76,7 @@
 </script>
 
 {#snippet buttons()}
-  <div class="grid grid-cols-[130px_minmax(0,1fr)] gap-2.5">
+  <div class="grid grid-cols-[auto_minmax(0,1fr)] gap-2.5 whitespace-nowrap">
     <button
       type="button"
       class="btn-second !min-h-[54px]"

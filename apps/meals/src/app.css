@@ -216,6 +216,18 @@
     @apply py-[11px];
   }
 
+  /* The phone's own grey menu box doesn't fit here, so the arrow is drawn. */
+  select.field {
+    @apply appearance-none pr-10;
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+      linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position:
+      right 20px center,
+      right 14px center;
+    background-size: 6px 6px;
+    background-repeat: no-repeat;
+  }
+
   .field-label {
     @apply mb-1.5 block text-[16px] font-bold leading-snug text-heading;
   }

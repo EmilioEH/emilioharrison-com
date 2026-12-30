@@ -103,7 +103,7 @@
       </select>
     </div>
     <p role="status" class="min-h-[1.5em] text-[16px] text-muted">
-      {added ? `${added} is on the list. Add another, or tap Done.` : ''}
+      {added ? `Added ${added}. Add another, or tap Done.` : ''}
     </p>
     <div class="grid grid-cols-[130px_minmax(0,1fr)] gap-2.5">
       <button type="button" class="btn-second !min-h-[54px]" onclick={() => (open = false)}>

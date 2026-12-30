@@ -100,7 +100,7 @@ test.describe('Plan and Shop core loop', () => {
     const add = page.getByRole('dialog', { name: 'Add an item' })
     await add.getByLabel('What do you need?').fill('paper towels')
     await add.getByRole('button', { name: 'Add to the list' }).click()
-    await expect(add.getByRole('status')).toContainText('is on the list')
+    await expect(add.getByRole('status')).toContainText('Added paper towels')
     await add.getByRole('button', { name: 'Done' }).click()
     await expect(page.getByRole('button', { name: /^paper towels/i })).toBeVisible()
 

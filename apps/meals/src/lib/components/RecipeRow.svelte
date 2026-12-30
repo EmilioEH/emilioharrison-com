@@ -57,7 +57,9 @@
     <div class="min-w-0 flex-1">
       <h2 class="break-words text-[20px] font-semibold leading-[1.18]">{entry.title}</h2>
       <p class="mt-[3px] text-[15.5px] leading-snug text-muted">
-        {[entry.protein, time].filter(Boolean).join(' · ') || 'No time saved'}
+        {entry.protein ? `${entry.protein}${time ? ' · ' : ''}` : ''}<span class="whitespace-nowrap"
+          >{time || (entry.protein ? '' : 'No time saved')}</span
+        >
       </p>
       {#if formatting}
         <p class="text-[15.5px] leading-snug text-muted">Being put in your format…</p>

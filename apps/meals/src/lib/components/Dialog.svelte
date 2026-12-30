@@ -43,6 +43,8 @@
     if (!el) return
     if (open && !el.open) {
       el.showModal()
+      // The browser would start on the first button and draw a ring around it.
+      el.focus()
     } else if (!open && el.open) {
       el.close()
     }
@@ -87,6 +89,7 @@
 
 <dialog
   bind:this={dialogEl}
+  tabindex="-1"
   class="meals-dialog meals-dialog--{variant}"
   closedby={closedBy}
   aria-labelledby={titleId}
@@ -164,6 +167,7 @@
     background-color: var(--bg-canvas);
     color: var(--ink-body);
     overflow: hidden;
+    outline: none;
   }
 
   .meals-dialog[open] {
@@ -198,11 +202,13 @@
     max-height: 100dvh;
   }
 
+  /* Held by its bottom edge only: Safari stretches a dialog that is held at the top too. */
   .meals-dialog--sheet {
-    margin: auto 0 0;
+    inset: auto 0 0;
+    margin: 0;
     width: 100%;
     max-width: 100%;
-    height: fit-content;
+    height: auto;
     max-height: calc(100dvh - 3rem);
     border-top: 3px solid var(--edge);
     border-radius: 22px 22px 0 0;
@@ -220,6 +226,12 @@
       width: 35rem;
       border: 1.5px solid var(--edge);
       border-radius: 22px;
+    }
+
+    .meals-dialog--sheet {
+      inset: 50% auto auto 50%;
+      margin: 0;
+      translate: -50% -50%;
     }
 
     .meals-dialog--screen {
