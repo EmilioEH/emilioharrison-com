@@ -369,7 +369,7 @@
 
       <section
         aria-label="Time and servings"
-        class="mt-2 grid grid-cols-[minmax(0,1fr)_132px_minmax(0,1fr)] border-y border-gold py-[11px] text-center min-[680px]:max-w-md"
+        class="mt-2 grid grid-cols-[minmax(0,1fr)_9.25rem_minmax(0,1fr)] border-y border-gold py-[11px] text-center min-[680px]:max-w-md"
       >
         <div>
           <p class="text-[15px] leading-snug text-muted">Hands-on</p>
@@ -468,7 +468,7 @@
                 <button
                   type="button"
                   aria-pressed={crossedIngredients.has(ingredientMark(item))}
-                  class="row grid-cols-[78px_minmax(0,1fr)] gap-3.5 py-[10.5px] text-[18px] leading-[1.35]"
+                  class="row grid-cols-[84px_minmax(0,1fr)] gap-3 py-[10.5px] text-[18px] leading-[1.35]"
                   onclick={() => toggle(crossedIngredients, ingredientMark(item))}
                 >
                   <span class="text-right">{item.amountText}</span>
