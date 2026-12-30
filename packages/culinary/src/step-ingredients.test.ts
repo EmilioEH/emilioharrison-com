@@ -144,6 +144,18 @@ describe('listStepIngredients', () => {
     ])
   })
 
+  it('knows the endings people leave out, but not when that changes the food', () => {
+    const steps = read(
+      [
+        { name: 'Parmesan cheese' },
+        { name: 'Thai basil leaves', quantity: 0.25, unit: 'cup' },
+        { name: 'cream cheese', quantity: 4, unit: 'oz' },
+      ],
+      ['Stir in the cream.', 'Top with Parmesan and basil.'],
+    )
+    expect(steps.map((s) => s.uses)).toEqual([[], ['Parmesan cheese / all', 'Thai basil leaves / all']])
+  })
+
   it('stays quiet when a word could mean two different foods or none of them', () => {
     const steps = read(
       [

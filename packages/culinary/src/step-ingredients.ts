@@ -48,6 +48,9 @@ const VAGUE_ENDINGS = new Set(
   ).split(' '),
 )
 
+/** Endings people drop: "Parmesan cheese", "vanilla extract", "basil leaves" (made singular). */
+const LEFT_UNSAID = new Set(['cheese', 'extract', 'leave'])
+
 /** "butter sauce" is not butter, and "garlic powder" is not garlic. */
 const CHANGES_THE_FOOD = new Set(
   (
@@ -164,7 +167,8 @@ function readIngredient(source: StepIngredientSource): Ingredient {
     let core = name
     while (
       core.length > 1 &&
-      (UNIT_WORDS.has(core[core.length - 1]) || core[core.length - 1] === 'extract')
+      !name.join(' ').endsWith('cream cheese') &&
+      (UNIT_WORDS.has(core[core.length - 1]) || LEFT_UNSAID.has(core[core.length - 1]))
     ) {
       core = core.slice(0, -1)
       add(core, 2)

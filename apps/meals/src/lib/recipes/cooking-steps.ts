@@ -135,7 +135,7 @@ export function buildCookingPhases(view: RenderableRecipe, recipe: RecipeDoc): C
         ingredients: reading.uses.map((use) => ({
           id: items[use.ingredient].id,
           amount: amountFor(use, items[use.ingredient], scale),
-          name: items[use.ingredient].name,
+          name: items[use.ingredient].name.split(',')[0],
         })),
       }
     }),
