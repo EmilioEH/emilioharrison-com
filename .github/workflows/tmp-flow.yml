@@ -1,0 +1,23 @@
+# Temporary: walks the planning flow on this scratch branch only. Never merged.
+name: tmp-flow
+on:
+  push:
+    branches: [claude/our-table-design-shots]
+permissions:
+  contents: write
+jobs:
+  flow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps webkit
+      - run: cd apps/meals && npx playwright test -c playwright.shots.config.ts --project=phone flow
+      - if: always()
+        run: |
+          git config user.name "Claude"; git config user.email "noreply@anthropic.com"
+          git add -f flow || true
+          git commit --no-verify -m "[CF-Pages-Skip] Temporary planning-flow pictures [skip ci]"; git pull -q --rebase -X theirs; git push || echo nothing
