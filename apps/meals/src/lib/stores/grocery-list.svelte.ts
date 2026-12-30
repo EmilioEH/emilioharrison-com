@@ -1,6 +1,7 @@
 import {
   classifyAisle,
   ingredientKey,
+  usableGroceryItems,
   type GroceryItem,
   type GroceryListDoc,
   type PlannedMeal,
@@ -75,7 +76,7 @@ export function createGroceryListStore(
       activeFamilyId,
       weekStartDate,
       (doc) => {
-        list = doc
+        list = doc ? { ...doc, itemsByKey: usableGroceryItems(doc.itemsByKey) } : null
         loading = false
       },
       (err) => {

@@ -52,6 +52,7 @@ export {
   formatStepMarkup,
   scaleStepSegments,
 } from './cooking-layout'
+export { usableGroceryItems } from './grocery-items'
 export { consolidateGroceryList, mergeGroceryItemsByKey } from './consolidate-grocery'
 export {
   computeGroceryPlanSignature,

@@ -12,7 +12,11 @@ import {
   createMockBackend,
   TEST_FAMILY_ID,
 } from '$lib/firebase/test-fixtures'
-import { buildGroceryPatch } from '$lib/recipes/grocery-sync'
+import {
+  buildGroceryPatch,
+  formatGrocerySources,
+  groupGroceryItemsByAisle,
+} from '$lib/recipes/grocery-sync'
 import { createGroceryListStore } from './grocery-list.svelte'
 import { createWeeklyPlanStore } from './weekly-plan.svelte'
 
@@ -324,5 +328,33 @@ describe('weeklyPlanStore serialized mutations', () => {
     const week2Meals = await store.addMeal('recipe-legacy')
     expect(week2Meals.map((m) => m.recipeId)).toEqual(['recipe-legacy'])
     expect(savedCalls[1]).toEqual({ weekId: week2, recipeIds: ['recipe-legacy'] })
+  })
+})
+
+describe('groceryListStore after a late check mark', () => {
+  it('still shows the week, without the nameless row', () => {
+    const weekId = '2026-12-21'
+    const store = createGroceryListStore(() => ({
+      ...createMockBackend(),
+      subscribeGroceryList(_familyId, _weekId, onNext) {
+        onNext({
+          weekStartDate: weekId,
+          updatedAt: '2026-12-21T12:00:00.000Z',
+          itemsByKey: {
+            carrot: { key: 'carrot', displayName: 'carrots', aisle: 'Produce' },
+            onion: { isChecked: true, updatedAt: '2026-12-21T12:00:00.000Z' },
+          } as unknown as GroceryListDoc['itemsByKey'],
+        })
+        return () => {}
+      },
+    }))
+    store.bind(TEST_FAMILY_ID, weekId)
+
+    const groups = groupGroceryItemsByAisle(store.items, ['Produce', 'Other'])
+    expect(groups).toHaveLength(1)
+    expect(groups[0].items.map((i) => [i.displayName, formatGrocerySources(i)])).toEqual([
+      ['carrots', ''],
+    ])
+    expect(Object.keys(store.list!.itemsByKey)).toEqual(['carrot'])
   })
 })

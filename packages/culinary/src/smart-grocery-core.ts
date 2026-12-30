@@ -1,5 +1,6 @@
 import type { GoogleGenAI, Schema } from '@google/genai'
 import { DEFAULT_AISLE_ORDER, classifyAisle } from './aisles'
+import { usableGroceryItems } from './grocery-items'
 import { ingredientKey, singularize } from './ingredient-names'
 import { amountMeasure, parseIngredientLine } from './ingredient-parse'
 import { GEMINI_TEXT_MODEL } from './normalize-recipe-core'
@@ -451,7 +452,7 @@ export function isGroceryListFreshForPlan(
   itemsByKey: Record<string, GroceryItem> | undefined,
   expectedSignature: string,
 ): boolean {
-  const derived = Object.values(itemsByKey ?? {}).filter(
+  const derived = Object.values(usableGroceryItems(itemsByKey)).filter(
     (item) => !item.isManual && !item.key.startsWith('manual:'),
   )
   if (expectedSignature === 'empty') {

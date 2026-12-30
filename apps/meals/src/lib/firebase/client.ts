@@ -15,6 +15,7 @@ import {
   where,
   type Firestore,
 } from 'firebase/firestore'
+import { usableGroceryItems } from '@emilio/culinary'
 import type {
   GroceryItem,
   GroceryListDoc,
@@ -752,7 +753,7 @@ export function buildGroceryUpdateArgs(
   existingItemsByKey: Record<string, GroceryItem> | undefined,
   patch: GroceryPatch,
 ): Array<[FieldPath, unknown]> {
-  const existing = existingItemsByKey ?? {}
+  const existing = usableGroceryItems(existingItemsByKey)
   const removedKeys = new Set(patch.remove ?? [])
   const entries: Array<[FieldPath, unknown]> = []
 

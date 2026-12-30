@@ -407,4 +407,64 @@ describe('generateGroceryForHousehold', () => {
     })
     expect(timeoutRes.status).toBe(504)
   })
+
+  it('rebuilds the list and clears a nameless row left by a late check mark', async () => {
+    const plan: WeeklyPlanDoc = {
+      weekStartDate: WEEK_ID,
+      updatedAt: '2026-12-21T10:00:00.000Z',
+      meals: [
+        {
+          recipeId: 'soup-1',
+          day: null,
+          servingsMultiplier: 1,
+          isCooked: false,
+          addedAt: '2026-12-21T10:00:00.000Z',
+        },
+      ],
+    }
+    const { db, store } = makeFakeDb({
+      [`families/${FAMILY_ID}/weeklyPlans/${WEEK_ID}`]: plan,
+      [`families/${FAMILY_ID}/groceryLists/${WEEK_ID}`]: {
+        weekStartDate: WEEK_ID,
+        updatedAt: '2026-12-21T10:05:00.000Z',
+        itemsByKey: {
+          'yellow onion': { isChecked: true, updatedAt: '2026-12-21T10:06:00.000Z' },
+          'manual:gone': { isChecked: true, updatedAt: '2026-12-21T10:06:00.000Z' },
+          'manual:milk': { key: 'manual:milk', displayName: 'Milk', isManual: true },
+        },
+      },
+      'recipes/soup-1': soupRecipe,
+    })
+
+    const res = await generateGroceryForHousehold({
+      db,
+      familyId: FAMILY_ID,
+      weekStartDate: WEEK_ID,
+      geminiApiKey: 'test-key',
+      createGemini: async () => ({}) as GoogleGenAI,
+      generateCore: async () => [
+        {
+          key: 'yellow onion',
+          name: 'yellow onion',
+          displayName: 'yellow onion',
+          aisle: 'Produce',
+          amountText: '1',
+          sourceRecipeIds: ['soup-1'],
+          sourceBreakdown: [],
+          isPantryStaple: false,
+          pantrySweepReviewed: false,
+          isPantrySkipped: false,
+          isChecked: false,
+          isManual: false,
+        },
+      ],
+    })
+
+    expect(res.status).toBe(200)
+    const saved = store.get(`families/${FAMILY_ID}/groceryLists/${WEEK_ID}`) as GroceryListDoc
+    expect(Object.values(saved.itemsByKey).map((i) => i.displayName).sort()).toEqual([
+      'Milk',
+      'yellow onion',
+    ])
+  })
 })

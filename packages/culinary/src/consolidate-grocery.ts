@@ -1,4 +1,5 @@
 import { DEFAULT_AISLE_ORDER, classifyAisle } from './aisles'
+import { usableGroceryItems } from './grocery-items'
 import { ingredientKey } from './ingredient-names'
 import { amountMeasure } from './ingredient-parse'
 import { isPantryStapleItem } from './pantry-staples'
@@ -496,6 +497,7 @@ function itemsEqual(a: GroceryItem, b: GroceryItem): boolean {
  * Merges freshly derived grocery items into the previously persisted map without losing shopper
  * work: preserves `manual:*` rows, pantry-sweep decisions, and valid check-offs. When an already-
  * checked item's needed quantity grows, resets `isChecked: false` and sets `addedDeltaText`.
+ * Rows without a name (see `usableGroceryItems`) are cleaned out.
  */
 export function mergeGroceryItemsByKey(
   previous: Record<string, GroceryItem> | undefined,
@@ -505,7 +507,7 @@ export function mergeGroceryItemsByKey(
   changedKeys: string[]
   removedKeys: string[]
 } {
-  const prev = previous ?? {}
+  const prev = usableGroceryItems(previous)
   const nextItemsByKey: Record<string, GroceryItem> = {}
   const changedKeys: string[] = []
   const removedKeys: string[] = []
@@ -517,9 +519,7 @@ export function mergeGroceryItemsByKey(
     }
   }
 
-  const derivedKeys = new Set<string>()
   for (const item of derived) {
-    derivedKeys.add(item.key)
     const prevItem = prev[item.key]
 
     if (!prevItem) {
@@ -554,10 +554,8 @@ export function mergeGroceryItemsByKey(
     }
   }
 
-  for (const [key, item] of Object.entries(prev)) {
-    if (!key.startsWith('manual:') && !item.isManual && !derivedKeys.has(key)) {
-      removedKeys.push(key)
-    }
+  for (const key of Object.keys(previous ?? {})) {
+    if (!(key in nextItemsByKey)) removedKeys.push(key)
   }
 
   return { nextItemsByKey, changedKeys, removedKeys }
