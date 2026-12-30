@@ -137,7 +137,9 @@
         {#if dinner.note.length > 0}
           <span class="mt-[3px] block text-[15.5px] leading-snug text-muted">
             {#each dinner.note as part, index (index)}
-              {index > 0 ? '· ' : ''}<span class="whitespace-nowrap">{part}</span>
+              {index > 0 ? ' ' : ''}<span class="whitespace-nowrap"
+                >{part}{index < dinner.note.length - 1 ? ' ·' : ''}</span
+              >
             {/each}
           </span>
         {/if}
