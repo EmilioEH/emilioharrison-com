@@ -217,14 +217,12 @@ describe('groceryListStore loading & week-mismatch guards', () => {
 })
 
 describe('weeklyPlanStore serialized mutations', () => {
-  it('serializes rapid consecutive edits against optimistic state so no meal edits are dropped', async () => {
+  it('serializes rapid consecutive edits so no meal edits are dropped', async () => {
     const baseBackend = createMockBackend()
     const weekId = '2026-12-21'
     let planListener: ((doc: WeeklyPlanDoc | null) => void) | null = null
-    const saveGates: Array<{
-      meals: PlannedMeal[]
-      gate: ReturnType<typeof deferred<void>>
-    }> = []
+    let serverMeals: PlannedMeal[] = []
+    const saveGates: Array<ReturnType<typeof deferred<void>>> = []
 
     const asyncBackend: MealsBackend = {
       ...baseBackend,
@@ -235,10 +233,12 @@ describe('weeklyPlanStore serialized mutations', () => {
           planListener = null
         }
       },
-      saveWeeklyPlan(_familyId, _wId, meals) {
+      async updateWeeklyPlan(_familyId, _wId, change) {
         const gate = deferred<void>()
-        saveGates.push({ meals: structuredClone(meals), gate })
-        return gate.promise
+        saveGates.push(gate)
+        await gate.promise
+        serverMeals = change(serverMeals) ?? serverMeals
+        return structuredClone(serverMeals)
       },
     }
 
@@ -254,37 +254,25 @@ describe('weeklyPlanStore serialized mutations', () => {
     // Only the first write starts immediately (strictly serialized).
     await Promise.resolve()
     expect(saveGates).toHaveLength(1)
-    expect(saveGates[0].meals.map((m) => m.recipeId)).toEqual(['recipe-chicken'])
 
-    // Resolve save 1 WITHOUT firing onSnapshot yet — save 2 must still see recipe-chicken!
-    saveGates[0].gate.resolve()
+    saveGates[0].resolve()
     await p1
+    // The saved result shows at once, without waiting for onSnapshot.
+    expect(store.meals.map((m) => m.recipeId)).toEqual(['recipe-chicken'])
     await Promise.resolve()
 
     expect(saveGates).toHaveLength(2)
-    expect(saveGates[1].meals.map((m) => m.recipeId)).toEqual(['recipe-chicken', 'recipe-pasta'])
-
-    saveGates[1].gate.resolve()
-    await p2
+    saveGates[1].resolve()
+    expect((await p2).map((m) => m.recipeId)).toEqual(['recipe-chicken', 'recipe-pasta'])
     await Promise.resolve()
 
     expect(saveGates).toHaveLength(3)
-    expect(saveGates[2].meals.find((m) => m.recipeId === 'recipe-chicken')?.servingsMultiplier).toBe(
-      2,
-    )
-    expect(saveGates[2].meals.find((m) => m.recipeId === 'recipe-pasta')).toBeDefined()
-
-    saveGates[2].gate.resolve()
+    saveGates[2].resolve()
     await p3
     await Promise.resolve()
 
     expect(saveGates).toHaveLength(4)
-    expect(saveGates[3].meals.find((m) => m.recipeId === 'recipe-chicken')?.servingsMultiplier).toBe(
-      2,
-    )
-    expect(saveGates[3].meals.find((m) => m.recipeId === 'recipe-pasta')?.isCooked).toBe(true)
-
-    saveGates[3].gate.resolve()
+    saveGates[3].resolve()
     const finalMeals = await p4
     expect(finalMeals).toHaveLength(2)
     expect(finalMeals.find((m) => m.recipeId === 'recipe-chicken')?.servingsMultiplier).toBe(2)
@@ -308,13 +296,14 @@ describe('weeklyPlanStore serialized mutations', () => {
 
     const flakyBackend: MealsBackend = {
       ...baseBackend,
-      async saveWeeklyPlan(familyId, wId, meals) {
+      async updateWeeklyPlan(familyId, wId, change) {
         if (failNext) {
           failNext = false
           throw new Error('transient write failure')
         }
+        const meals = await baseBackend.updateWeeklyPlan(familyId, wId, change)
         savedCalls.push({ weekId: wId, recipeIds: meals.map((m) => m.recipeId) })
-        await baseBackend.saveWeeklyPlan(familyId, wId, meals)
+        return meals
       },
     }
 
@@ -326,7 +315,7 @@ describe('weeklyPlanStore serialized mutations', () => {
 
     await expect(pFail).rejects.toThrow('transient write failure')
     const recoveredMeals = await pRecover
-    // Because pFail rejected, pRecover started from persisted empty plan rather than failed optimistic state.
+    // Because pFail rejected, pRecover started from persisted empty plan rather than the failed edit.
     expect(recoveredMeals.map((m) => m.recipeId)).toEqual(['recipe-pasta'])
     expect(savedCalls).toEqual([{ weekId: week1, recipeIds: ['recipe-pasta'] }])
 
