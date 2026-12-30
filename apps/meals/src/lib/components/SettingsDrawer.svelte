@@ -38,7 +38,7 @@
   )
 
   const themeOptions: Array<{ value: ThemePreference; label: string }> = [
-    { value: 'system', label: 'Same as phone' },
+    { value: 'system', label: 'Match phone' },
     { value: 'light', label: 'Light' },
     { value: 'dark', label: 'Dark' },
   ]
@@ -249,9 +249,8 @@
 {/snippet}
 
 <Dialog bind:open title="Settings" subtitle={householdStore.family?.name} variant="drawer">
+  <p role="status" class={feedbackMessage ? 'alert-box mb-6' : 'sr-only'}>{feedbackMessage ?? ''}</p>
   <div class="space-y-7 pb-4 text-[17px]">
-    <p role="status" class={feedbackMessage ? 'alert-box' : 'sr-only'}>{feedbackMessage ?? ''}</p>
-
     <section aria-labelledby="settings-theme">
       <h2 id="settings-theme" class="mb-2.5 text-[22px] font-semibold leading-tight">Colors</h2>
       <Segmented

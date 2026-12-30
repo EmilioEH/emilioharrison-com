@@ -32,7 +32,7 @@ test.describe('Settings, theme switching, aisle order, and dietary exclusions', 
     await themeGroup.getByRole('button', { name: 'Dark', exact: true }).click()
     await expect.poll(getColorSchemeMeta).toBe('dark')
 
-    await themeGroup.getByRole('button', { name: 'Same as phone' }).click()
+    await themeGroup.getByRole('button', { name: 'Match phone' }).click()
     await expect.poll(getColorSchemeMeta).toBe('light dark')
 
     // 2. Add custom dietary exclusion ("cilantro")

@@ -14,7 +14,13 @@
   import Segmented from '$lib/components/Segmented.svelte'
   import { DAYS } from '$lib/recipes/days'
   import { shiftWeekIso } from '$lib/recipes/grocery-sync'
-  import { formatMinutesLabel, sanitizeImageUrl } from '$lib/recipes/recipe-view-model'
+  import { getMealsBackend } from '$lib/firebase/client'
+  import { peopleText } from '$lib/recipes/people'
+  import {
+    formatMinutesLabel,
+    sanitizeImageUrl,
+    toRenderableRecipe,
+  } from '$lib/recipes/recipe-view-model'
   import { weekDates, weekLabel } from '$lib/recipes/week-label'
   import { householdStore } from '$lib/stores/household.svelte'
   import { recipeIndexStore } from '$lib/stores/recipe-index.svelte'
@@ -35,6 +41,30 @@
   const problem = $derived(lateProblem ?? weeklyPlanStore.error)
   const openMeal = $derived(meals.find((meal) => meal.recipeId === openId))
 
+  // The plan saves "1¼ times the recipe". She chose a number of people, so that's what it should say.
+  const isScaled = (meal: PlannedMeal) => Math.abs(meal.servingsMultiplier - 1) > 1e-6
+  let servesById = $state<Record<string, number | null>>({})
+  const askedServes = new Set<string>()
+  $effect(() => {
+    for (const { recipeId } of meals.filter(isScaled)) {
+      if (askedServes.has(recipeId)) continue
+      askedServes.add(recipeId)
+      getMealsBackend()
+        .getRecipeDoc(recipeId)
+        .then((doc) => {
+          servesById[recipeId] = doc ? toRenderableRecipe(doc, 1).baseServings : null
+        })
+        .catch(() => askedServes.delete(recipeId))
+    }
+  })
+  function amountText(meal: PlannedMeal): string {
+    if (!isScaled(meal)) return ''
+    const serves = servesById[meal.recipeId]
+    if (!serves) return `${formatQuantity(meal.servingsMultiplier)}× the recipe`
+    const people = peopleText(meal.servingsMultiplier, serves)
+    return `for ${people} ${people === '1' ? 'person' : 'people'}`
+  }
+
   const dayIndex = (meal: PlannedMeal) => {
     const index = DAYS.findIndex((day) => day.key === meal.day)
     return index === -1 ? DAYS.length : index
@@ -49,17 +79,11 @@
       .map((meal) => {
         const entry = recipeIndexStore.entriesById[meal.recipeId]
         const handsOn = formatMinutesLabel(entry?.activeMinutes)
-        const scaled = Math.abs(meal.servingsMultiplier - 1) > 1e-6
         return {
           meal,
           title: entry?.title ?? 'Recipe',
           photo: sanitizeImageUrl(entry?.thumbUrl ?? entry?.imageUrl),
-          note: [
-            handsOn && `${handsOn} hands-on`,
-            scaled && `${formatQuantity(meal.servingsMultiplier)}× the recipe`,
-          ]
-            .filter(Boolean)
-            .join(' · '),
+          note: [handsOn && `${handsOn} hands-on`, amountText(meal)].filter(Boolean),
           day: DAYS.find((day) => day.key === meal.day),
           avoided:
             entry && avoids.length > 0
@@ -110,8 +134,12 @@
         >
           {dinner.title}
         </span>
-        {#if dinner.note}
-          <span class="mt-[3px] block text-[15.5px] leading-snug text-muted">{dinner.note}</span>
+        {#if dinner.note.length > 0}
+          <span class="mt-[3px] block text-[15.5px] leading-snug text-muted">
+            {#each dinner.note as part, index (index)}
+              {index > 0 ? '· ' : ''}<span class="whitespace-nowrap">{part}</span>
+            {/each}
+          </span>
         {/if}
         {#if dinner.avoided.length > 0}
           <span

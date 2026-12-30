@@ -27,14 +27,14 @@
 <div
   class="fixed inset-x-0 bottom-[var(--tabs-height)] z-10 rounded-t-[18px] bg-tray text-[#fffaf0]"
 >
-  <div class="mx-auto flex max-w-5xl items-center gap-3 px-4 py-3 sm:px-6">
+  <div class="mx-auto flex max-w-5xl items-center gap-2.5 px-4 py-3 sm:px-6">
     <button
       type="button"
       class="min-w-0 flex-1 rounded-lg text-left focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-4 focus-visible:outline-edge"
       onclick={() => (choosingWeek = true)}
     >
-      <span class="flex items-center gap-1.5 font-serif text-[19px] font-semibold leading-tight">
-        <span class="truncate">{headline}</span>
+      <span class="flex items-center gap-1.5 font-serif text-[18.5px] font-semibold leading-tight">
+        <span>{headline}</span>
         <Icon name="down" class="h-4 w-4" />
         <span class="sr-only">. Change the week.</span>
       </span>
@@ -42,7 +42,7 @@
         {names || 'Tap + to add a dinner'}
       </span>
     </button>
-    <a href="{base}/plan" class="btn-main !min-h-[48px] shrink-0 !rounded-[14px] !px-4 !text-[16.5px]">
+    <a href="{base}/plan" class="btn-main !min-h-[48px] shrink-0 !rounded-[14px] !px-3.5 !text-[16.5px]">
       See week
     </a>
   </div>

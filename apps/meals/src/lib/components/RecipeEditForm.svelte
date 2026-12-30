@@ -470,7 +470,7 @@
                       type="text"
                       bind:value={item.prep}
                       aria-label="How it's cut or prepared"
-                      placeholder="diced"
+                      placeholder="cut or prep"
                       class="field col-start-2 min-[680px]:col-start-3"
                     />
                   </div>
