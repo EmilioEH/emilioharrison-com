@@ -58,6 +58,7 @@
   const crossedIngredients = new SvelteSet<string>()
   const doneSteps = new SvelteSet<string>()
   let openRecipeId = $state<string | null>(null)
+  let noteOnTop = $state<boolean | null>(null)
 
   let titleEl = $state<HTMLElement | undefined>(undefined)
   let ingredientsEl = $state<HTMLElement | undefined>(undefined)
@@ -141,6 +142,7 @@
       saved.ingredients.forEach((mark) => crossedIngredients.add(mark))
       saved.steps.forEach((mark) => doneSteps.add(mark))
       actionError = null
+      noteOnTop = null
       lightboxOpen = false
       lightboxIndex = 0
     })
@@ -304,7 +306,6 @@
 
   // The note sits above the ingredients when there is one, and out of the way when there isn't.
   // It stays put while the page is open, so saving a first note doesn't make it jump.
-  let noteOnTop = $state<boolean | null>(null)
   $effect(() => {
     if (recipeData && untrack(() => noteOnTop) === null) noteOnTop = Boolean(recipeData.pinnedNote)
   })
