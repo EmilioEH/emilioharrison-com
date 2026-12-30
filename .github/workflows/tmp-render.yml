@@ -1,0 +1,23 @@
+# Temporary: renders design sketches on this scratch branch only. Never merged.
+name: tmp-render
+on:
+  push:
+    branches: [claude/our-table-design-shots]
+permissions:
+  contents: write
+jobs:
+  r:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-24.04, ubuntu-latest, ubuntu-22.04] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p shots/r; cd tmp-sketch
+          C="google-chrome --headless=new --no-sandbox --hide-scrollbars --virtual-time-budget=6000"
+          for f in *.html; do n=${f%.html}
+            case $n in sketch*) $C --force-device-scale-factor=2 --window-size=860,900 --screenshot=$PWD/../shots/r/$n.png file://$PWD/$f;;
+            *) $C --window-size=500,14000 --screenshot=$PWD/../shots/r/$n-500.png file://$PWD/$f; $C --window-size=1180,9000 --screenshot=$PWD/../shots/r/$n-1180.png file://$PWD/$f;; esac
+          done
+          cd ..; git config user.name "Claude"; git config user.email "noreply@anthropic.com"
+          git add -f shots/r; git commit --no-verify -m "[CF-Pages-Skip] Temporary renders [skip ci]" && git push || echo "another runner was first"
