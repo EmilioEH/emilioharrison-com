@@ -20,4 +20,4 @@ jobs:
             *) $C --window-size=500,14000 --screenshot=$PWD/../shots/r/$n-500.png file://$PWD/$f; $C --window-size=1180,9000 --screenshot=$PWD/../shots/r/$n-1180.png file://$PWD/$f;; esac
           done
           cd ..; git config user.name "Claude"; git config user.email "noreply@anthropic.com"
-          git add -f shots/r; git commit --no-verify -m "[CF-Pages-Skip] Temporary renders [skip ci]" && git push || echo "another runner was first"
+          git add -f shots/r; git commit --no-verify -m "[CF-Pages-Skip] Temporary renders [skip ci]"; for i in 1 2 3; do git pull -q --rebase -X theirs && git push && break; sleep 3; done
