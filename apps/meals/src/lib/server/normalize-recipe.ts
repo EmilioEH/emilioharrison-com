@@ -157,6 +157,9 @@ function toUserErrorMessage(err: unknown): string {
   if (/empty normalization|ingredientGroups|stepPhases/i.test(raw)) {
     return 'The AI could not organize this recipe cleanly. Please tap Retry.'
   }
+  if (/added details/i.test(raw)) {
+    return "The AI kept adding times or temperatures this recipe doesn't have, so nothing was changed. Tap Retry to try again."
+  }
   if (/JSON/i.test(raw)) {
     return 'The AI sent an incomplete response. Please tap Retry.'
   }

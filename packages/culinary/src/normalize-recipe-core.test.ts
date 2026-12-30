@@ -89,7 +89,8 @@ describe('normalizeRecipeCore', () => {
       { type: 'cue', value: 'golden brown' },
       { type: 'text', value: '.' },
     ])
-    expect(result.cookingLayout.stepPhases[0].steps[0].techniqueNote).toBe('Do not crowd the pan.')
+    // The recipe never said this, so it is left out.
+    expect(result.cookingLayout.stepPhases[0].steps[0].techniqueNote).toBeUndefined()
 
     const generateContent = gemini.models.generateContent as ReturnType<typeof vi.fn>
     expect(generateContent).toHaveBeenCalledWith(

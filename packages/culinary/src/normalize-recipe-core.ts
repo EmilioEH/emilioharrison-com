@@ -1,4 +1,4 @@
-import type { GoogleGenAI } from '@google/genai'
+import type { Content, GoogleGenAI } from '@google/genai'
 import { classifyAisle } from './aisles'
 import {
   COOKING_LAYOUT_SCHEMA,
@@ -6,6 +6,7 @@ import {
   parseStepMarkup,
 } from './cooking-layout'
 import { amountMeasure } from './ingredient-parse'
+import { findAddedDetails, isTipFromRecipe } from './recipe-fidelity'
 import { normalizeUnit } from './units'
 import type {
   CookingLayout,
@@ -162,24 +163,39 @@ function normalizeStepMarkup(markup: string): CookingStep['segments'] {
   })
 }
 
-function buildPrompt(input: {
+interface NormalizeRecipeInput {
   title?: string
   sourceText?: string
   ingredients?: Array<{ name: string; amount?: string; original?: string }>
   steps?: string[]
   servings?: number
-}): string {
+}
+
+function buildPrompt(input: NormalizeRecipeInput): string {
   const parts: string[] = [
-    'Convert this recipe into a clean, calm, arm\'s-length editorial CookingLayout JSON.',
-    'Rules:',
-    '- Preserve every ingredient, measurement, temperature, and cooking duration faithfully. Do not invent ingredients.',
-    '- Group ingredients by cooking phase in order of use (`ingredientGroups`).',
-    '- Group steps into named editorial cooking phases (`stepPhases`).',
-    '- Wrap inline quantities inside step `markup` with double braces, e.g. `{{2 lbs}}` or `{{1/2 tsp}}`.',
-    '- Wrap sensory cues (color, aroma, texture doneness) inside step `markup` with single asterisks, e.g. `*golden brown*`.',
-    '- Keep each step `leadIn` short (2-5 words). Put optional pro tips in `techniqueNote`.',
-    '- Tag common household allergens/dietary categories accurately in `allergens` (Dairy, Gluten, Tree Nuts, Peanuts, Shellfish, Fish, Eggs, Soy, Pork, Red Meat).',
+    'Put this recipe into our household format, as CookingLayout JSON.',
+    'You are reformatting it, not improving it.',
+    '',
+    'What to keep:',
+    '- Keep every ingredient, amount, temperature, time, sign of doneness and warning the recipe gives, in its order.',
+    '- Say only what the recipe says. Never add an ingredient, tip, reason, time, temperature, pan size, substitution or sign of doneness that it does not mention. If it leaves something out, leave it out too.',
+    '',
+    'Ingredients (`ingredientGroups`), written the same way in every recipe:',
+    '- `name` is the food as you would buy it, in lower case, with no amount and no preparation: "carrots", "yellow onion", "boneless chicken thighs". Keep words that change which food it is, such as kosher, unsalted or all-purpose.',
+    '- `amount`, `quantity` and `unit` hold the measure. Use tsp, tbsp, cup, oz, lb, g, kg, ml or l.',
+    '- `prep` is what is done to it: "peeled and sliced", "divided". `note` is a package size or an aside.',
+    '- Group ingredients by the part of the dish they are for, in order of use.',
     '- Use canonical aisles (Produce, Meat & Seafood, Dairy & Eggs, Bakery, Pantry, Frozen, Household, Other).',
+    '',
+    'Steps (`stepPhases`):',
+    '- Group steps under short headings that say what gets made, such as "Make the sauce".',
+    '- Each step is one or two short, plain sentences about one thing to do.',
+    '- `markup` is the whole step. Call each ingredient by its `name` from the list. Write an amount right before its ingredient, in double braces: `Melt {{2 tbsp}} unsalted butter`.',
+    '- Put single asterisks around signs of doneness that the recipe itself gives, e.g. `*golden brown*`.',
+    '- `leadIn` is the first 2 to 5 words of `markup`, copied exactly, without braces.',
+    '- Leave `techniqueNote` out, unless the recipe itself prints a tip or a warning for that step. Then use its own words.',
+    '',
+    '- Tag common household allergens/dietary categories accurately in `allergens` (Dairy, Gluten, Tree Nuts, Peanuts, Shellfish, Fish, Eggs, Soy, Pork, Red Meat).',
   ]
 
   if (input.title) parts.push(`\nTitle: ${input.title}`)
@@ -199,27 +215,122 @@ function buildPrompt(input: {
   return parts.join('\n')
 }
 
+function recipeText(input: NormalizeRecipeInput): string {
+  return [
+    input.title,
+    input.sourceText,
+    ...(input.ingredients ?? []).map((i) => `${i.original ?? ''} ${i.amount ?? ''} ${i.name}`),
+    ...(input.steps ?? []),
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+function readLayout(
+  rawText: string,
+  source: string,
+): { cookingLayout: CookingLayout; suggestedTitle?: string } {
+  if (!rawText) {
+    throw new Error('Gemini returned an empty normalization response')
+  }
+
+  const parsed = JSON.parse(rawText) as RawGeminiLayout
+
+  const ingredientGroups: IngredientGroupLayout[] = (parsed.ingredientGroups ?? [])
+    .map((group) => {
+      const items = (group.items ?? [])
+        .map(normalizeIngredient)
+        .filter((item): item is IngredientItem => item !== null)
+      return {
+        label: String(group.label ?? 'Ingredients').trim() || 'Ingredients',
+        items,
+      }
+    })
+    .filter((group) => group.items.length > 0)
+
+  const stepPhases: StepPhase[] = (parsed.stepPhases ?? [])
+    .map((phase) => {
+      const steps = (phase.steps ?? [])
+        .map((step): CookingStep | null => {
+          const leadIn = String(step.leadIn ?? '').trim()
+          const markup = String(step.markup ?? '').trim()
+          if (!markup) return null
+          const segments = normalizeStepMarkup(markup)
+          const techniqueNote =
+            typeof step.techniqueNote === 'string' &&
+            isTipFromRecipe(step.techniqueNote, source)
+              ? step.techniqueNote.trim()
+              : undefined
+          return {
+            leadIn: leadIn || 'Step',
+            segments,
+            ...(techniqueNote ? { techniqueNote } : {}),
+          }
+        })
+        .filter((step): step is CookingStep => step !== null)
+      return {
+        title: String(phase.title ?? 'Cook').trim() || 'Cook',
+        steps,
+      }
+    })
+    .filter((phase) => phase.steps.length > 0)
+
+  if (ingredientGroups.length === 0) {
+    throw new Error('Normalization output has empty ingredientGroups')
+  }
+  if (stepPhases.length === 0) {
+    throw new Error('Normalization output has empty stepPhases')
+  }
+
+  const cookingLayout: CookingLayout = {
+    ...(typeof parsed.activeMinutes === 'number' && Number.isFinite(parsed.activeMinutes)
+      ? { activeMinutes: parsed.activeMinutes }
+      : {}),
+    ...(typeof parsed.totalMinutes === 'number' && Number.isFinite(parsed.totalMinutes)
+      ? { totalMinutes: parsed.totalMinutes }
+      : {}),
+    ...(typeof parsed.servings === 'number' && Number.isFinite(parsed.servings)
+      ? { servings: parsed.servings }
+      : {}),
+    equipment: dedupeStrings(parsed.equipment),
+    tags: dedupeStrings(parsed.tags),
+    allergens: dedupeStrings(parsed.allergens),
+    ingredientGroups,
+    stepPhases,
+  }
+
+  const suggestedTitle =
+    typeof parsed.suggestedTitle === 'string' && parsed.suggestedTitle.trim()
+      ? parsed.suggestedTitle.trim()
+      : undefined
+
+  return {
+    cookingLayout,
+    ...(suggestedTitle ? { suggestedTitle } : {}),
+  }
+}
+
 /**
  * Pure Gemini normalization core shared by `services/recipe-worker` and tests.
  * Never mutates caller input; runs every returned ingredient and inline step amount through
  * `normalizeUnit` and `classifyAisle`.
+ *
+ * The result is checked against the recipe. Tips the recipe doesn't give are dropped. A time or
+ * temperature it doesn't give is sent back to be corrected once, and refused after that, because a
+ * made-up oven temperature is worse than an unformatted recipe.
  */
 export async function normalizeRecipeCore(
   gemini: GoogleGenAI,
-  input: {
-    title?: string
-    sourceText?: string
-    ingredients?: Array<{ name: string; amount?: string; original?: string }>
-    steps?: string[]
-    servings?: number
-  },
+  input: NormalizeRecipeInput,
   opts: { timeoutMs: number; externalSignal?: AbortSignal },
 ): Promise<{ cookingLayout: CookingLayout; suggestedTitle?: string }> {
   const { signal, cleanup } = createTimeoutSignal(opts.timeoutMs, opts.externalSignal)
-  try {
+  const source = recipeText(input)
+  const prompt = buildPrompt(input)
+  const ask = async (contents: Content[]) => {
     const response = await gemini.models.generateContent({
       model: GEMINI_TEXT_MODEL,
-      contents: [{ role: 'user', parts: [{ text: buildPrompt(input) }] }],
+      contents,
       config: {
         responseMimeType: 'application/json',
         responseSchema: COOKING_LAYOUT_SCHEMA,
@@ -227,85 +338,32 @@ export async function normalizeRecipeCore(
         thinkingConfig: { thinkingBudget: 0 },
       },
     })
+    return typeof response.text === 'string' ? response.text.trim() : ''
+  }
 
-    const rawText = typeof response.text === 'string' ? response.text.trim() : ''
-    if (!rawText) {
-      throw new Error('Gemini returned an empty normalization response')
+  try {
+    const first = await ask([{ role: 'user', parts: [{ text: prompt }] }])
+    const result = readLayout(first, source)
+    const added = findAddedDetails(result.cookingLayout, source)
+    if (added.length === 0) return result
+
+    const second = await ask([
+      { role: 'user', parts: [{ text: prompt }] },
+      { role: 'model', parts: [{ text: first }] },
+      {
+        role: 'user',
+        parts: [
+          {
+            text: `The recipe never says: ${added.join('; ')}. Return the whole JSON again without these, and add nothing else.`,
+          },
+        ],
+      },
+    ])
+    const corrected = readLayout(second, source)
+    if (findAddedDetails(corrected.cookingLayout, source).length > 0) {
+      throw new Error('Normalization added details the recipe does not have')
     }
-
-    const parsed = JSON.parse(rawText) as RawGeminiLayout
-
-    const ingredientGroups: IngredientGroupLayout[] = (parsed.ingredientGroups ?? [])
-      .map((group) => {
-        const items = (group.items ?? [])
-          .map(normalizeIngredient)
-          .filter((item): item is IngredientItem => item !== null)
-        return {
-          label: String(group.label ?? 'Ingredients').trim() || 'Ingredients',
-          items,
-        }
-      })
-      .filter((group) => group.items.length > 0)
-
-    const stepPhases: StepPhase[] = (parsed.stepPhases ?? [])
-      .map((phase) => {
-        const steps = (phase.steps ?? [])
-          .map((step): CookingStep | null => {
-            const leadIn = String(step.leadIn ?? '').trim()
-            const markup = String(step.markup ?? '').trim()
-            if (!markup) return null
-            const segments = normalizeStepMarkup(markup)
-            const techniqueNote =
-              typeof step.techniqueNote === 'string' && step.techniqueNote.trim()
-                ? step.techniqueNote.trim()
-                : undefined
-            return {
-              leadIn: leadIn || 'Step',
-              segments,
-              ...(techniqueNote ? { techniqueNote } : {}),
-            }
-          })
-          .filter((step): step is CookingStep => step !== null)
-        return {
-          title: String(phase.title ?? 'Cook').trim() || 'Cook',
-          steps,
-        }
-      })
-      .filter((phase) => phase.steps.length > 0)
-
-    if (ingredientGroups.length === 0) {
-      throw new Error('Normalization output has empty ingredientGroups')
-    }
-    if (stepPhases.length === 0) {
-      throw new Error('Normalization output has empty stepPhases')
-    }
-
-    const cookingLayout: CookingLayout = {
-      ...(typeof parsed.activeMinutes === 'number' && Number.isFinite(parsed.activeMinutes)
-        ? { activeMinutes: parsed.activeMinutes }
-        : {}),
-      ...(typeof parsed.totalMinutes === 'number' && Number.isFinite(parsed.totalMinutes)
-        ? { totalMinutes: parsed.totalMinutes }
-        : {}),
-      ...(typeof parsed.servings === 'number' && Number.isFinite(parsed.servings)
-        ? { servings: parsed.servings }
-        : {}),
-      equipment: dedupeStrings(parsed.equipment),
-      tags: dedupeStrings(parsed.tags),
-      allergens: dedupeStrings(parsed.allergens),
-      ingredientGroups,
-      stepPhases,
-    }
-
-    const suggestedTitle =
-      typeof parsed.suggestedTitle === 'string' && parsed.suggestedTitle.trim()
-        ? parsed.suggestedTitle.trim()
-        : undefined
-
-    return {
-      cookingLayout,
-      ...(suggestedTitle ? { suggestedTitle } : {}),
-    }
+    return corrected
   } finally {
     cleanup()
   }

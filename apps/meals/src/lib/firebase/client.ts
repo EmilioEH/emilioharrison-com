@@ -26,6 +26,7 @@ import type {
   RecipeIndexEntry,
   WeeklyPlanDoc,
 } from '@emilio/culinary'
+import type { Verdict } from '$lib/recipes/family-verdict'
 import { createMockBackend } from './test-fixtures'
 
 export type Unsubscribe = () => void
@@ -144,6 +145,9 @@ export interface MealsBackend {
     onError?: (err: Error) => void,
   ): Unsubscribe
   saveRecipeData(familyId: string, recipeId: string, patch: RecipeDataPatch): Promise<void>
+
+  /** Saves the signed-in person's answer to "What did you think?"; `null` takes it back. */
+  saveVerdict(familyId: string, recipeId: string, verdict: Verdict | null): Promise<void>
 
   subscribeWeeklyPlan(
     familyId: string,
@@ -646,6 +650,18 @@ const firestoreBackend: MealsBackend = {
       return
     }
     await updateDoc(ref, payload)
+  },
+
+  async saveVerdict(_familyId, recipeId, verdict) {
+    const res = await fetch(mealsApiUrl(`/api/recipes/${encodeURIComponent(recipeId)}/verdict`), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ verdict }),
+    })
+    if (res.ok) return
+    const payload = (await res.json().catch(() => null)) as { error?: string } | null
+    throw new Error(payload?.error || 'Could not save your answer. Please try again.')
   },
 
   subscribeWeeklyPlan(familyId, weekId, onNext, onError) {

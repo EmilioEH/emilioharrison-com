@@ -52,6 +52,12 @@ export {
   formatStepMarkup,
   scaleStepSegments,
 } from './cooking-layout'
+export {
+  listStepIngredients,
+  type StepIngredientUse,
+  type StepWithIngredients,
+} from './step-ingredients'
+export { isTipFromRecipe } from './recipe-fidelity'
 export { usableGroceryItems } from './grocery-items'
 export { consolidateGroceryList, mergeGroceryItemsByKey } from './consolidate-grocery'
 export {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
+  import Icon from './Icon.svelte'
   import {
     isPointerInsideRect,
     shouldLightDismissDialogClick,
@@ -10,20 +11,27 @@
     open?: boolean
     title: string
     subtitle?: string
-    variant?: 'modal' | 'drawer'
+    /** A full screen with its own green bar, a sheet from the bottom, or a panel from the side. */
+    variant?: 'screen' | 'sheet' | 'drawer'
     closedBy?: 'any' | 'closerequest' | 'none'
     onclose?: () => void
     children: Snippet
+    /** On a screen: what sits at the right of the bar, such as "Clear". */
+    right?: Snippet
+    /** Stays at the bottom while the rest scrolls. */
+    footer?: Snippet
   }
 
   let {
     open = $bindable(false),
     title,
     subtitle,
-    variant = 'modal',
+    variant = 'screen',
     closedBy = 'any',
     onclose,
     children,
+    right,
+    footer,
   }: Props = $props()
 
   const titleId = $props.id()
@@ -35,6 +43,8 @@
     if (!el) return
     if (open && !el.open) {
       el.showModal()
+      // The browser would start on the first button and draw a ring around it.
+      el.focus()
     } else if (!open && el.open) {
       el.close()
     }
@@ -79,52 +89,73 @@
 
 <dialog
   bind:this={dialogEl}
-  class="meals-dialog {variant === 'drawer' ? 'meals-dialog--drawer' : 'meals-dialog--modal'}"
+  tabindex="-1"
+  class="meals-dialog meals-dialog--{variant}"
   closedby={closedBy}
   aria-labelledby={titleId}
   onclose={handleClose}
   onpointerdown={handlePointerDown}
   onclick={handleClick}
 >
-  <div class="meals-dialog__panel bg-canvas text-ink">
-    <header
-      class="flex min-w-0 shrink-0 items-start justify-between gap-3 border-b border-gold px-4 py-4 sm:gap-4 sm:px-5"
-    >
-      <div class="min-w-0 flex-1">
-        <h1 id={titleId} class="font-serif text-xl font-semibold leading-snug text-heading break-words">
+  <div class={['meals-dialog__panel bg-canvas text-ink', { 'has-footer': footer }]}>
+    {#if variant === 'screen'}
+      <header
+        class="grid grid-cols-[72px_minmax(0,1fr)_72px] items-center border-b-[3px] border-edge bg-bar px-4 pt-[env(safe-area-inset-top)] text-on-bar"
+      >
+        <button type="button" class="bar-button justify-self-start" onclick={() => dialogEl?.close()}>
+          Close
+        </button>
+        <h1
+          id={titleId}
+          class="h-14 truncate px-1 text-center text-[21px] font-semibold leading-[3.5rem] !text-on-bar"
+        >
           {title}
         </h1>
+        <div class="justify-self-end">{@render right?.()}</div>
+      </header>
+    {:else if variant === 'sheet'}
+      <header class="px-4 pb-1 pt-5 sm:px-5">
+        <h1 id={titleId} class="break-words text-[25px] font-semibold leading-[1.18]">{title}</h1>
         {#if subtitle}
-          <p class="mt-0.5 text-sm leading-snug text-muted break-words">{subtitle}</p>
+          <p class="mt-1 text-[16px] leading-snug text-muted">{subtitle}</p>
         {/if}
-      </div>
-      <button
-        type="button"
-        class="-mr-2 -mt-1 inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-elevated hover:text-heading focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
-        aria-label="Close"
-        onclick={() => dialogEl?.close()}
+      </header>
+    {:else}
+      <header
+        class="flex min-w-0 items-start justify-between gap-3 border-b border-gold px-4 pb-3 pt-[calc(1rem+env(safe-area-inset-top))] sm:px-5"
       >
-        <svg
-          class="h-5 w-5"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
+        <div class="min-w-0 flex-1">
+          <h1 id={titleId} class="break-words text-[24px] font-semibold leading-snug">{title}</h1>
+          {#if subtitle}
+            <p class="mt-0.5 break-words text-[16px] leading-snug text-muted">{subtitle}</p>
+          {/if}
+        </div>
+        <button
+          type="button"
+          class="-mr-2 -mt-1 inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-heading transition-colors hover:bg-soft focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-edge"
+          aria-label="Close"
+          onclick={() => dialogEl?.close()}
         >
-          <path d="M18 6 6 18" />
-          <path d="m6 6 12 12" />
-        </svg>
-      </button>
-    </header>
+          <Icon name="close" />
+        </button>
+      </header>
+    {/if}
 
     <div
-      class="min-h-0 min-w-0 overflow-y-auto overflow-x-hidden px-4 py-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:px-5"
+      class="min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pt-4 sm:px-5 {footer
+        ? 'pb-5'
+        : 'pb-[calc(1.25rem+env(safe-area-inset-bottom))]'}"
     >
       {@render children()}
     </div>
+
+    {#if footer}
+      <footer
+        class="border-t border-gold bg-canvas px-4 pb-[calc(0.8rem+env(safe-area-inset-bottom))] pt-3 sm:px-5"
+      >
+        {@render footer()}
+      </footer>
+    {/if}
   </div>
 </dialog>
 
@@ -132,10 +163,11 @@
   .meals-dialog {
     box-sizing: border-box;
     padding: 0;
-    border: 1px solid var(--border-gold);
+    border: 0;
     background-color: var(--bg-canvas);
     color: var(--ink-body);
-    box-shadow: 0 24px 60px -12px rgba(15, 36, 26, 0.28);
+    overflow: hidden;
+    outline: none;
   }
 
   .meals-dialog[open] {
@@ -154,23 +186,57 @@
     overflow: clip;
   }
 
+  .meals-dialog__panel.has-footer {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
   .meals-dialog::backdrop {
-    background-color: rgba(15, 36, 26, 0.48);
-    backdrop-filter: blur(2px);
+    background-color: rgba(6, 18, 12, 0.66);
   }
 
-  .meals-dialog--modal {
-    margin: auto;
-    width: min(32rem, calc(100% - 1.5rem));
-    max-width: calc(100% - 1.5rem);
-    height: fit-content;
-    max-height: calc(100dvh - 2rem);
-    border-radius: 1rem;
-    overflow: hidden;
+  .meals-dialog--screen {
+    margin: 0;
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
   }
 
-  .meals-dialog--modal > .meals-dialog__panel {
-    max-height: calc(100dvh - 2rem - 2px);
+  /* Held by its bottom edge only: Safari stretches a dialog that is held at the top too. */
+  .meals-dialog--sheet {
+    inset: auto 0 0;
+    margin: 0;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    max-height: calc(100dvh - 3rem);
+    border-top: 3px solid var(--edge);
+    border-radius: 22px 22px 0 0;
+  }
+
+  .meals-dialog--sheet > .meals-dialog__panel {
+    max-height: calc(100dvh - 3rem - 3px);
+  }
+
+  /* An unfolded phone or a tablet has room to show both as a card in the middle. */
+  @media (min-width: 680px) {
+    .meals-dialog--screen,
+    .meals-dialog--sheet {
+      margin: auto;
+      width: 35rem;
+      border: 1.5px solid var(--edge);
+      border-radius: 22px;
+    }
+
+    .meals-dialog--sheet {
+      inset: 50% auto auto 50%;
+      margin: 0;
+      translate: -50% -50%;
+    }
+
+    .meals-dialog--screen {
+      height: min(50rem, calc(100dvh - 3rem));
+    }
   }
 
   .meals-dialog--drawer {
@@ -179,60 +245,57 @@
     max-width: 100%;
     height: 100dvh;
     max-height: 100dvh;
-    border-top: 0;
-    border-right: 0;
-    border-bottom: 0;
-    border-radius: 0;
-    overflow: hidden;
+    border-left: 1.5px solid var(--edge);
   }
 
-  .meals-dialog--drawer > .meals-dialog__panel {
-    height: 100%;
-    max-height: 100dvh;
+  @media (max-width: 27rem) {
+    .meals-dialog--drawer {
+      border-left: 0;
+    }
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .meals-dialog--drawer {
+    .meals-dialog {
       transition:
-        transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+        transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
         opacity 180ms ease,
-        overlay 240ms allow-discrete,
-        display 240ms allow-discrete;
-      transform: translateX(100%);
+        overlay 220ms allow-discrete,
+        display 220ms allow-discrete;
       opacity: 0;
     }
 
-    .meals-dialog--drawer[open] {
-      transform: translateX(0);
+    .meals-dialog--drawer {
+      transform: translateX(100%);
+    }
+
+    .meals-dialog--sheet {
+      transform: translateY(40%);
+    }
+
+    .meals-dialog--screen {
+      transform: translateY(12px);
+    }
+
+    .meals-dialog[open] {
+      transform: none;
       opacity: 1;
     }
 
     @starting-style {
-      .meals-dialog--drawer[open] {
-        transform: translateX(100%);
+      .meals-dialog[open] {
         opacity: 0;
       }
-    }
 
-    .meals-dialog--modal {
-      transition:
-        transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
-        opacity 160ms ease,
-        overlay 180ms allow-discrete,
-        display 180ms allow-discrete;
-      transform: translateY(8px) scale(0.985);
-      opacity: 0;
-    }
+      .meals-dialog--drawer[open] {
+        transform: translateX(100%);
+      }
 
-    .meals-dialog--modal[open] {
-      transform: translateY(0) scale(1);
-      opacity: 1;
-    }
+      .meals-dialog--sheet[open] {
+        transform: translateY(40%);
+      }
 
-    @starting-style {
-      .meals-dialog--modal[open] {
-        transform: translateY(8px) scale(0.985);
-        opacity: 0;
+      .meals-dialog--screen[open] {
+        transform: translateY(12px);
       }
     }
   }

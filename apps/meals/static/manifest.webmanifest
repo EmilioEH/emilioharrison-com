@@ -1,6 +1,6 @@
 {
-  "name": "Family Meals",
-  "short_name": "Meals",
+  "name": "Our Table",
+  "short_name": "Our Table",
   "description": "Heirloom household cookbook, weekly meal planner, and grocery list.",
   "start_url": "/protected/meals/",
   "scope": "/protected/meals/",

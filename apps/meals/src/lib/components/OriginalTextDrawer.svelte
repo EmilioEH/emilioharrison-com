@@ -39,7 +39,7 @@
 
 <Dialog
   bind:open
-  title="Original text"
+  title="Original recipe"
   subtitle={sourceLabel ? `${title} · ${sourceLabel}` : title}
   variant="drawer"
 >
@@ -50,7 +50,7 @@
           href={sourceUrl}
           target="_blank"
           rel="noopener noreferrer"
-          class="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-medium text-copper underline-offset-4 hover:underline"
+          class="inline-flex min-h-[44px] items-center gap-1.5 text-[16px] font-semibold text-heading underline decoration-edge underline-offset-4"
         >
           <span>{sourceLabel || 'Open original source'}</span>
           <svg
@@ -69,14 +69,14 @@
           </svg>
         </a>
       {:else if sourceLabel}
-        <p class="text-sm text-muted">Source: {sourceLabel}</p>
+        <p class="text-[16px] text-muted">Source: {sourceLabel}</p>
       {:else}
-        <p class="text-xs uppercase tracking-[0.14em] text-muted">Verbatim snapshot</p>
+        <p class="text-[16px] text-muted">As it was before formatting</p>
       {/if}
 
       <button
         type="button"
-        class="inline-flex min-h-[44px] items-center rounded-full border border-gold bg-elevated px-3.5 text-xs font-medium text-heading transition-colors hover:bg-surface"
+        class="chip"
         onclick={copyOriginal}
       >
         {copied ? 'Copied' : 'Copy text'}
@@ -84,7 +84,7 @@
     </div>
 
     <pre
-      class="whitespace-pre-wrap break-words rounded-2xl border border-gold bg-elevated-card p-4 font-sans text-sm leading-relaxed text-ink"
+      class="whitespace-pre-wrap break-words rounded-2xl border border-gold bg-card p-4 font-sans text-[18px] leading-relaxed text-ink"
     >{originalText || 'No original text recorded for this recipe.'}</pre>
   </div>
 </Dialog>

@@ -5,6 +5,8 @@
   import { recipeIndexStore } from '$lib/stores/recipe-index.svelte'
   import { themeStore, type ThemePreference } from '$lib/stores/theme.svelte'
   import Dialog from './Dialog.svelte'
+  import Icon from './Icon.svelte'
+  import Segmented from './Segmented.svelte'
 
   interface Props {
     open?: boolean
@@ -16,7 +18,6 @@
   let customExclusionDraft = $state('')
   let stapleDraft = $state('')
   let feedbackMessage = $state<string | null>(null)
-  let feedbackTone = $state<'sage' | 'copper'>('sage')
   let saving = $state(false)
 
   $effect(() => {
@@ -36,18 +37,11 @@
     }),
   )
 
-  const themeOptions = $derived<
-    Array<{ value: ThemePreference; label: string; hint?: string; active: boolean }>
-  >([
-    {
-      value: 'system',
-      label: 'System',
-      hint: `Currently ${themeStore.systemTheme}`,
-      active: themeStore.preference === 'system',
-    },
-    { value: 'light', label: 'Light', active: themeStore.preference === 'light' },
-    { value: 'dark', label: 'Dark', active: themeStore.preference === 'dark' },
-  ])
+  const themeOptions: Array<{ value: ThemePreference; label: string }> = [
+    { value: 'system', label: 'Match phone' },
+    { value: 'light', label: 'Light' },
+    { value: 'dark', label: 'Dark' },
+  ]
 
   const dietaryOptions = $derived(
     DIETARY_CATEGORIES.map((category) => ({
@@ -58,7 +52,7 @@
 
   const lastSyncedLabel = $derived.by(() => {
     const raw = recipeIndexStore.lastSyncedAt
-    if (!raw) return 'Not yet synced'
+    if (!raw) return 'not yet'
     const parsed = new Date(raw)
     if (Number.isNaN(parsed.getTime())) return raw
     return parsed.toLocaleString(undefined, {
@@ -69,9 +63,8 @@
     })
   })
 
-  function showFeedback(message: string, tone: 'sage' | 'copper' = 'sage') {
+  function showFeedback(message: string) {
     feedbackMessage = message
-    feedbackTone = tone
   }
 
   function isCuratedActive(id: string, label: string): boolean {
@@ -88,9 +81,9 @@
     saving = true
     try {
       await householdStore.updateSettings({ name: trimmed })
-      showFeedback('Household name saved.')
+      showFeedback('Family name saved.')
     } catch (err) {
-      showFeedback(err instanceof Error ? err.message : 'Could not save name.', 'copper')
+      showFeedback(err instanceof Error ? err.message : 'Could not save name.')
     } finally {
       saving = false
     }
@@ -107,9 +100,9 @@
 
     try {
       await householdStore.updateSettings({ dietaryExclusions: next })
-      showFeedback(active ? `Removed ${label} exclusion.` : `Added ${label} exclusion.`)
+      showFeedback(active ? `${label} is off the list of foods you avoid.` : `Recipes with ${label.toLowerCase()} get a label now.`)
     } catch (err) {
-      showFeedback(err instanceof Error ? err.message : 'Could not update exclusions.', 'copper')
+      showFeedback(err instanceof Error ? err.message : 'Could not save that. Please try again.')
     }
   }
 
@@ -129,9 +122,9 @@
         dietaryExclusions: [...householdStore.dietaryExclusions, trimmed],
       })
       customExclusionDraft = ''
-      showFeedback(`Added "${trimmed}" to exclusions.`)
+      showFeedback(`Recipes with ${trimmed} get a label now.`)
     } catch (err) {
-      showFeedback(err instanceof Error ? err.message : 'Could not add exclusion.', 'copper')
+      showFeedback(err instanceof Error ? err.message : 'Could not add it. Please try again.')
     }
   }
 
@@ -141,9 +134,9 @@
     )
     try {
       await householdStore.updateSettings({ dietaryExclusions: next })
-      showFeedback(`Removed "${target}".`)
+      showFeedback(`${target} is off the list.`)
     } catch (err) {
-      showFeedback(err instanceof Error ? err.message : 'Could not remove exclusion.', 'copper')
+      showFeedback(err instanceof Error ? err.message : 'Could not remove it. Please try again.')
     }
   }
 
@@ -158,7 +151,7 @@
       await householdStore.updateSettings({ aisleOrder: next })
       showFeedback(`Moved ${moved} ${direction === -1 ? 'up' : 'down'}.`)
     } catch (err) {
-      showFeedback(err instanceof Error ? err.message : 'Could not reorder aisles.', 'copper')
+      showFeedback(err instanceof Error ? err.message : 'Could not reorder aisles.')
     }
   }
 
@@ -176,9 +169,9 @@
         pantryStaples: [...householdStore.pantryStaples, trimmed],
       })
       stapleDraft = ''
-      showFeedback(`Added "${trimmed}" to pantry staples.`)
+      showFeedback(`Added ${trimmed}.`)
     } catch (err) {
-      showFeedback(err instanceof Error ? err.message : 'Could not add staple.', 'copper')
+      showFeedback(err instanceof Error ? err.message : 'Could not add it. Please try again.')
     }
   }
 
@@ -186,27 +179,27 @@
     const next = householdStore.pantryStaples.filter((s) => s !== staple)
     try {
       await householdStore.updateSettings({ pantryStaples: next })
-      showFeedback(`Removed "${staple}" from pantry staples.`)
+      showFeedback(`Removed ${staple}.`)
     } catch (err) {
-      showFeedback(err instanceof Error ? err.message : 'Could not remove staple.', 'copper')
+      showFeedback(err instanceof Error ? err.message : 'Could not remove it. Please try again.')
     }
   }
 
   async function resetStaples() {
     try {
       await householdStore.updateSettings({ pantryStaples: [...DEFAULT_PANTRY_STAPLES] })
-      showFeedback('Pantry staples reset to defaults.')
+      showFeedback('The pantry list is back to how it started.')
     } catch (err) {
-      showFeedback(err instanceof Error ? err.message : 'Could not reset staples.', 'copper')
+      showFeedback(err instanceof Error ? err.message : 'Could not reset the list. Please try again.')
     }
   }
 
   async function handleSyncIndex() {
     try {
       const result = await recipeIndexStore.syncNow()
-      showFeedback(`Indexed ${result.count} recipe${result.count === 1 ? '' : 's'}.`)
+      showFeedback(`Found ${result.count} recipe${result.count === 1 ? '' : 's'}.`)
     } catch (err) {
-      showFeedback(err instanceof Error ? err.message : 'Sync failed.', 'copper')
+      showFeedback(err instanceof Error ? err.message : 'Could not check. Please try again.')
     }
   }
 
@@ -216,331 +209,203 @@
   }
 </script>
 
-<Dialog
-  bind:open
-  title="Household Settings"
-  subtitle={householdStore.family?.name ?? 'Your kitchen'}
-  variant="drawer"
->
-  <div class="space-y-6 text-sm">
-    {#if feedbackMessage}
-      <p
-        role="status"
-        class="rounded-lg border px-3 py-2 text-xs font-medium {feedbackTone === 'copper'
-          ? 'border-copper-soft bg-elevated text-copper'
-          : 'border-sage-soft bg-elevated text-sage'}"
-      >
-        {feedbackMessage}
-      </p>
-    {/if}
+{#snippet addField(
+  id: string,
+  label: string,
+  placeholder: string,
+  value: string,
+  oninput: (value: string) => void,
+  onsubmit: (event: SubmitEvent) => void,
+)}
+  <form class="flex gap-2" {onsubmit}>
+    <label class="sr-only" for={id}>{label}</label>
+    <input
+      {id}
+      type="text"
+      autocomplete="off"
+      {placeholder}
+      {value}
+      oninput={(event) => oninput(event.currentTarget.value)}
+      class="field flex-1"
+    />
+    <button type="submit" class="btn-second shrink-0" disabled={!value.trim()}>Add</button>
+  </form>
+{/snippet}
 
-    <!-- Household & Members -->
-    <section aria-labelledby="settings-household-heading" class="space-y-3">
-      <h2
-        id="settings-household-heading"
-        class="font-serif text-lg font-semibold text-heading"
-      >
-        Household
-      </h2>
+{#snippet word(text: string, onremove: () => void)}
+  <span
+    class="inline-flex min-h-[44px] items-center rounded-full border border-gold bg-soft pl-3.5 text-[16px] text-ink"
+  >
+    {text}
+    <button
+      type="button"
+      aria-label="Remove {text}"
+      class="inline-flex h-11 w-10 items-center justify-center rounded-full text-muted hover:text-heading focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-edge"
+      onclick={onremove}
+    >
+      <Icon name="close" class="h-4 w-4" />
+    </button>
+  </span>
+{/snippet}
 
-      <form class="flex gap-2" onsubmit={saveHouseholdName}>
-        <label class="sr-only" for="household-name-input">Household name</label>
-        <input
-          id="household-name-input"
-          type="text"
-          bind:value={householdNameDraft}
-          maxlength="120"
-          class="min-h-[44px] min-w-0 flex-1 rounded-lg border border-gold bg-elevated px-3 text-sm text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
-          placeholder="Household name"
-        />
-        <button
-          type="submit"
-          disabled={saving || !householdNameDraft.trim() || householdNameDraft.trim() === householdStore.family?.name}
-          class="min-h-[44px] shrink-0 rounded-lg border border-gold bg-surface px-4 text-sm font-medium text-heading transition-colors hover:bg-elevated disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          Save
-        </button>
-      </form>
-
-      {#if householdStore.members.length > 0}
-        <div class="space-y-1.5">
-          <p class="text-xs font-medium uppercase tracking-[0.14em] text-muted">Members</p>
-          <ul class="divide-y divide-gold rounded-xl border border-gold bg-elevated-soft">
-            {#each householdStore.members as member (member.id)}
-              <li class="flex items-center justify-between gap-3 px-3.5 py-2.5">
-                <div class="min-w-0">
-                  <p class="truncate font-medium text-heading">{member.displayName}</p>
-                  {#if member.email}
-                    <p class="truncate text-xs text-muted">{member.email}</p>
-                  {/if}
-                </div>
-                {#if member.id === authStore.user?.uid}
-                  <span class="shrink-0 rounded-full border border-gold bg-canvas px-2 py-0.5 text-[11px] font-medium text-sage">
-                    You
-                  </span>
-                {/if}
-              </li>
-            {/each}
-          </ul>
-        </div>
-      {/if}
+<Dialog bind:open title="Settings" subtitle={householdStore.family?.name} variant="drawer">
+  <p role="status" class={feedbackMessage ? 'alert-box mb-6' : 'sr-only'}>{feedbackMessage ?? ''}</p>
+  <div class="space-y-7 pb-4 text-[17px]">
+    <section aria-labelledby="settings-theme">
+      <h2 id="settings-theme" class="mb-2.5 text-[22px] font-semibold leading-tight">Colors</h2>
+      <Segmented
+        label="Colors"
+        options={themeOptions}
+        value={themeStore.preference}
+        onchoose={(value) => themeStore.setPreference(value)}
+      />
     </section>
 
-    <!-- Appearance -->
-    <section aria-labelledby="settings-theme-heading" class="space-y-3 border-t border-gold pt-5">
-      <h2 id="settings-theme-heading" class="font-serif text-lg font-semibold text-heading">
-        Appearance
-      </h2>
-      <div
-        class="grid grid-cols-3 gap-2"
-        role="group"
-        aria-label="Color theme preference"
-      >
-        {#each themeOptions as option (option.value)}
-          <button
-            type="button"
-            aria-pressed={option.active}
-            class="flex min-h-[44px] flex-col items-center justify-center rounded-xl border px-2 py-2 text-center transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper {option.active
-              ? 'border-copper bg-copper-tint font-semibold text-heading'
-              : 'border-gold bg-elevated-soft text-muted hover:text-heading'}"
-            onclick={() => themeStore.setPreference(option.value)}
-          >
-            <span class="text-sm">{option.label}</span>
-            {#if option.hint}
-              <span class="text-[11px] font-normal text-muted">{option.hint}</span>
-            {/if}
-          </button>
-        {/each}
-      </div>
-    </section>
-
-    <!-- Dietary Exclusions -->
-    <section aria-labelledby="settings-exclusions-heading" class="space-y-3 border-t border-gold pt-5">
+    <section aria-labelledby="settings-avoid" class="space-y-3">
       <div>
-        <h2
-          id="settings-exclusions-heading"
-          class="font-serif text-lg font-semibold text-heading"
-        >
-          Dietary Exclusions
-        </h2>
-        <p class="mt-0.5 text-xs text-muted">
-          Recipes that list these foods get a label. Labels can miss foods, so if anyone has an allergy,
-          always check the ingredients.
+        <h2 id="settings-avoid" class="text-[22px] font-semibold leading-tight">Foods we avoid</h2>
+        <p class="mt-1 text-[16px] leading-snug text-muted">
+          Recipes that list these foods get a label. Labels can miss foods, so if anyone has an
+          allergy, always check the ingredients.
         </p>
       </div>
-
       <div class="flex flex-wrap gap-2">
         {#each dietaryOptions as category (category.id)}
           <button
             type="button"
+            class="chip"
             aria-pressed={category.active}
-            class="min-h-[44px] rounded-full border px-3.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper {category.active
-              ? 'border-copper bg-copper text-[#faf5e8]'
-              : 'border-gold bg-elevated-soft text-ink hover:bg-surface'}"
             onclick={() => toggleCuratedExclusion(category.id, category.label)}
           >
             {category.label}
           </button>
         {/each}
       </div>
-
-      <form class="flex gap-2" onsubmit={addCustomExclusion}>
-        <label class="sr-only" for="custom-exclusion-input">Add custom dietary exclusion</label>
-        <input
-          id="custom-exclusion-input"
-          type="text"
-          bind:value={customExclusionDraft}
-          class="min-h-[44px] min-w-0 flex-1 rounded-lg border border-gold bg-elevated px-3 text-sm text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
-          placeholder="Custom ingredient (e.g. cilantro)"
-        />
-        <button
-          type="submit"
-          disabled={!customExclusionDraft.trim()}
-          class="min-h-[44px] shrink-0 rounded-lg border border-gold bg-surface px-4 text-sm font-medium text-heading transition-colors hover:bg-elevated disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          Add
-        </button>
-      </form>
-
+      {@render addField(
+        'settings-avoid-food',
+        'Add a food to avoid',
+        'Another food, like cilantro',
+        customExclusionDraft,
+        (value) => (customExclusionDraft = value),
+        addCustomExclusion,
+      )}
       {#if customExclusions.length > 0}
         <div class="flex flex-wrap gap-2">
-          {#each customExclusions as exclusion (exclusion)}
-            <span
-              class="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-copper-soft bg-elevated pl-3.5 pr-0.5 text-xs font-medium text-heading"
-            >
-              <span>{exclusion}</span>
-              <button
-                type="button"
-                class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-muted transition-colors hover:bg-surface hover:text-copper focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
-                aria-label="Remove {exclusion}"
-                onclick={() => removeExclusion(exclusion)}
-              >
-                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <path d="M18 6 6 18M6 6l12 12" />
-                </svg>
-              </button>
-            </span>
+          {#each customExclusions as food (food)}
+            {@render word(food, () => removeExclusion(food))}
           {/each}
         </div>
       {/if}
     </section>
 
-    <!-- Store Aisles -->
-    <section aria-labelledby="settings-aisles-heading" class="space-y-3 border-t border-gold pt-5">
-      <div>
-        <h2 id="settings-aisles-heading" class="font-serif text-lg font-semibold text-heading">
-          Store Aisles
-        </h2>
-        <p class="mt-0.5 text-xs text-muted">Order matches how you walk through the market.</p>
-      </div>
-
-      <ol class="divide-y divide-gold rounded-xl border border-gold bg-elevated-subtle">
-        {#each householdStore.aisleOrder as aisle, idx (aisle)}
-          <li class="flex items-center justify-between gap-2 px-3 py-1.5">
-            <div class="flex min-w-0 items-center gap-2.5">
-              <span class="w-5 text-xs tabular-nums text-muted">{idx + 1}.</span>
-              <span class="truncate font-medium text-heading">{aisle}</span>
-            </div>
-            <div class="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                disabled={idx === 0}
-                class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface hover:text-heading disabled:cursor-not-allowed disabled:opacity-30"
-                aria-label="Move {aisle} up"
-                onclick={() => moveAisle(idx, -1)}
-              >
-                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="m18 15-6-6-6 6" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                disabled={idx === householdStore.aisleOrder.length - 1}
-                class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface hover:text-heading disabled:cursor-not-allowed disabled:opacity-30"
-                aria-label="Move {aisle} down"
-                onclick={() => moveAisle(idx, 1)}
-              >
-                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
-              </button>
-            </div>
+    <section aria-labelledby="settings-aisles">
+      <h2 id="settings-aisles" class="text-[22px] font-semibold leading-tight">Store aisles</h2>
+      <p class="mt-1 text-[16px] leading-snug text-muted">In the order you walk through the store.</p>
+      <ol class="mt-2 border-t border-gold">
+        {#each householdStore.aisleOrder as aisle, index (aisle)}
+          <li class="flex items-center gap-1 border-b border-gold py-0.5">
+            <span class="w-7 text-muted">{index + 1}</span>
+            <span class="min-w-0 flex-1 break-words font-semibold text-heading">{aisle}</span>
+            <button
+              type="button"
+              disabled={index === 0}
+              aria-label="Move {aisle} up"
+              class="inline-flex h-11 w-11 items-center justify-center rounded-full text-heading hover:bg-soft focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-edge disabled:opacity-30"
+              onclick={() => moveAisle(index, -1)}
+            >
+              <Icon name="up" class="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              disabled={index === householdStore.aisleOrder.length - 1}
+              aria-label="Move {aisle} down"
+              class="inline-flex h-11 w-11 items-center justify-center rounded-full text-heading hover:bg-soft focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-edge disabled:opacity-30"
+              onclick={() => moveAisle(index, 1)}
+            >
+              <Icon name="down" class="h-5 w-5" />
+            </button>
           </li>
         {/each}
       </ol>
     </section>
 
-    <!-- Pantry Staples -->
-    <section aria-labelledby="settings-staples-heading" class="space-y-3 border-t border-gold pt-5">
-      <div class="flex items-start justify-between gap-2">
-        <div>
-          <h2 id="settings-staples-heading" class="font-serif text-lg font-semibold text-heading">
-            Pantry Staples
-          </h2>
-          <p class="mt-0.5 text-xs text-muted">
-            Grouped into Check Pantry before you head to the store.
-          </p>
-        </div>
-        <button
-          type="button"
-          class="inline-flex min-h-[44px] shrink-0 items-center px-2 text-xs font-medium text-sage underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
-          onclick={resetStaples}
-        >
-          Reset defaults
-        </button>
+    <section aria-labelledby="settings-pantry" class="space-y-3">
+      <div>
+        <h2 id="settings-pantry" class="text-[22px] font-semibold leading-tight">In our pantry</h2>
+        <p class="mt-1 text-[16px] leading-snug text-muted">
+          Shop asks about these before you go, so you don't buy them twice.
+        </p>
       </div>
+      {@render addField(
+        'settings-pantry-food',
+        'Add a pantry food',
+        'Fish sauce',
+        stapleDraft,
+        (value) => (stapleDraft = value),
+        addStaple,
+      )}
+      <div class="flex flex-wrap gap-2">
+        {#each householdStore.pantryStaples as staple (staple)}
+          {@render word(staple, () => removeStaple(staple))}
+        {:else}
+          <p class="text-muted">Nothing on this list yet.</p>
+        {/each}
+      </div>
+      <button type="button" class="text-link" onclick={resetStaples}>Start over with the usual list</button>
+    </section>
 
-      <form class="flex gap-2" onsubmit={addStaple}>
-        <label class="sr-only" for="pantry-staple-input">Add pantry staple</label>
+    <section aria-labelledby="settings-family" class="space-y-3">
+      <h2 id="settings-family" class="text-[22px] font-semibold leading-tight">Family</h2>
+      <form class="flex gap-2" onsubmit={saveHouseholdName}>
+        <label class="sr-only" for="settings-family-name">Family name</label>
         <input
-          id="pantry-staple-input"
+          id="settings-family-name"
           type="text"
-          bind:value={stapleDraft}
-          class="min-h-[44px] min-w-0 flex-1 rounded-lg border border-gold bg-elevated px-3 text-sm text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
-          placeholder="Add staple (e.g. fish sauce)"
+          bind:value={householdNameDraft}
+          maxlength="120"
+          class="field flex-1"
         />
         <button
           type="submit"
-          disabled={!stapleDraft.trim()}
-          class="min-h-[44px] shrink-0 rounded-lg border border-gold bg-surface px-4 text-sm font-medium text-heading transition-colors hover:bg-elevated disabled:cursor-not-allowed disabled:opacity-50"
+          class="btn-second shrink-0"
+          disabled={saving ||
+            !householdNameDraft.trim() ||
+            householdNameDraft.trim() === householdStore.family?.name}
         >
-          Add
+          Save
         </button>
       </form>
-
-      {#if householdStore.pantryStaples.length > 0}
-        <div class="flex flex-wrap gap-1.5">
-          {#each householdStore.pantryStaples as staple (staple)}
-            <span
-              class="inline-flex min-h-[44px] items-center gap-0.5 rounded-full border border-gold bg-elevated pl-3.5 pr-0.5 text-xs text-ink"
-            >
-              <span>{staple}</span>
-              <button
-                type="button"
-                class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-muted transition-colors hover:bg-surface hover:text-copper focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
-                aria-label="Remove {staple}"
-                onclick={() => removeStaple(staple)}
-              >
-                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <path d="M18 6 6 18M6 6l12 12" />
-                </svg>
-              </button>
-            </span>
-          {/each}
-        </div>
-      {:else}
-        <p class="text-xs italic text-muted">No pantry staples configured.</p>
-      {/if}
+      <ul class="border-t border-gold">
+        {#each householdStore.members as member (member.id)}
+          <li class="border-b border-gold py-2.5">
+            <p class="font-semibold leading-snug text-heading">
+              {member.displayName}{member.id === authStore.user?.uid ? ' (you)' : ''}
+            </p>
+            {#if member.email}
+              <p class="break-words text-[16px] leading-snug text-muted">{member.email}</p>
+            {/if}
+          </li>
+        {/each}
+      </ul>
     </section>
 
-    <!-- Library Index -->
-    <section aria-labelledby="settings-index-heading" class="space-y-3 border-t border-gold pt-5">
-      <div>
-        <h2 id="settings-index-heading" class="font-serif text-lg font-semibold text-heading">
-          Library Index
-        </h2>
-        <p class="mt-0.5 text-xs text-muted">
-          {recipeIndexStore.entries.length} recipe{recipeIndexStore.entries.length === 1 ? '' : 's'} · Last synced {lastSyncedLabel}
-        </p>
-      </div>
-
+    <section aria-labelledby="settings-recipes">
+      <h2 id="settings-recipes" class="text-[22px] font-semibold leading-tight">Recipe list</h2>
+      <p class="mt-1 text-[16px] leading-snug text-muted">
+        {recipeIndexStore.entries.length}
+        {recipeIndexStore.entries.length === 1 ? 'recipe' : 'recipes'}. Last checked: {lastSyncedLabel}.
+        If one is missing, check again.
+      </p>
       <button
         type="button"
+        class="btn-second mt-3 w-full"
         disabled={recipeIndexStore.syncing}
-        class="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-gold bg-elevated px-4 text-sm font-medium text-heading transition-colors hover:bg-surface disabled:cursor-not-allowed disabled:opacity-60"
         onclick={handleSyncIndex}
       >
-        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-          <path d="M3 3v5h5" />
-          <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
-          <path d="M16 16h5v5" />
-        </svg>
-        <span>{recipeIndexStore.syncing ? 'Syncing…' : 'Sync Library Index'}</span>
+        {recipeIndexStore.syncing ? 'Checking…' : 'Check for missing recipes'}
       </button>
     </section>
 
-    <!-- Account -->
-    <section aria-labelledby="settings-account-heading" class="space-y-3 border-t border-gold pt-5">
-      <div class="flex items-center justify-between gap-3">
-        <div class="min-w-0">
-          <h2 id="settings-account-heading" class="font-serif text-lg font-semibold text-heading">
-            Account
-          </h2>
-          {#if authStore.user}
-            <p class="truncate text-xs text-muted">
-              {authStore.user.name}{authStore.user.email ? ` · ${authStore.user.email}` : ''}
-            </p>
-          {/if}
-        </div>
-        <button
-          type="button"
-          class="min-h-[44px] shrink-0 rounded-lg border border-copper-soft bg-canvas px-4 text-sm font-medium text-copper transition-colors hover:bg-elevated"
-          onclick={handleSignOut}
-        >
-          Sign out
-        </button>
-      </div>
-    </section>
+    <button type="button" class="btn-second w-full" onclick={handleSignOut}>Sign out</button>
   </div>
 </Dialog>

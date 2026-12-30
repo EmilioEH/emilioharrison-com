@@ -1,9 +1,9 @@
-import { expect, test, type Page } from '@playwright/test'
-import { authenticateTestMember, MEALS_BASE, openLibrary } from './helpers'
+import { expect, type Page } from '@playwright/test'
+import { authenticateTestMember, MEALS_BASE, openLibrary, test } from './helpers'
 
 async function assertStickyGatherAfterDialog(page: Page) {
-  const gatherSection = page.locator('#gather-section')
-  const executeSection = page.getByRole('region', { name: 'Execute' })
+  const gatherSection = page.locator('#ingredients')
+  const executeSection = page.getByRole('region', { name: 'Instructions' })
 
   const styles = await gatherSection.evaluate((el) => {
     const gatherStyle = getComputedStyle(el)
@@ -26,7 +26,7 @@ async function assertStickyGatherAfterDialog(page: Page) {
   const targetScrollY = initialGatherTop + 120
 
   const addedSpacer = await executeSection.evaluate((el, scrollTarget) => {
-    const gather = document.getElementById('gather-section')
+    const gather = document.getElementById('ingredients')
     const gatherHeight = gather?.getBoundingClientRect().height ?? 0
     const executeBottomDocY = el.getBoundingClientRect().bottom + window.scrollY
     const maxScroll = document.documentElement.scrollHeight - window.innerHeight
@@ -62,98 +62,138 @@ async function assertStickyGatherAfterDialog(page: Page) {
 }
 
 test.describe('Recipes library & cook flow', () => {
-  test('filters library by search, Active Time, Equipment, and Dietary Exclusions', async ({
+  test('filters stay in one row, take several picks, and are still on after opening a recipe', async ({
     page,
   }) => {
     await openLibrary(page)
+    const chicken = page.getByRole('link', { name: /Skillet Lemon Herb Chicken Thighs/i })
+    const pasta = page.getByRole('link', { name: /Garlicky Chicken & Cilantro Pasta/i })
+    const sausage = page.getByRole('link', { name: /Sheet Pan Roasted Sausage & Peppers/i })
+    const quick = page.getByRole('group', { name: 'Quick filters' })
 
-    const chickenCard = page.getByRole('link', { name: /Skillet Lemon Herb Chicken Thighs/i })
-    const pastaCard = page.getByRole('link', { name: /Garlicky Chicken & Cilantro Pasta/i })
-    const sausageCard = page.getByRole('link', { name: /Sheet Pan Roasted Sausage & Peppers/i })
+    // One row that scrolls sideways, however many filters there are
+    const tops = await quick
+      .getByRole('button')
+      .evaluateAll((chips) => new Set(chips.map((chip) => chip.getBoundingClientRect().top)).size)
+    expect(tops).toBe(1)
 
-    await expect(chickenCard).toBeVisible()
-    await expect(pastaCard).toBeVisible()
-    await expect(sausageCard).toBeVisible()
+    // Chicken, then chicken or pork
+    await quick.getByRole('button', { name: /^Chicken/ }).click()
+    await expect(chicken).toBeVisible()
+    await expect(pasta).toBeVisible()
+    await expect(sausage).toHaveCount(0)
+    await quick.getByRole('button', { name: /^Pork/ }).click()
+    await expect(sausage).toBeVisible()
+    await expect(chicken).toBeVisible()
 
-    // Meat & Protein filter: Chicken shows Chicken + Pasta; Pork shows Sausage
-    const proteinGroup = page.getByRole('group', { name: 'Filter by meat or protein' })
-    await proteinGroup.getByRole('button', { name: 'Chicken', exact: true }).click()
-    await expect(chickenCard).toBeVisible()
-    await expect(pastaCard).toBeVisible()
-    await expect(sausageCard).toBeHidden()
+    // Hands-on time: chicken 20, sausage 15, pasta 25
+    await quick.getByRole('button', { name: '20 min or less' }).click()
+    await expect(pasta).toHaveCount(0)
+    await expect(chicken).toBeVisible()
+    await expect(sausage).toBeVisible()
 
-    await proteinGroup.getByRole('button', { name: 'Pork', exact: true }).click()
-    await expect(sausageCard).toBeVisible()
-    await expect(chickenCard).toBeHidden()
-    await expect(pastaCard).toBeHidden()
+    // Look at one, come back, and the picks are still there
+    await chicken.click()
+    await expect(
+      page.getByRole('heading', { name: 'Skillet Lemon Herb Chicken Thighs', level: 1 }),
+    ).toBeVisible()
+    await page.getByRole('link', { name: 'Back' }).click()
+    await expect(quick.getByRole('button', { name: /^Chicken/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await expect(quick.getByRole('button', { name: '20 min or less' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await expect(pasta).toHaveCount(0)
+    await page.getByRole('button', { name: 'Clear', exact: true }).click()
+    await expect(pasta).toBeVisible()
 
-    await page.getByRole('button', { name: 'Clear filters' }).click()
-    await expect(chickenCard).toBeVisible()
-    await expect(pastaCard).toBeVisible()
-    await expect(sausageCard).toBeVisible()
+    // The rest are behind Filters, which says how many recipes are left
+    await page.getByRole('button', { name: 'Filters', exact: true }).click()
+    const filters = page.getByRole('dialog', { name: 'Filters' })
+    await filters.getByRole('button', { name: 'Sheet Pan', exact: true }).click()
+    await filters.getByRole('button', { name: 'Show 1 recipe' }).click()
+    await expect(filters).toBeHidden()
+    await expect(sausage).toBeVisible()
+    await expect(chicken).toHaveCount(0)
 
-    // Search by ingredient ("cilantro")
-    const searchInput = page.getByLabel('Search recipes by title or ingredient')
-    await searchInput.fill('cilantro')
-    await expect(pastaCard).toBeVisible()
-    await expect(chickenCard).toBeHidden()
-    await expect(sausageCard).toBeHidden()
+    // Search looks at ingredients too, and nothing found says why
+    await page.getByRole('button', { name: 'Clear', exact: true }).click()
+    const search = page.getByLabel('Search recipes by name or ingredient')
+    await search.fill('cilantro')
+    await expect(pasta).toBeVisible()
+    await expect(chicken).toHaveCount(0)
+    await search.fill('okra')
+    await expect(page.getByRole('heading', { name: 'No recipes match' })).toBeVisible()
+    await page.getByRole('button', { name: 'Clear the search' }).last().click()
+    await expect(chicken).toBeVisible()
 
-    await page.getByRole('button', { name: 'Clear search' }).click()
-    await expect(chickenCard).toBeVisible()
-    await expect(sausageCard).toBeVisible()
-
-    // Active Time filter: <= 20m (Chicken = 20m, Sausage = 15m, Pasta = 25m)
-    await page.getByRole('button', { name: '≤ 20m' }).click()
-    await expect(chickenCard).toBeVisible()
-    await expect(sausageCard).toBeVisible()
-    await expect(pastaCard).toBeHidden()
-
-    // Combine with Equipment filter ("Sheet Pan" -> only Sausage)
-    await page.getByRole('button', { name: 'Sheet Pan', exact: true }).click()
-    await expect(sausageCard).toBeVisible()
-    await expect(chickenCard).toBeHidden()
-
-    await page.getByRole('button', { name: 'Clear filters' }).click()
-    await expect(chickenCard).toBeVisible()
-    await expect(pastaCard).toBeVisible()
-    await expect(sausageCard).toBeVisible()
-
-    // Enable a Dietary Exclusion ("Gluten") in Household Settings and verify filter toggle
-    await page.getByRole('button', { name: 'Household Settings' }).click()
-    const settingsDialog = page.getByRole('dialog', { name: 'Household Settings' })
-    await expect(settingsDialog).toBeVisible()
-    await settingsDialog.getByRole('button', { name: 'Gluten', exact: true }).click()
-    await settingsDialog.getByRole('button', { name: 'Close' }).click()
-    await expect(settingsDialog).toBeHidden()
-
-    // Both gluten-containing recipes show gentle flag; Sausage does not
-    await expect(page.getByText(/Contains Gluten/i)).toHaveCount(2)
-    await page.getByRole('button', { name: /Hide excluded \(2\)/i }).click()
-    await expect(sausageCard).toBeVisible()
-    await expect(chickenCard).toBeHidden()
-    await expect(pastaCard).toBeHidden()
+    // Foods we avoid: a label on each, and a filter to leave them out
+    await page.getByRole('button', { name: 'Settings' }).click()
+    const settings = page.getByRole('dialog', { name: 'Settings' })
+    await settings.getByRole('button', { name: 'Gluten', exact: true }).click()
+    await settings.getByRole('button', { name: 'Close' }).click()
+    await expect(settings).toBeHidden()
+    await expect(page.getByText(/Contains Gluten/i)).toHaveCount(3)
+    await page.getByRole('button', { name: 'Filters', exact: true }).click()
+    await filters.getByRole('button', { name: 'Hide recipes with them' }).click()
+    await filters.getByRole('button', { name: 'Show 1 recipe' }).click()
+    await expect(sausage).toBeVisible()
+    await expect(chicken).toHaveCount(0)
   })
 
-  test('normalized recipe: sticky Gather rail, 2x scaling, dimming, Original text, Pinned Note, and Edit preserving Original text', async ({
+  test('adds a recipe by hand, then edits a step without losing its amounts', async ({ page }) => {
+    await openLibrary(page)
+    await page.getByRole('button', { name: 'Add recipe' }).click()
+    const add = page.getByRole('dialog', { name: 'Add a recipe' })
+    await add.getByRole('button', { name: 'Type it' }).click()
+    await add.getByLabel('Name').fill('Weeknight Lentil Soup')
+    await add.getByLabel(/^Ingredients/).fill('1 cup red lentils\n2 tbsp olive oil')
+    await add
+      .getByLabel(/^Steps/)
+      .fill('Warm 2 tbsp olive oil in a pot.\nAdd the lentils and simmer for 20 minutes.')
+    await add.getByRole('button', { name: 'Times and other details' }).click()
+    await add.getByLabel('Serves').fill('4')
+    await add.getByLabel('Hands-on').fill('10')
+    await add.getByLabel('Main ingredient').selectOption('Vegetarian')
+    await add.getByRole('button', { name: 'Save the recipe' }).click()
+
+    await expect(page.getByRole('heading', { name: 'Weeknight Lentil Soup', level: 1 })).toBeVisible()
+    const steps = page.getByRole('region', { name: 'Instructions' })
+    // On the page the amount sits under the step, not inside the sentence
+    await expect(steps).toContainText('Warm the olive oil in a pot.')
+    await expect(steps).toContainText('2 tbsp olive oil')
+
+    await page.getByRole('link', { name: 'Edit', exact: true }).click()
+    await page.getByLabel('Hands-on').fill('15')
+    await page.getByRole('button', { name: /^Instructions/ }).click()
+    // Plain words, with none of the marks the app keeps
+    await expect(page.getByLabel('Step 1', { exact: true })).toHaveValue('Warm 2 tbsp olive oil in a pot.')
+    await page.getByLabel('Step 1', { exact: true }).fill('Warm 2 tbsp olive oil in a big pot.')
+    await page.getByRole('button', { name: 'Add a step' }).click()
+    await page.getByLabel('Step 3', { exact: true }).fill('Serve with lemon.')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+
+    await expect(steps).toContainText('Warm the olive oil in a big pot.')
+    await expect(steps).toContainText('Serve with lemon.')
+    await expect(page.getByRole('region', { name: 'Time and servings' })).toContainText('15')
+    for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Cook for one more' }).click()
+    await expect(steps).toContainText(/(4 tbsp|¼ cup) olive oil/)
+  })
+
+  test('cooking from a recipe: photos, people, crossing off, original, family note and answer', async ({
     page,
   }) => {
     await openLibrary(page)
     await page.getByRole('link', { name: /Skillet Lemon Herb Chicken Thighs/i }).click()
-    await expect(
-      page.getByRole('heading', { name: 'Skillet Lemon Herb Chicken Thighs', level: 1 }),
-    ).toBeVisible()
+    const title = page.getByRole('heading', { name: 'Skillet Lemon Herb Chicken Thighs', level: 1 })
+    await expect(title).toBeVisible()
 
-    // Verify Protein renders in spec bar and hero photo opens full-screen PhotoLightbox
-    await expect(page.getByRole('region', { name: 'Recipe specifications' })).toContainText(
-      'Chicken',
-    )
-    const heroButton = page.getByRole('button', { name: /Open full-screen photo gallery/i })
-    await expect(heroButton).toBeVisible()
-    await heroButton.click()
-
+    // Photo opens full screen, moves with buttons and keys, and closes
+    await page.getByRole('button', { name: 'Open the 2 photos' }).click()
     const lightbox = page.getByRole('dialog', { name: /photo viewer/i })
-    await expect(lightbox).toBeVisible()
     await expect(lightbox.getByText('1 / 2')).toBeVisible()
     await lightbox.getByRole('button', { name: 'Next photo' }).click()
     await expect(lightbox.getByText('2 / 2')).toBeVisible()
@@ -162,124 +202,126 @@ test.describe('Recipes library & cook flow', () => {
     await lightbox.getByRole('button', { name: 'Close photo' }).click()
     await expect(lightbox).toBeHidden()
 
-    // Open straight to photo 2 via thumbnail strip and dismiss with Escape
-    await page.getByRole('button', { name: 'Open photo 2 of 2' }).click()
-    await expect(lightbox).toBeVisible()
-    await expect(lightbox.getByText('2 / 2')).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(lightbox).toBeHidden()
-
-    const gatherSection = page.locator('#gather-section')
-    const executeSection = page.getByRole('region', { name: 'Execute' })
-    await expect(gatherSection).toBeVisible()
-    await expect(executeSection).toBeVisible()
-
-    // Wide-screen (>= 900px) uses sticky Gather rail; narrow viewport stacks statically
+    const ingredients = page.getByRole('region', { name: 'Ingredients' })
+    const instructions = page.getByRole('region', { name: 'Instructions' })
     const viewportWidth = page.viewportSize()?.width ?? 1280
-    const gatherPosition = await gatherSection.evaluate((el) => getComputedStyle(el).position)
-    if (viewportWidth >= 900) {
-      expect(gatherPosition).toBe('sticky')
-      await assertStickyGatherAfterDialog(page)
-    } else {
-      expect(gatherPosition).not.toBe('sticky')
-    }
+    if (viewportWidth >= 680) await assertStickyGatherAfterDialog(page)
+    else expect(await ingredients.evaluate((el) => getComputedStyle(el).position)).not.toBe('sticky')
 
-    // Baseline 1x quantities in Gather (including USDA gram hint on flour) and Execute inline chips
-    const flourRow = gatherSection.getByRole('button', { name: /all-purpose flour/i })
-    const chickenRow = gatherSection.getByRole('button', { name: /boneless chicken thighs/i })
-    const saltRow = gatherSection.getByRole('button', { name: /kosher salt/i })
-    const step1 = executeSection.getByRole('button', { name: /Coat the chicken/i })
-    const step2 = executeSection.getByRole('button', { name: /Sear until golden/i })
-    const step3 = executeSection.getByRole('button', { name: /Soften the onion/i })
+    // Ingredients are listed under the step they go into, not inside the sentence
+    const chicken = ingredients.getByRole('button', { name: /boneless chicken thighs/i })
+    const flour = ingredients.getByRole('button', { name: /all-purpose flour/i })
+    const step1 = instructions.getByRole('button', { name: /Coat the chicken/i })
+    await expect(chicken).toContainText('1 lb')
+    await expect(flour).toContainText('125 g')
+    await expect(step1).toContainText('Pat the boneless chicken thighs dry')
+    await expect(step1).toContainText('1 cup all-purpose flour')
+    // A tip the original never gave is not shown
+    await expect(page.getByText(/keeps the crust crisp/i)).toHaveCount(0)
 
-    await expect(page.getByText('4 servings')).toBeVisible()
-    await expect(chickenRow).toContainText('1 lb')
-    await expect(flourRow).toContainText('1 cup')
-    await expect(flourRow).toContainText('(125g)')
-    await expect(saltRow).toContainText('½ tsp')
-    await expect(step1).toContainText('1 lb')
-    await expect(step1).toContainText('1 cup')
-    await expect(step1).toContainText('1/2 tsp')
-    await expect(step2).toContainText('2 tbsp')
+    // From 4 people to 8, every amount follows
+    const more = page.getByRole('button', { name: 'Cook for one more' })
+    for (let i = 0; i < 4; i++) await more.click()
+    await expect(page.getByRole('region', { name: 'Time and servings' })).toContainText('8')
+    await expect(chicken).toContainText('2 lbs')
+    await expect(flour).toContainText('250 g')
+    await expect(step1).toContainText('2 cups all-purpose flour')
 
-    // Tap 2x and confirm BOTH Gather quantities (with USDA gram hint) AND inline step quantities double
-    await page.getByRole('group', { name: 'Scale recipe' }).getByRole('button', { name: '2×' }).click()
-    await expect(page.getByText('8 servings')).toBeVisible()
-    await expect(chickenRow).toContainText('2 lbs')
-    await expect(flourRow).toContainText('2 cups')
-    await expect(flourRow).toContainText('(250g)')
-    await expect(saltRow).toContainText('1 tsp')
-    await expect(step1).toContainText('2 lbs')
-    await expect(step1).toContainText('2 cups')
-    await expect(step1).toContainText('1 tsp')
-    await expect(step2).toContainText('4 tbsp')
-    await expect(step3).toContainText('2 yellow onion')
-
-    // Tap an ingredient & step to dim
-    await chickenRow.click()
-    await expect(chickenRow).toHaveAttribute('aria-pressed', 'true')
-    await expect
-      .poll(() => chickenRow.evaluate((el) => Number(getComputedStyle(el).opacity)))
-      .toBeLessThan(0.6)
-
+    // Crossed-off items survive leaving the page
+    await chicken.click()
     await step1.click()
+    await expect(ingredients).toContainText('1 of 5 ready')
+    await expect(instructions).toContainText('1 of 3 done')
+    await page.reload()
+    await expect(chicken).toHaveAttribute('aria-pressed', 'true')
     await expect(step1).toHaveAttribute('aria-pressed', 'true')
-    await expect
-      .poll(() => step1.evaluate((el) => Number(getComputedStyle(el).opacity)))
-      .toBeLessThan(0.6)
+    await expect(chicken.locator('strong')).toHaveCSS('text-decoration-line', 'line-through')
+    await instructions.getByRole('button', { name: 'Clear the marks' }).click()
+    await expect(chicken).toHaveAttribute('aria-pressed', 'false')
 
-    // Open "Original text" drawer, verify verbatim content, dismiss via Escape
-    await page.getByRole('button', { name: 'Original text' }).click()
-    const originalDialog = page.getByRole('dialog', { name: 'Original text' })
-    await expect(originalDialog).toBeVisible()
-    const originalPre = originalDialog.locator('pre')
-    const initialOriginalText = (await originalPre.textContent()) ?? ''
-    expect(initialOriginalText).toContain('Skillet Lemon Herb Chicken Thighs')
-    expect(initialOriginalText).toContain('- 1 lb boneless chicken thighs')
-    expect(initialOriginalText).toContain('Directions:')
-
+    // The original is one tap away
+    await page.getByRole('button', { name: 'Original recipe' }).click()
+    const originalDialog = page.getByRole('dialog', { name: 'Original recipe' })
+    const originalText = (await originalDialog.locator('pre').textContent()) ?? ''
+    expect(originalText).toContain('- 1 lb boneless chicken thighs')
+    expect(originalText).toContain('Directions:')
     await page.keyboard.press('Escape')
     await expect(originalDialog).toBeHidden()
 
-    // On wide viewports, re-open and dismiss via backdrop click, then verify sticky Gather rail still pins
-    if (viewportWidth >= 900) {
-      await page.getByRole('button', { name: 'Original text' }).click()
-      await expect(originalDialog).toBeVisible()
-      await page.mouse.click(40, 200)
-      await expect(originalDialog).toBeHidden()
-      await assertStickyGatherAfterDialog(page)
-    }
+    // What did you think? Tapping the chosen answer again takes it back
+    const loved = page.getByRole('button', { name: 'Loved it' })
+    await loved.click()
+    await expect(loved).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: 'Okay' }).click()
+    await expect(loved).toHaveAttribute('aria-pressed', 'false')
+    await page.getByRole('button', { name: 'Okay' }).click()
+    await expect(page.getByRole('button', { name: 'Okay' })).toHaveAttribute('aria-pressed', 'false')
 
-    // Edit Pinned Family Note in place and confirm it persists across navigation
-    const noteInput = page.getByRole('textbox', { name: 'Pinned Family Notes' })
-    await noteInput.fill('Kids loved extra lemon zest over the crispy skin.')
-    await noteInput.blur()
-    await expect(page.getByText('Note saved')).toBeVisible()
+    // Family note
+    await page.getByRole('button', { name: 'Add a family note' }).click()
+    await page.getByRole('textbox', { name: 'Family note' }).fill('Kids loved extra lemon zest.')
+    await page.getByRole('button', { name: 'Save note' }).click()
+    await expect(page.getByRole('region', { name: 'Family note' })).toContainText('extra lemon zest')
 
-    // Open Edit View, modify title, save, and verify Original text remains verbatim & unchanged
+    // Editing the title keeps the note and the original
     await page.getByRole('link', { name: 'Edit', exact: true }).click()
-    await expect(page.getByLabel('Title')).toBeVisible()
-    await page.getByLabel('Title').fill('Skillet Lemon Herb Chicken Thighs (House Favorite)')
-    await page.getByRole('button', { name: 'Save Changes' }).first().click()
-
+    await page.getByLabel('Name', { exact: true }).fill('Skillet Lemon Herb Chicken Thighs (House Favorite)')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(
-      page.getByRole('heading', {
-        name: 'Skillet Lemon Herb Chicken Thighs (House Favorite)',
-        level: 1,
-      }),
+      page.getByRole('heading', { name: /House Favorite/, level: 1 }),
     ).toBeVisible()
-    await expect(page.getByRole('textbox', { name: 'Pinned Family Notes' })).toHaveValue(
-      'Kids loved extra lemon zest over the crispy skin.',
-    )
-
-    await page.getByRole('button', { name: 'Original text' }).click()
-    await expect(originalDialog).toBeVisible()
-    expect(await originalDialog.locator('pre').textContent()).toBe(initialOriginalText)
-    await page.keyboard.press('Escape')
-    await expect(originalDialog).toBeHidden()
+    await expect(page.getByRole('region', { name: 'Family note' })).toContainText('extra lemon zest')
+    await page.getByRole('button', { name: 'Original recipe' }).click()
+    expect(await originalDialog.locator('pre').textContent()).toBe(originalText)
   })
 
-  test('Original text drawer light-dismisses via backdrop click and Escape when closedBy is undefined (Safari fallback)', async ({
+  test('the number of people is saved with a planned dinner, and Back returns to where she was', async ({
+    page,
+  }) => {
+    await openLibrary(page)
+    await page.getByRole('link', { name: /Sunday Chicken Pot Pie/i }).click()
+    await page.getByRole('button', { name: 'Add to this week' }).click()
+    await expect(page.getByText('On this week’s plan')).toBeVisible()
+    await page.getByRole('button', { name: 'Cook for one fewer' }).click()
+    await page.getByRole('button', { name: 'Cook for one fewer' }).click()
+    const serves = page.getByRole('region', { name: 'Time and servings' })
+    await expect(serves).toContainText('4')
+
+    await page.getByRole('link', { name: 'Back' }).click()
+    await expect(page.getByRole('heading', { name: 'Recipes', level: 1 })).toBeVisible()
+    await page.getByRole('link', { name: /Sunday Chicken Pot Pie/i }).click()
+    await expect(serves).toContainText('4')
+    await expect(page.getByRole('button', { name: 'Back to the recipe’s 6' })).toBeVisible()
+
+    // Once she scrolls to cooking, the button is out of the way and the bar names the recipe
+    await page.locator('#instructions').evaluate((el) => el.scrollIntoView())
+    await expect(page.getByRole('button', { name: 'Take it off' })).toBeHidden()
+    await expect(page.getByRole('banner')).toContainText('Sunday Chicken Pot Pie')
+  })
+
+  test('asks the phone to keep the screen on, and lets go when the recipe closes', async ({ page }) => {
+    await page.addInitScript(() => {
+      const log: string[] = []
+      ;(window as unknown as { wakeLog: string[] }).wakeLog = log
+      Object.defineProperty(navigator, 'wakeLock', {
+        configurable: true,
+        value: {
+          request: async () => {
+            log.push('on')
+            return { released: false, release: async () => void log.push('off') }
+          },
+        },
+      })
+    })
+    await openLibrary(page)
+    await page.getByRole('link', { name: /Sunday Chicken Pot Pie/i }).click()
+    const log = () => page.evaluate(() => (window as unknown as { wakeLog: string[] }).wakeLog)
+    await expect.poll(log).toEqual(['on'])
+    await page.getByRole('link', { name: 'Back' }).click()
+    await expect.poll(log).toEqual(['on', 'off'])
+  })
+
+  test('Original recipe drawer light-dismisses via backdrop click and Escape when closedBy is undefined (Safari fallback)', async ({
     page,
   }) => {
     // Emulate Safari where HTMLDialogElement.prototype.closedBy is missing (and verify natively on WebKit)
@@ -298,8 +340,8 @@ test.describe('Recipes library & cook flow', () => {
     expect(hasNativeClosedBy).toBe(false)
 
     // Open drawer and confirm clicking inside does NOT close it
-    await page.getByRole('button', { name: 'Original text' }).click()
-    const originalDialog = page.getByRole('dialog', { name: 'Original text' })
+    await page.getByRole('button', { name: 'Original recipe' }).click()
+    const originalDialog = page.getByRole('dialog', { name: 'Original recipe' })
     await expect(originalDialog).toBeVisible()
     await originalDialog.locator('pre').click()
     await expect(originalDialog).toBeVisible()
@@ -309,7 +351,7 @@ test.describe('Recipes library & cook flow', () => {
     await expect(originalDialog).toBeHidden()
 
     // Re-open and confirm Escape closes it
-    await page.getByRole('button', { name: 'Original text' }).click()
+    await page.getByRole('button', { name: 'Original recipe' }).click()
     await expect(originalDialog).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(originalDialog).toBeHidden()
@@ -317,7 +359,7 @@ test.describe('Recipes library & cook flow', () => {
     await assertStickyGatherAfterDialog(page)
   })
 
-  test('legacy un-normalized recipe renders immediately with Format for cooking trigger', async ({
+  test('legacy un-normalized recipe renders immediately with a way to format it', async ({
     page,
   }) => {
     await openLibrary(page)
@@ -328,19 +370,19 @@ test.describe('Recipes library & cook flow', () => {
     ).toBeVisible()
 
     // Ingredients and steps are immediately readable without waiting for AI formatting
-    const gatherSection = page.locator('#gather-section')
-    const executeSection = page.getByRole('region', { name: 'Execute' })
+    const gatherSection = page.locator('#ingredients')
+    const executeSection = page.getByRole('region', { name: 'Instructions' })
     await expect(gatherSection).toContainText('1 lb')
     await expect(gatherSection).toContainText('italian sausage')
     await expect(gatherSection).toContainText('bell pepper')
     await expect(executeSection).toContainText('Preheat the oven to 425°F')
     await expect(executeSection).toContainText('roast 25 to 30 minutes until browned')
 
-    // Explicit opt-in "Format for cooking" trigger is present and transitions status cleanly
-    const formatButton = page.getByRole('button', { name: 'Format for cooking' })
+    // The opt-in "Format this recipe" link is present and transitions status cleanly
+    const formatButton = page.getByRole('button', { name: 'Format this recipe' })
     await expect(formatButton).toBeVisible()
     await formatButton.click()
-    await expect(page.getByText('Formatting for cooking…')).toBeVisible()
+    await expect(page.getByText('Putting this recipe in your format…')).toBeVisible()
   })
 
   test('narrow mobile viewport (390x844) reveals sticky Ingredients ↑ jump-pill and scrolls back to Gather', async ({
@@ -353,12 +395,12 @@ test.describe('Recipes library & cook flow', () => {
       page.getByRole('heading', { name: 'Skillet Lemon Herb Chicken Thighs', level: 1 }),
     ).toBeVisible()
 
-    const jumpPill = page.getByRole('button', { name: /Ingredients/i })
+    const jumpPill = page.getByRole('button', { name: /^Ingredients/ })
     await expect(jumpPill).toBeHidden()
 
     // Ensure enough vertical scroll depth below Execute so Gather can scroll fully above the viewport
     const needsExtraScrollRoom = await page.evaluate(() => {
-      const gather = document.getElementById('gather-section')
+      const gather = document.getElementById('ingredients')
       if (!gather) return false
       const gatherBottomDocY = gather.getBoundingClientRect().bottom + window.scrollY
       const maxScroll = document.documentElement.scrollHeight - window.innerHeight
@@ -375,7 +417,7 @@ test.describe('Recipes library & cook flow', () => {
 
     // Scroll down into the Execute steps past Gather
     await page.evaluate(() => {
-      const gather = document.getElementById('gather-section')
+      const gather = document.getElementById('ingredients')
       if (!gather) return
       const targetY = gather.getBoundingClientRect().bottom + window.scrollY + 120
       window.scrollTo({ top: targetY, behavior: 'instant' })
@@ -389,7 +431,7 @@ test.describe('Recipes library & cook flow', () => {
     await jumpPill.click()
     await expect(jumpPill).toBeHidden()
     const getGatherTop = () =>
-      page.locator('#gather-section').evaluate((el) => el.getBoundingClientRect().top)
+      page.locator('#ingredients').evaluate((el) => el.getBoundingClientRect().top)
     await expect.poll(getGatherTop).toBeGreaterThanOrEqual(0)
     await expect.poll(getGatherTop).toBeLessThan(200)
   })
@@ -405,9 +447,9 @@ test.describe('Recipes library & cook flow', () => {
         const dialog = document.querySelector('dialog[open]')
         if (!dialog) return null
         const panel = dialog.querySelector('.meals-dialog__panel') as HTMLElement | null
-        const h1 = dialog.querySelector('header h1')
+        const h1 = dialog.querySelector('header h1, header h2')
         const sub = dialog.querySelector('header p')
-        const urlInput = checkUrlInput ? dialog.querySelector('#capture-url-input') : null
+        const urlInput = checkUrlInput ? dialog.querySelector('#add-link') : null
 
         const dRect = dialog.getBoundingClientRect()
         const hRect = h1?.getBoundingClientRect() ?? null
@@ -447,16 +489,16 @@ test.describe('Recipes library & cook flow', () => {
       }
     }
 
-    // Open Add a Recipe modal and inspect all 3 tabs
-    await page.getByRole('button', { name: /add recipe/i }).first().click()
-    const captureDialog = page.getByRole('dialog', { name: 'Add a Recipe' })
+    // Open Add a recipe and look at all three ways to add one
+    await page.getByRole('button', { name: 'Add recipe' }).click()
+    const captureDialog = page.getByRole('dialog', { name: 'Add a recipe' })
     await expect(captureDialog).toBeVisible()
     await assertDialogUnclipped({ checkUrlInput: true })
 
-    await captureDialog.getByRole('tab', { name: 'Paste Text' }).click()
+    await captureDialog.getByRole('button', { name: 'Paste it' }).click()
     await assertDialogUnclipped()
 
-    await captureDialog.getByRole('tab', { name: 'Manual' }).click()
+    await captureDialog.getByRole('button', { name: 'Type it' }).click()
     await assertDialogUnclipped()
 
     await page.keyboard.press('Escape')
@@ -467,8 +509,8 @@ test.describe('Recipes library & cook flow', () => {
     await expect(
       page.getByRole('heading', { name: 'Skillet Lemon Herb Chicken Thighs', level: 1 }),
     ).toBeVisible()
-    await page.getByRole('button', { name: 'Original text' }).click()
-    const originalDialog = page.getByRole('dialog', { name: 'Original text' })
+    await page.getByRole('button', { name: 'Original recipe' }).click()
+    const originalDialog = page.getByRole('dialog', { name: 'Original recipe' })
     await expect(originalDialog).toBeVisible()
     await assertDialogUnclipped()
   })

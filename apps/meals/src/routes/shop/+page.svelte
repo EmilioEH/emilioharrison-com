@@ -2,41 +2,35 @@
   import { untrack } from 'svelte'
   import { base } from '$app/paths'
   import {
-    classifyAisle,
     computeGroceryPlanSignature,
     isGroceryListFreshForPlan,
     type GroceryItem,
     type RecipeDoc,
   } from '@emilio/culinary'
-  import PantrySweepDialog from '$lib/components/PantrySweepDialog.svelte'
+  import AddItemSheet from '$lib/components/AddItemSheet.svelte'
+  import ArtCard from '$lib/components/ArtCard.svelte'
+  import Icon from '$lib/components/Icon.svelte'
+  import PantryCheck from '$lib/components/PantryCheck.svelte'
+  import ScreenBar from '$lib/components/ScreenBar.svelte'
+  import WeekSheet from '$lib/components/WeekSheet.svelte'
   import { getMealsBackend, type Unsubscribe } from '$lib/firebase/client'
+  import { shortDishNames } from '$lib/recipes/dish-names'
   import {
+    describeGroceryItem,
     findMealsNotOnList,
-    formatGrocerySources,
-    formatWeekRange,
-    getWeekRelativeLabel,
     groupGroceryItemsByAisle,
-    shiftWeekIso,
   } from '$lib/recipes/grocery-sync'
+  import { weekLabel, weekTitle } from '$lib/recipes/week-label'
   import { authStore } from '$lib/stores/auth.svelte'
   import { groceryListStore } from '$lib/stores/grocery-list.svelte'
   import { householdStore } from '$lib/stores/household.svelte'
   import { recipeIndexStore } from '$lib/stores/recipe-index.svelte'
-  import { getMondayIso, weeklyPlanStore } from '$lib/stores/weekly-plan.svelte'
+  import { weeklyPlanStore } from '$lib/stores/weekly-plan.svelte'
 
-  const todayMonday = getMondayIso()
-  const nextMonday = shiftWeekIso(todayMonday, 1)
-
-  let sweepOpen = $state(false)
-  let cartOpen = $state(false)
+  let choosingWeek = $state(false)
   let pantryOpen = $state(false)
-
-  // Quick-add manual staple form state
-  let manualName = $state('')
-  let manualAmount = $state('')
-  let manualAisleOverride = $state<string | null>(null)
-  let addingManual = $state(false)
-  let manualNameInput: HTMLInputElement | undefined = $state()
+  let addOpen = $state(false)
+  let showPantry = $state(false)
 
   let busyItemKey = $state<string | null>(null)
   let actionError = $state<string | null>(null)
@@ -49,8 +43,6 @@
   let recipeSubError = $state<string | null>(null)
 
   const activeWeekStart = $derived(weeklyPlanStore.weekStartDate)
-  const weekRangeLabel = $derived(formatWeekRange(activeWeekStart))
-  const relativeWeekLabel = $derived(getWeekRelativeLabel(activeWeekStart, todayMonday))
 
   const uncookedIdsKey = $derived(
     Array.from(
@@ -63,29 +55,6 @@
       .sort()
       .join('\0'),
   )
-
-  const availableAisles = $derived.by(() => {
-    const seen = new Set<string>()
-    const out: string[] = []
-    for (const aisle of householdStore.aisleOrder) {
-      const trimmed = aisle.trim()
-      if (!trimmed || seen.has(trimmed.toLowerCase())) continue
-      seen.add(trimmed.toLowerCase())
-      out.push(trimmed)
-    }
-    if (!seen.has('other')) out.push('Other')
-    return out
-  })
-
-  const guessedAisle = $derived.by(() => {
-    const trimmed = manualName.trim()
-    if (!trimmed) return availableAisles[0] ?? 'Other'
-    const guess = classifyAisle(trimmed)
-    const match = availableAisles.find((a) => a.toLowerCase() === guess.toLowerCase())
-    return match ?? (availableAisles.find((a) => a.toLowerCase() === 'other') ?? availableAisles[0] ?? 'Other')
-  })
-
-  const selectedManualAisle = $derived(manualAisleOverride ?? guessedAisle)
 
   // Subscribe to the active week's planned recipe docs so edits & background normalizations live-sync.
   // Tracks only primitive `uncookedIdsKey` so day pins or serving-scale edits never tear down listeners.
@@ -232,87 +201,42 @@
     ),
   )
 
-  const activeItems = $derived<GroceryItem[]>(
-    groceryListStore.items.filter((item) => !item.isChecked && !item.isPantrySkipped),
-  )
+  /** Checked items stay where they are, crossed off, so a wrong tap is easy to take back. */
+  const listItems = $derived(groceryListStore.items.filter((item) => !item.isPantrySkipped))
+  const inCart = $derived(listItems.filter((item) => item.isChecked).length)
+  const inPantry = $derived(groceryListStore.items.filter((item) => item.isPantrySkipped))
 
-  const checkedItems = $derived<GroceryItem[]>(
-    groceryListStore.items.filter((item) => item.isChecked),
+  const shortName = $derived(
+    shortDishNames(
+      groceryListStore.items.flatMap((item) =>
+        item.sourceBreakdown.map((source) => source.recipeTitle?.trim() ?? ''),
+      ),
+    ),
   )
-
-  const pantrySkippedItems = $derived<GroceryItem[]>(
-    groceryListStore.items.filter((item) => !item.isChecked && item.isPantrySkipped),
-  )
-
-  const aisleGroups = $derived(
-    groupGroceryItemsByAisle(activeItems, householdStore.aisleOrder).map((group) => ({
+  const aisles = $derived(
+    groupGroceryItemsByAisle(listItems, householdStore.aisleOrder).map((group) => ({
       aisle: group.aisle,
-      entries: group.items.map((item) => ({
-        item,
-        sources: formatGrocerySources(item),
-      })),
+      items: group.items.map((item) => ({ item, detail: describeGroceryItem(item, shortName) })),
     })),
   )
+  const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
   const uncookedMealCount = $derived(
     weeklyPlanStore.meals.filter((meal) => !meal.isCooked).length,
   )
 
-  async function handleToggleChecked(item: GroceryItem) {
+  async function save(item: GroceryItem, change: () => Promise<void>) {
     actionError = null
     busyItemKey = item.key
     try {
-      await groceryListStore.setChecked(item.key, !item.isChecked)
+      await change()
     } catch (err) {
-      actionError = err instanceof Error ? err.message : 'Could not update item.'
+      actionError = err instanceof Error ? err.message : 'Could not save that. Please try again.'
     } finally {
       busyItemKey = null
     }
   }
 
-  async function handleRestorePantryItem(item: GroceryItem) {
-    actionError = null
-    busyItemKey = item.key
-    try {
-      await groceryListStore.setPantrySkipped(item.key, false)
-    } catch (err) {
-      actionError = err instanceof Error ? err.message : 'Could not restore item from pantry.'
-    } finally {
-      busyItemKey = null
-    }
-  }
-
-  async function handleRemoveManual(item: GroceryItem) {
-    actionError = null
-    busyItemKey = item.key
-    try {
-      await groceryListStore.removeManualItem(item.key)
-    } catch (err) {
-      actionError = err instanceof Error ? err.message : 'Could not remove item.'
-    } finally {
-      busyItemKey = null
-    }
-  }
-
-  async function handleAddManual(event: SubmitEvent) {
-    event.preventDefault()
-    const name = manualName.trim()
-    if (!name) return
-
-    actionError = null
-    addingManual = true
-    try {
-      await groceryListStore.addManualItem(name, manualAmount.trim(), selectedManualAisle)
-      manualName = ''
-      manualAmount = ''
-      manualAisleOverride = null
-      manualNameInput?.focus()
-    } catch (err) {
-      actionError = err instanceof Error ? err.message : 'Could not add staple.'
-    } finally {
-      addingManual = false
-    }
-  }
   async function handleRefreshStoreList() {
     actionError = null
     lastAutoGenKey = ''
@@ -322,593 +246,221 @@
       // Surfaced via groceryListStore.generationError
     }
   }
+
+  const problem = $derived(
+    actionError ?? groceryListStore.generationError ?? groceryListStore.error ?? recipeSubError,
+  )
+  const working = $derived(groceryListStore.loading || groceryListStore.generating)
 </script>
 
 <svelte:head>
   <title>Shop · Our Table</title>
 </svelte:head>
 
-<div class="space-y-6">
-  <!-- Editorial Header -->
-  <header class="flex flex-wrap items-end justify-between gap-4 border-b border-gold pb-5">
-    <div class="space-y-1">
-      <p class="text-xs font-medium uppercase tracking-[0.18em] text-sage">
-        {householdStore.family?.name ?? 'Household Cookbook'}
-      </p>
-      <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h1 class="font-serif text-3xl font-semibold tracking-tight text-heading sm:text-4xl">
-          Shop
-        </h1>
-        {#if groceryListStore.items.length > 0}
-          <span class="text-sm tabular-nums text-muted">
-            {#if activeItems.length === 0}
-              All in cart
-            {:else}
-              {activeItems.length} left
-              {#if checkedItems.length > 0}
-                · {checkedItems.length} in cart
-              {/if}
-            {/if}
-          </span>
-        {/if}
-      </div>
-    </div>
+<ScreenBar title="Shop">
+  {#snippet action()}
+    <button
+      type="button"
+      aria-label="{weekTitle(activeWeekStart)}. Change the week."
+      class="bar-button bar-button-outline"
+      onclick={() => (choosingWeek = true)}
+    >
+      {weekTitle(activeWeekStart)}
+    </button>
+  {/snippet}
+</ScreenBar>
 
-    <div class="flex flex-wrap items-center gap-2">
-      {#if groceryListStore.smartStoreUnitsEnabled && uncookedMealCount > 0}
-        <button
-          type="button"
-          disabled={groceryListStore.generating}
-          class="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-gold bg-elevated-card px-4 text-sm font-medium text-heading transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper disabled:cursor-not-allowed disabled:opacity-60"
-          onclick={handleRefreshStoreList}
-        >
-          <svg
-            class="h-4 w-4 shrink-0 text-muted {groceryListStore.generating ? 'animate-spin' : ''}"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
+<main class="mx-auto max-w-5xl px-4 pb-[calc(var(--tabs-height)+7rem)] pt-3.5 sm:px-6">
+  <div class="space-y-3 empty:hidden">
+    {#if problem}
+      <div role="alert" class="alert-box">
+        <p>{problem}</p>
+        {#if groceryListStore.generationError && uncookedMealCount > 0}
+          <button
+            type="button"
+            class="text-link"
+            disabled={groceryListStore.generating}
+            onclick={handleRefreshStoreList}
           >
-            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-            <path d="M3 3v5h5" />
-            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
-            <path d="M16 16h5v5" />
-          </svg>
-          <span>{groceryListStore.generating ? 'Organizing…' : 'Refresh list'}</span>
-        </button>
-      {/if}
-
-      <a
-        href="{base}/plan"
-        class="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-gold bg-elevated-card px-4 text-sm font-medium text-heading transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
-      >
-        <span class="tabular-nums">
-          {uncookedMealCount} {uncookedMealCount === 1 ? 'meal' : 'meals'} planned
-        </span>
-        <svg
-          class="h-4 w-4 shrink-0 text-muted"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M5 12h14" />
-          <path d="m12 5 7 7-7 7" />
-        </svg>
-      </a>
-    </div>
-  </header>
-
-  <!-- Active Week Selector (Synced with Plan) -->
-  <section
-    aria-label="Active shopping week"
-    class="flex flex-col gap-3 rounded-2xl border border-gold bg-elevated-card p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4"
-  >
-    <div class="flex items-center justify-between gap-2 sm:justify-start">
-      <button
-        type="button"
-        aria-label="Previous week"
-        class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-gold bg-canvas text-heading transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
-        onclick={() => weeklyPlanStore.setWeek(shiftWeekIso(activeWeekStart, -1))}
-      >
-        <svg
-          class="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="m15 18-6-6 6-6" />
-        </svg>
-      </button>
-
-      <div class="min-w-[11rem] text-center sm:px-2 sm:text-left">
-        <p class="text-[11px] font-semibold uppercase tracking-[0.14em] text-sage">
-          {relativeWeekLabel ?? 'Week of'}
-        </p>
-        <p class="font-serif text-lg font-semibold tabular-nums leading-tight text-heading">
-          {weekRangeLabel}
-        </p>
-      </div>
-
-      <button
-        type="button"
-        aria-label="Next week"
-        class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-gold bg-canvas text-heading transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
-        onclick={() => weeklyPlanStore.setWeek(shiftWeekIso(activeWeekStart, 1))}
-      >
-        <svg
-          class="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="m9 18 6-6-6-6" />
-        </svg>
-      </button>
-    </div>
-
-    <div class="flex items-center gap-2">
-      <button
-        type="button"
-        aria-pressed={activeWeekStart === todayMonday}
-        class="min-h-[44px] flex-1 rounded-full border px-4 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper sm:flex-initial {activeWeekStart === todayMonday
-          ? 'border-copper bg-copper text-[#faf5e8]'
-          : 'border-gold bg-canvas text-heading hover:bg-surface'}"
-        onclick={() => weeklyPlanStore.setWeek(todayMonday)}
-      >
-        This Week
-      </button>
-      <button
-        type="button"
-        aria-pressed={activeWeekStart === nextMonday}
-        class="min-h-[44px] flex-1 rounded-full border px-4 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper sm:flex-initial {activeWeekStart === nextMonday
-          ? 'border-copper bg-copper text-[#faf5e8]'
-          : 'border-gold bg-canvas text-heading hover:bg-surface'}"
-        onclick={() => weeklyPlanStore.setWeek(nextMonday)}
-      >
-        Next Week
-      </button>
-    </div>
-  </section>
-
-  {#if groceryListStore.generating}
-    <p
-      role="status"
-      aria-live="polite"
-      class="flex items-center gap-2 rounded-xl border border-sage-soft bg-sage-tint px-4 py-2.5 text-xs font-medium text-sage"
-    >
-      <span class="h-2 w-2 animate-pulse rounded-full bg-sage" aria-hidden="true"></span>
-      <span>Converting recipe ingredients into grocery store units…</span>
-    </p>
-  {/if}
-
-  {#if normalizingPlannedCount > 0}
-    <p
-      class="flex items-center gap-2 rounded-xl border border-sage-soft bg-sage-tint px-4 py-2.5 text-xs font-medium text-sage"
-    >
-      <span class="h-2 w-2 animate-pulse rounded-full bg-sage" aria-hidden="true"></span>
-      <span>
-        Updating automatically as {normalizingPlannedCount}
-        {normalizingPlannedCount === 1 ? 'recipe finishes' : 'recipes finish'} formatting…
-      </span>
-    </p>
-  {/if}
-
-  {#if groceryListStore.generationError || groceryListStore.error || recipeSubError || actionError}
-    <div
-      role="alert"
-      class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-copper-soft bg-copper-tint px-4 py-3 text-sm font-medium text-copper"
-    >
-      <p class="min-w-0 flex-1">
-        {actionError ?? groceryListStore.generationError ?? groceryListStore.error ?? recipeSubError}
-      </p>
-      {#if groceryListStore.generationError && uncookedMealCount > 0}
-        <button
-          type="button"
-          disabled={groceryListStore.generating}
-          class="inline-flex min-h-[36px] shrink-0 items-center rounded-full bg-copper px-4 text-xs font-semibold text-[#faf5e8] transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper disabled:opacity-50"
-          onclick={handleRefreshStoreList}
-        >
-          Try again
-        </button>
-      {/if}
-    </div>
-  {/if}
-
-  {#if mealsNotOnList.length > 0}
-    <section
-      aria-label="Recipes not on this list"
-      class="rounded-2xl border border-copper-soft bg-copper-tint px-4 py-3"
-    >
-      <h2 class="font-serif text-lg font-semibold text-heading">Not on this list yet</h2>
-      <ul class="mt-1 space-y-1 text-sm text-ink">
-        {#each mealsNotOnList as meal (meal.recipeId)}
-          <li>
-            {#if meal.reason === 'not-found'}
-              <strong class="font-semibold">{meal.title}</strong> can't be found, so its food isn't here.
-              <a href="{base}/plan" class="inline-block py-2 font-semibold text-copper underline underline-offset-4">
-                Open Plan
-              </a>
-            {:else if meal.reason === 'formatting'}
-              <strong class="font-semibold">{meal.title}</strong> is still being formatted. Its food will be
-              added when that's done.
-            {:else}
-              <strong class="font-semibold">{meal.title}</strong> has no ingredients saved, so its food isn't
-              here.
-              <a
-                href="{base}/recipes/{meal.recipeId}"
-                class="inline-block py-2 font-semibold text-copper underline underline-offset-4"
-              >
-                Open recipe
-              </a>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    </section>
-  {/if}
-
-  <!-- 30-Second Pantry Sweep Callout -->
-  {#if unreviewedStaples.length > 0}
-    <section
-      aria-label="Quick pantry sweep"
-      class="flex flex-col justify-between gap-3 rounded-2xl border border-copper-soft bg-callout p-4 sm:flex-row sm:items-center"
-    >
-      <div class="min-w-0 space-y-0.5">
-        <p class="font-serif text-lg font-semibold text-heading">
-          Quick pantry sweep · {unreviewedStaples.length}
-          {unreviewedStaples.length === 1 ? 'staple' : 'staples'}
-        </p>
-        <p class="text-xs text-muted">
-          Mark what's already in your kitchen before you head to the store.
-        </p>
-      </div>
-      <button
-        type="button"
-        class="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-full bg-copper px-5 text-sm font-semibold text-[#faf5e8] transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
-        onclick={() => (sweepOpen = true)}
-      >
-        Review Staples
-      </button>
-    </section>
-  {/if}
-
-  <!-- Quick-Add Manual Staples -->
-  <form
-    onsubmit={handleAddManual}
-    class="rounded-2xl border border-gold bg-elevated-card p-3 sm:p-4"
-  >
-    <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-      <div class="flex flex-1 gap-2">
-        <label for="manual-item-name" class="sr-only">Add extra item</label>
-        <input
-          id="manual-item-name"
-          bind:this={manualNameInput}
-          type="text"
-          bind:value={manualName}
-          placeholder="Add staple (milk, paper towels, coffee)…"
-          class="min-h-[44px] min-w-0 flex-1 rounded-xl border border-gold bg-canvas px-3.5 text-sm text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
-        />
-        <label for="manual-item-amount" class="sr-only">Amount (optional)</label>
-        <input
-          id="manual-item-amount"
-          type="text"
-          bind:value={manualAmount}
-          placeholder="Qty"
-          class="min-h-[44px] w-24 shrink-0 rounded-xl border border-gold bg-canvas px-3 text-sm tabular-nums text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper sm:w-28"
-        />
-      </div>
-
-      <div class="flex items-center gap-2">
-        <label for="manual-item-aisle" class="sr-only">Aisle</label>
-        <select
-          id="manual-item-aisle"
-          value={selectedManualAisle}
-          onchange={(e) => (manualAisleOverride = e.currentTarget.value)}
-          class="min-h-[44px] flex-1 cursor-pointer rounded-xl border border-gold bg-canvas px-3 text-xs font-medium text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper sm:flex-initial"
-        >
-          {#each availableAisles as aisle (aisle)}
-            <option value={aisle}>{aisle}</option>
-          {/each}
-        </select>
-
-        <button
-          type="submit"
-          disabled={addingManual || !manualName.trim()}
-          class="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-full bg-copper px-5 text-sm font-semibold text-[#faf5e8] transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          + Add
-        </button>
-      </div>
-    </div>
-  </form>
-
-  <!-- Main Grocery List -->
-  {#if (groceryListStore.loading || groceryListStore.generating) && groceryListStore.items.length === 0}
-    <div class="space-y-3" aria-busy="true" aria-label="Loading shopping list">
-      {#each [1, 2, 3] as skeleton (skeleton)}
-        <div class="h-16 animate-pulse rounded-2xl border border-gold bg-elevated-subtle"></div>
-      {/each}
-    </div>
-  {:else if groceryListStore.items.length === 0}
-    <section class="rounded-2xl border border-gold bg-elevated-card px-6 py-12 text-center">
-      <h2 class="font-serif text-2xl font-semibold text-heading">Your shopping list is empty</h2>
-      <p class="mx-auto mt-2 max-w-md text-sm text-muted">
-        Add meals to your weekly lineup to build a consolidated, aisle-sorted list — or quick-add household staples above.
-      </p>
-      <a
-        href="{base}/plan"
-        class="mt-6 inline-flex min-h-[44px] items-center rounded-full bg-copper px-5 text-sm font-semibold text-[#faf5e8] transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
-      >
-        Plan This Week's Meals
-      </a>
-    </section>
-  {:else}
-    <!-- Active Aisles -->
-    {#if aisleGroups.length === 0}
-      <section class="rounded-2xl border border-sage-soft bg-sage-tint px-6 py-8 text-center">
-        <p class="font-serif text-xl font-semibold text-heading">Everything is in the cart!</p>
-        <p class="mt-1 text-sm text-muted">
-          You're all set for {weekRangeLabel}. Need anything else? Add it above.
-        </p>
-      </section>
-    {:else}
-      <div class="space-y-6">
-        {#each aisleGroups as group (group.aisle)}
-          <section aria-label={group.aisle} class="space-y-2">
-            <div class="flex items-baseline justify-between border-b border-gold pb-1.5">
-              <h2 class="font-serif text-lg font-semibold text-heading">{group.aisle}</h2>
-              <span class="text-xs tabular-nums text-muted">{group.entries.length}</span>
-            </div>
-
-            <ul class="divide-y divide-gold rounded-2xl border border-gold bg-elevated-card">
-              {#each group.entries as { item, sources } (item.key)}
-                <li class="flex items-center gap-1 pr-1.5">
-                  <button
-                    type="button"
-                    disabled={busyItemKey === item.key}
-                    aria-pressed={item.isChecked}
-                    class="flex min-h-[52px] min-w-0 flex-1 cursor-pointer items-start gap-3.5 rounded-2xl px-3.5 py-2.5 text-left transition-colors hover:bg-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-copper disabled:opacity-60"
-                    onclick={() => handleToggleChecked(item)}
-                  >
-                    <span
-                      class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-gold bg-canvas transition-colors"
-                      aria-hidden="true"
-                    ></span>
-
-                    <span class="min-w-0 flex-1">
-                      <span class="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-[0.95rem] leading-snug">
-                        {#if item.amountText}
-                          <span class="font-medium tabular-nums text-muted">
-                            {item.amountText}
-                          </span>
-                        {/if}
-                        <strong class="font-semibold text-heading">{item.displayName}</strong>
-                        {#if item.addedDeltaText}
-                          <span
-                            class="inline-flex items-center rounded-full border border-copper-soft bg-copper-tint px-2 py-0.5 text-[11px] font-semibold tabular-nums text-copper"
-                          >
-                            {item.addedDeltaText}
-                          </span>
-                        {/if}
-                      </span>
-                      {#if sources}
-                        <span class="mt-0.5 block truncate text-xs text-muted">
-                          {sources}
-                        </span>
-                      {/if}
-                    </span>
-                  </button>
-
-                  {#if item.isManual}
-                    <button
-                      type="button"
-                      disabled={busyItemKey === item.key}
-                      aria-label="Delete {item.displayName}"
-                      class="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface hover:text-copper focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper disabled:opacity-50"
-                      onclick={() => handleRemoveManual(item)}
-                    >
-                      <svg
-                        class="h-4 w-4"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M18 6 6 18" />
-                        <path d="m6 6 12 12" />
-                      </svg>
-                    </button>
-                  {/if}
-                </li>
-              {/each}
-            </ul>
-          </section>
-        {/each}
+            Try again
+          </button>
+        {/if}
       </div>
     {/if}
 
-    <!-- Collapsible "In cart (N)" Section -->
-    {#if checkedItems.length > 0}
-      <section
-        aria-label="Items in cart"
-        class="overflow-hidden rounded-2xl border border-gold bg-elevated-subtle"
+    {#if mealsNotOnList.length > 0}
+      <section aria-label="Recipes not on this list" class="alert-box">
+        <h2 class="part-title">Not on this list yet</h2>
+        <ul class="mt-1 space-y-1">
+          {#each mealsNotOnList as meal (meal.recipeId)}
+            <li>
+              {#if meal.reason === 'not-found'}
+                <strong>{meal.title}</strong> can't be found, so its food isn't here.
+                <a href="{base}/plan" class="text-link">Open Plan</a>
+              {:else if meal.reason === 'formatting'}
+                <strong>{meal.title}</strong> is still being put in your format. Its food will be added
+                when that's done.
+              {:else}
+                <strong>{meal.title}</strong> has no ingredients saved, so its food isn't here.
+                <a href="{base}/recipes/{meal.recipeId}" class="text-link">Open recipe</a>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
+
+    {#if unreviewedStaples.length > 0}
+      <button
+        type="button"
+        class="flex w-full items-center justify-between gap-3 rounded-2xl border-[1.5px] border-edge bg-card px-3.5 py-3 text-left transition-colors hover:bg-soft focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-edge"
+        onclick={() => (pantryOpen = true)}
       >
-        <button
-          type="button"
-          aria-expanded={cartOpen}
-          class="flex min-h-[48px] w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-copper"
-          onclick={() => (cartOpen = !cartOpen)}
-        >
-          <span class="flex items-center gap-2.5">
-            <span
-              class="inline-flex h-5 w-5 items-center justify-center rounded-full bg-sage text-[#faf5e8]"
-              aria-hidden="true"
-            >
-              <svg
-                class="h-3 w-3"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.6"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path d="M20 6 9 17l-5-5" />
-              </svg>
-            </span>
-            <span class="font-serif text-base font-semibold text-heading">
-              In cart (<span class="tabular-nums">{checkedItems.length}</span>)
-            </span>
+        <span>
+          <span class="block text-[17px] font-bold leading-snug text-heading">Check the pantry first</span>
+          <span class="block text-[15.5px] leading-snug text-muted">
+            {unreviewedStaples.length}
+            {unreviewedStaples.length === 1 ? 'thing' : 'things'} you may already have
           </span>
+        </span>
+        <Icon name="right" class="h-6 w-6 text-heading" />
+      </button>
+    {/if}
+  </div>
 
-          <svg
-            class="h-4 w-4 text-muted transition-transform {cartOpen ? 'rotate-180' : ''}"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="m6 9 6 6 6-6" />
-          </svg>
-        </button>
+  {#if working && listItems.length === 0}
+    <p role="status" class="pt-10 text-center text-[18px] text-muted">
+      {groceryListStore.generating ? 'Putting your list together…' : 'Opening your list…'}
+    </p>
+  {:else if groceryListStore.items.length === 0}
+    <div class="pt-1.5">
+      {#if uncookedMealCount === 0}
+        <ArtCard title="Nothing to buy yet" text="Choose dinners and the list fills in.">
+          <a href="{base}/" class="btn-main">Choose dinners</a>
+          <button type="button" class="btn-second !min-h-[54px]" onclick={() => (addOpen = true)}>
+            Add an item
+          </button>
+        </ArtCard>
+      {:else if !problem && mealsNotOnList.length === 0}
+        <p role="status" class="pt-8 text-center text-[18px] text-muted">
+          Your dinners for {weekLabel(activeWeekStart)} don't need anything.
+        </p>
+      {/if}
+    </div>
+  {:else}
+    <div class="flex min-h-[44px] items-center justify-between gap-3 text-[16px]" role="status">
+      <p class="font-bold text-heading">
+        {#if listItems.length > 0 && inCart === listItems.length}
+          Everything is in the cart
+        {:else}
+          {listItems.length} {listItems.length === 1 ? 'thing' : 'things'}
+        {/if}
+      </p>
+      <p class="text-muted">
+        {#if groceryListStore.generating}
+          Updating…
+        {:else if inCart > 0}
+          {inCart} in the cart
+        {/if}
+      </p>
+    </div>
 
-        {#if cartOpen}
-          <ul class="divide-y divide-gold border-t border-gold">
-            {#each checkedItems as item (item.key)}
-              <li class="flex items-center gap-1 pr-1.5">
+    <div class="gap-x-9 min-[680px]:columns-2">
+      {#each aisles as aisle (aisle.aisle)}
+        <section aria-label={aisle.aisle} class="break-inside-avoid pb-3">
+          <div class="flex items-baseline justify-between border-b-[1.5px] border-edge pb-1.5 pt-1">
+            <h2 class="text-[22px] font-semibold leading-tight">{aisle.aisle}</h2>
+            <span class="text-[16px] text-muted">{aisle.items.length}</span>
+          </div>
+          <ul>
+            {#each aisle.items as { item, detail } (item.key)}
+              <li class="flex items-center border-b border-gold">
                 <button
                   type="button"
+                  aria-pressed={item.isChecked}
                   disabled={busyItemKey === item.key}
-                  aria-pressed="true"
-                  class="flex min-h-[48px] min-w-0 flex-1 cursor-pointer items-center gap-3.5 px-4 py-2 text-left text-muted transition-colors hover:bg-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-copper disabled:opacity-60"
-                  onclick={() => handleToggleChecked(item)}
+                  class="grid min-h-[56px] min-w-0 flex-1 grid-cols-[32px_minmax(0,1fr)] items-center gap-3.5 py-[11px] text-left focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-[-3px] focus-visible:outline-edge disabled:opacity-60"
+                  onclick={() =>
+                    save(item, () => groceryListStore.setChecked(item.key, !item.isChecked))}
                 >
                   <span
-                    class="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-sage bg-sage text-[#faf5e8]"
+                    class="flex h-8 w-8 items-center justify-center rounded-[9px] border-[2.5px] {item.isChecked
+                      ? 'border-select bg-select text-on-select'
+                      : 'border-heading'}"
                     aria-hidden="true"
                   >
-                    <svg
-                      class="h-3.5 w-3.5"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.6"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    >
-                      <path d="M20 6 9 17l-5-5" />
-                    </svg>
+                    {#if item.isChecked}<Icon name="check" class="h-5 w-5 [stroke-width:3]" />{/if}
                   </span>
-
-                  <span class="min-w-0 flex-1 truncate text-sm line-through">
-                    {#if item.amountText}
-                      <span class="mr-1.5 tabular-nums">{item.amountText}</span>
+                  <span class="min-w-0 break-words {item.isChecked ? 'line-through' : ''}">
+                    <span
+                      class="block text-[19px] leading-tight {item.isChecked
+                        ? 'text-muted'
+                        : 'font-bold text-heading'}"
+                    >
+                      {capital(item.displayName)}
+                    </span>
+                    {#if detail}
+                      <span class="mt-0.5 block text-[15.5px] leading-snug text-muted">{detail}</span>
                     {/if}
-                    <span>{item.displayName}</span>
+                    {#if item.addedDeltaText && !item.isChecked}
+                      <span
+                        class="mt-1 inline-block rounded-lg bg-warn px-2 py-0.5 text-[15px] font-semibold leading-snug text-ink"
+                      >
+                        {item.addedDeltaText}
+                      </span>
+                    {/if}
                   </span>
                 </button>
-
                 {#if item.isManual}
                   <button
                     type="button"
+                    aria-label="Remove {item.displayName}"
                     disabled={busyItemKey === item.key}
-                    aria-label="Delete {item.displayName}"
-                    class="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface hover:text-copper focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper disabled:opacity-50"
-                    onclick={() => handleRemoveManual(item)}
+                    class="-mr-2.5 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-soft focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-edge disabled:opacity-60"
+                    onclick={() => save(item, () => groceryListStore.removeManualItem(item.key))}
                   >
-                    <svg
-                      class="h-4 w-4"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M18 6 6 18" />
-                      <path d="m6 6 12 12" />
-                    </svg>
+                    <Icon name="close" class="h-5 w-5" />
                   </button>
                 {/if}
               </li>
             {/each}
           </ul>
-        {/if}
-      </section>
-    {/if}
+        </section>
+      {/each}
+    </div>
 
-    <!-- Collapsible "In pantry (N)" Footer -->
-    {#if pantrySkippedItems.length > 0}
-      <section
-        aria-label="Items already in pantry"
-        class="overflow-hidden rounded-2xl border border-gold bg-elevated-subtle"
-      >
+    {#if inPantry.length > 0}
+      <section aria-label="Already in the pantry" class="mt-1">
         <button
           type="button"
-          aria-expanded={pantryOpen}
-          class="flex min-h-[48px] w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-copper"
-          onclick={() => (pantryOpen = !pantryOpen)}
+          aria-expanded={showPantry}
+          class="flex min-h-[52px] w-full items-center justify-between gap-3 border-b-[1.5px] border-edge text-left focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-edge"
+          onclick={() => (showPantry = !showPantry)}
         >
-          <span class="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-            <span class="font-serif text-base font-semibold text-muted">
-              In pantry (<span class="tabular-nums">{pantrySkippedItems.length}</span>)
-            </span>
-            <span class="text-xs text-muted">Tap any item to add back to list</span>
+          <span class="font-serif text-[22px] font-semibold leading-tight text-heading">
+            Already in the pantry
+            <span class="font-sans text-[16px] font-normal text-muted">{inPantry.length}</span>
           </span>
-
-          <svg
-            class="h-4 w-4 shrink-0 text-muted transition-transform {pantryOpen ? 'rotate-180' : ''}"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="m6 9 6 6 6-6" />
-          </svg>
+          <Icon name={showPantry ? 'up' : 'down'} class="h-5 w-5 text-heading" />
         </button>
-
-        {#if pantryOpen}
-          <ul class="divide-y divide-gold border-t border-gold">
-            {#each pantrySkippedItems as item (item.key)}
-              <li>
+        {#if showPantry}
+          <ul>
+            {#each inPantry as item (item.key)}
+              <li class="flex items-center justify-between gap-3 border-b border-gold py-1.5">
+                <span class="min-w-0 break-words">
+                  <span class="block text-[18px] leading-tight text-ink">{capital(item.displayName)}</span>
+                  <span class="block text-[15.5px] leading-snug text-muted">
+                    {describeGroceryItem(item, shortName)}
+                  </span>
+                </span>
                 <button
                   type="button"
+                  aria-label="Need {item.displayName}"
                   disabled={busyItemKey === item.key}
-                  class="flex min-h-[48px] w-full cursor-pointer items-center justify-between gap-3 px-4 py-2 text-left transition-colors hover:bg-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-copper disabled:opacity-60"
-                  onclick={() => handleRestorePantryItem(item)}
+                  class="text-link shrink-0"
+                  onclick={() => save(item, () => groceryListStore.setPantrySkipped(item.key, false))}
                 >
-                  <span class="min-w-0 flex-1 truncate text-sm text-muted">
-                    {#if item.amountText}
-                      <span class="mr-1.5 tabular-nums">{item.amountText}</span>
-                    {/if}
-                    <span class="font-medium text-ink">{item.displayName}</span>
-                  </span>
-                  <span class="shrink-0 text-xs font-semibold text-copper">+ Need it</span>
+                  Need it
                 </button>
               </li>
             {/each}
@@ -916,7 +468,39 @@
         {/if}
       </section>
     {/if}
-  {/if}
-</div>
 
-<PantrySweepDialog bind:open={sweepOpen} items={unreviewedStaples} />
+    {#if normalizingPlannedCount > 0}
+      <p class="mt-4 text-[16px] leading-snug text-muted">
+        {normalizingPlannedCount === 1 ? 'One recipe is' : `${normalizingPlannedCount} recipes are`} still
+        being put in your format. The list updates by itself.
+      </p>
+    {/if}
+
+    {#if groceryListStore.smartStoreUnitsEnabled && uncookedMealCount > 0}
+      <button
+        type="button"
+        class="text-link mt-3"
+        disabled={groceryListStore.generating}
+        onclick={handleRefreshStoreList}
+      >
+        {groceryListStore.generating ? 'Updating the list…' : 'Refresh list'}
+      </button>
+    {/if}
+  {/if}
+</main>
+
+{#if groceryListStore.items.length > 0 || uncookedMealCount > 0}
+  <div class="foot">
+    <button
+      type="button"
+      class="btn-main mx-auto flex w-full max-w-2xl"
+      onclick={() => (addOpen = true)}
+    >
+      Add an item
+    </button>
+  </div>
+{/if}
+
+<WeekSheet bind:open={choosingWeek} />
+<AddItemSheet bind:open={addOpen} />
+<PantryCheck bind:open={pantryOpen} items={unreviewedStaples} {shortName} />

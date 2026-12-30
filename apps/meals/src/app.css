@@ -15,24 +15,47 @@
 :root {
   color-scheme: light dark;
 
+  /* The icon's colors. Copper is the fork: one main button per screen, nothing else. */
   --canvas-light: #faf5e8;
-  --canvas-dark: #0f241a;
-  --elevated-light: #f3ebda;
-  --elevated-dark: #163124;
+  --canvas-dark: #0d2419;
+  --elevated-light: #f3e8d0;
+  --elevated-dark: #163324;
   --surface-light: #efe5d0;
-  --surface-dark: #1b3b2c;
+  --surface-dark: #1d3d2c;
   --ink-body-light: #2d1d14;
-  --ink-body-dark: #f5edd9;
+  --ink-body-dark: #f3ead6;
   --ink-heading-light: #123726;
-  --ink-heading-dark: #f5edd9;
-  --ink-muted-light: #6b5848;
-  --ink-muted-dark: #c4bba6;
+  --ink-heading-dark: #f7efdc;
+  --ink-muted-light: #655243;
+  --ink-muted-dark: #cabfa8;
   --accent-copper-light: #b84423;
-  --accent-copper-dark: #de6943;
-  --accent-sage-light: #497447;
-  --accent-sage-dark: #78a674;
-  --border-gold-light: rgba(176, 138, 66, 0.28);
-  --border-gold-dark: rgba(209, 172, 91, 0.26);
+  --accent-copper-dark: #e98a58;
+  --accent-sage-light: #3d6a3c;
+  --accent-sage-dark: #9cc596;
+  --border-gold-light: #e0cfa8;
+  --border-gold-dark: #33513f;
+  --card-light: #fffaf0;
+  --card-dark: #163324;
+  --edge-light: #b08a42;
+  --edge-dark: #b08a42;
+  --bar-light: #123726;
+  --bar-dark: #081a11;
+  --on-bar-light: #fffaf0;
+  --on-bar-dark: #f7efdc;
+  --select-light: #123726;
+  --select-dark: #eadfc2;
+  --on-select-light: #fffaf0;
+  --on-select-dark: #123726;
+  --on-copper-light: #fffaf0;
+  --on-copper-dark: #0d2419;
+  --soft-light: #f3e8d0;
+  --soft-dark: #1d3d2c;
+  --tray-light: #123726;
+  --tray-dark: #1f4531;
+  --warn-light: #f8e3b0;
+  --warn-dark: #40340f;
+  --warn-edge-light: #8a6414;
+  --warn-edge-dark: #d9b04f;
 
   --bg-canvas: var(--canvas-light);
   --bg-elevated: var(--elevated-light);
@@ -43,6 +66,17 @@
   --accent-copper: var(--accent-copper-light);
   --accent-sage: var(--accent-sage-light);
   --border-gold: var(--border-gold-light);
+  --card: var(--card-light);
+  --edge: var(--edge-light);
+  --bar: var(--bar-light);
+  --on-bar: var(--on-bar-light);
+  --select: var(--select-light);
+  --on-select: var(--on-select-light);
+  --on-copper: var(--on-copper-light);
+  --soft: var(--soft-light);
+  --tray: var(--tray-light);
+  --warn: var(--warn-light);
+  --warn-edge: var(--warn-edge-light);
   --scrollbar-track: var(--elevated-light);
   --scrollbar-thumb: #8a7b67;
 
@@ -56,6 +90,17 @@
     --accent-copper: var(--accent-copper-dark);
     --accent-sage: var(--accent-sage-dark);
     --border-gold: var(--border-gold-dark);
+    --card: var(--card-dark);
+    --edge: var(--edge-dark);
+    --bar: var(--bar-dark);
+    --on-bar: var(--on-bar-dark);
+    --select: var(--select-dark);
+    --on-select: var(--on-select-dark);
+    --on-copper: var(--on-copper-dark);
+    --soft: var(--soft-dark);
+    --tray: var(--tray-dark);
+    --warn: var(--warn-dark);
+    --warn-edge: var(--warn-edge-dark);
     --scrollbar-track: var(--elevated-dark);
     --scrollbar-thumb: #6f8979;
   }
@@ -70,6 +115,17 @@
     --accent-copper: light-dark(var(--accent-copper-light), var(--accent-copper-dark));
     --accent-sage: light-dark(var(--accent-sage-light), var(--accent-sage-dark));
     --border-gold: light-dark(var(--border-gold-light), var(--border-gold-dark));
+    --card: light-dark(var(--card-light), var(--card-dark));
+    --edge: light-dark(var(--edge-light), var(--edge-dark));
+    --bar: light-dark(var(--bar-light), var(--bar-dark));
+    --on-bar: light-dark(var(--on-bar-light), var(--on-bar-dark));
+    --select: light-dark(var(--select-light), var(--select-dark));
+    --on-select: light-dark(var(--on-select-light), var(--on-select-dark));
+    --on-copper: light-dark(var(--on-copper-light), var(--on-copper-dark));
+    --soft: light-dark(var(--soft-light), var(--soft-dark));
+    --tray: light-dark(var(--tray-light), var(--tray-dark));
+    --warn: light-dark(var(--warn-light), var(--warn-dark));
+    --warn-edge: light-dark(var(--warn-edge-light), var(--warn-edge-dark));
     --scrollbar-track: light-dark(var(--elevated-light), var(--elevated-dark));
     --scrollbar-thumb: light-dark(#8a7b67, #6f8979);
   }
@@ -125,6 +181,96 @@
 
   hr {
     border-color: var(--border-gold);
+  }
+}
+
+@layer components {
+  /* The one main thing to do on a screen. */
+  .btn-main {
+    @apply inline-flex min-h-[54px] items-center justify-center rounded-2xl bg-copper px-5 text-[18px] font-bold leading-tight text-on-copper transition-opacity hover:opacity-90 disabled:opacity-60;
+  }
+
+  .btn-second {
+    @apply inline-flex min-h-[48px] items-center justify-center rounded-2xl border-[1.5px] border-heading px-4 text-[16px] font-bold leading-tight text-heading transition-colors hover:bg-soft disabled:opacity-60;
+  }
+
+  /* A choice. Chosen is always deep green. */
+  .chip {
+    @apply inline-flex min-h-[44px] items-center whitespace-nowrap rounded-full border-[1.5px] border-edge bg-card px-[15px] text-[16px] font-semibold leading-tight text-heading transition-colors disabled:opacity-60;
+  }
+
+  .chip[aria-pressed='true'] {
+    @apply border-select bg-select text-on-select;
+  }
+
+  .text-link {
+    @apply inline-flex min-h-[44px] items-center text-[16px] font-semibold text-heading underline decoration-edge decoration-[1.5px] underline-offset-4;
+  }
+
+  /* Something to type in. */
+  .field {
+    @apply block min-h-[48px] w-full min-w-0 rounded-[14px] border-[1.5px] border-edge bg-card px-3.5 text-[17px] leading-[1.42] text-ink placeholder:text-muted;
+  }
+
+  textarea.field {
+    @apply py-[11px];
+  }
+
+  /* The phone's own grey menu box doesn't fit here, so the arrow is drawn. */
+  select.field {
+    @apply appearance-none pr-10;
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+      linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position:
+      right 20px center,
+      right 14px center;
+    background-size: 6px 6px;
+    background-repeat: no-repeat;
+  }
+
+  .field-label {
+    @apply mb-1.5 block text-[16px] font-bold leading-snug text-heading;
+  }
+
+  .part-title {
+    @apply font-sans text-[16px] font-bold leading-snug tracking-normal text-heading;
+  }
+
+  .alert-box {
+    @apply rounded-2xl border-[1.5px] border-warn-edge bg-warn px-4 py-3 text-[16px] leading-snug text-ink;
+  }
+
+  .bar-button {
+    @apply inline-flex min-h-[44px] items-center whitespace-nowrap rounded-full text-[16px] font-bold text-on-bar transition-opacity;
+  }
+
+  .bar-button-outline {
+    @apply border-[1.5px] border-[#e6d9b8] px-4;
+  }
+
+  /* The main button of a tab screen stays above the tabs. */
+  .with-tabs {
+    --tabs-height: calc(68px + env(safe-area-inset-bottom));
+  }
+
+  .foot {
+    @apply fixed inset-x-0 z-10 border-t border-gold bg-canvas px-4 py-3 sm:px-6;
+    bottom: var(--tabs-height, 0px);
+  }
+
+  .btn-main,
+  .btn-second,
+  .chip,
+  .text-link,
+  .field,
+  .bar-button {
+    @apply focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-edge;
+  }
+}
+
+@media (min-width: 768px) {
+  .with-tabs {
+    --tabs-height: 0px;
   }
 }
 

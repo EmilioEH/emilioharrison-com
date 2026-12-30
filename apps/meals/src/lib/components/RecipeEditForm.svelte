@@ -8,13 +8,23 @@
     saveRecipeEdits,
     type EditImageSelection,
     type EditIngredientGroupInput,
-    type EditStepPhaseInput,
+    type EditStepInput,
   } from '$lib/recipes/recipe-mutations'
   import { sanitizeImageUrl } from '$lib/recipes/recipe-view-model'
+  import { stepToText, textToStep } from '$lib/recipes/step-text'
   import { authStore } from '$lib/stores/auth.svelte'
+  import Icon from './Icon.svelte'
+  import TopBar from './TopBar.svelte'
 
   interface Props {
     recipe: RecipeDoc
+  }
+
+  /** A step as she edits it, with what was saved before, so a step nobody touched stays the same. */
+  interface EditableStep {
+    text: string
+    tip: string
+    before: EditStepInput
   }
 
   let { recipe }: Props = $props()
@@ -28,7 +38,8 @@
   let equipmentText = $state('')
   let tagsText = $state('')
   let ingredientGroups = $state<EditIngredientGroupInput[]>([])
-  let stepPhases = $state<EditStepPhaseInput[]>([])
+  let stepPhases = $state<Array<{ title: string; steps: EditableStep[] }>>([])
+  let openPart = $state<'about' | 'ingredients' | 'steps' | null>('about')
 
   // Photo state: undefined = unchanged, null = removed, object = newly uploaded
   let stagedImage = $state<EditImageSelection | null | undefined>(undefined)
@@ -59,7 +70,14 @@
     equipmentText = draft.equipment.join(', ')
     tagsText = draft.tags.join(', ')
     ingredientGroups = draft.ingredientGroups
-    stepPhases = draft.stepPhases
+    stepPhases = draft.stepPhases.map((phase) => ({
+      title: phase.title,
+      steps: phase.steps.map((step) => ({
+        text: stepToText(step),
+        tip: step.techniqueNote ?? '',
+        before: step,
+      })),
+    }))
     stagedImage = undefined
     errorMessage = null
   })
@@ -174,62 +192,37 @@
     }
   }
 
-  function addIngredientGroup() {
-    ingredientGroups = [
-      ...ingredientGroups,
-      { label: '', items: [{ name: '', amount: '', prep: '' }] },
-    ]
-  }
+  // The app names a single list "Ingredients" and a single set of steps "Method". Those names only
+  // matter once there is more than one part.
+  const partNames = /^(ingredients|method|cook|instructions)$/i
+  const showGroupNames = $derived(
+    ingredientGroups.length > 1 || !partNames.test(ingredientGroups[0]?.label ?? 'Ingredients'),
+  )
+  const showPhaseNames = $derived(
+    stepPhases.length > 1 || !partNames.test(stepPhases[0]?.title ?? 'Method'),
+  )
+  const ingredientCount = $derived(
+    ingredientGroups.flatMap((group) => group.items).filter((item) => item.name.trim()).length,
+  )
+  const stepCount = $derived(
+    stepPhases.flatMap((phase) => phase.steps).filter((step) => step.text.trim()).length,
+  )
+  const firstNumbers = $derived(
+    stepPhases.map((_, index) =>
+      stepPhases.slice(0, index).reduce((sum, phase) => sum + phase.steps.length, 1),
+    ),
+  )
 
-  function removeIngredientGroup(groupIdx: number) {
-    ingredientGroups = ingredientGroups.filter((_, idx) => idx !== groupIdx)
-  }
-
-  function addIngredientRow(groupIdx: number) {
-    ingredientGroups = ingredientGroups.map((group, idx) =>
-      idx === groupIdx
-        ? { ...group, items: [...group.items, { name: '', amount: '', prep: '' }] }
-        : group,
-    )
-  }
-
-  function removeIngredientRow(groupIdx: number, itemIdx: number) {
-    ingredientGroups = ingredientGroups.map((group, idx) =>
-      idx === groupIdx
-        ? { ...group, items: group.items.filter((_, i) => i !== itemIdx) }
-        : group,
-    )
-  }
-
-  function addStepPhase() {
-    stepPhases = [
-      ...stepPhases,
-      { title: '', steps: [{ leadIn: '', markup: '', techniqueNote: '' }] },
-    ]
-  }
-
-  function removeStepPhase(phaseIdx: number) {
-    stepPhases = stepPhases.filter((_, idx) => idx !== phaseIdx)
-  }
-
-  function addStepRow(phaseIdx: number) {
-    stepPhases = stepPhases.map((phase, idx) =>
-      idx === phaseIdx
-        ? { ...phase, steps: [...phase.steps, { leadIn: '', markup: '', techniqueNote: '' }] }
-        : phase,
-    )
-  }
-
-  function removeStepRow(phaseIdx: number, stepIdx: number) {
-    stepPhases = stepPhases.map((phase, idx) =>
-      idx === phaseIdx
-        ? { ...phase, steps: phase.steps.filter((_, i) => i !== stepIdx) }
-        : phase,
-    )
-  }
+  const newItem = () => ({ name: '', amount: '', prep: '' })
+  const newStep = (): EditableStep => ({ text: '', tip: '', before: { leadIn: '', markup: '' } })
 
   async function handleSubmit(event: SubmitEvent) {
     event.preventDefault()
+    if (!title.trim()) {
+      errorMessage = 'Give the recipe a name first.'
+      openPart = 'about'
+      return
+    }
     const familyId = authStore.familyId
     if (!familyId) {
       errorMessage = 'No linked household found.'
@@ -253,419 +246,343 @@
           tags: parseCsv(tagsText),
           ...(stagedImage !== undefined ? { image: $state.snapshot(stagedImage) } : {}),
           ingredientGroups: $state.snapshot(ingredientGroups),
-          stepPhases: $state.snapshot(stepPhases),
+          stepPhases: $state.snapshot(stepPhases).map((phase) => ({
+            title: phase.title,
+            steps: phase.steps.map((step) => ({
+              ...textToStep(step.text, step.before),
+              techniqueNote: step.tip,
+            })),
+          })),
         },
       })
       await goto(`${base}/recipes/${recipe.id}`)
     } catch (err) {
-      errorMessage = err instanceof Error ? err.message : 'Could not save recipe edits.'
+      errorMessage = err instanceof Error ? err.message : 'Could not save the recipe. Please try again.'
     } finally {
       saving = false
     }
   }
 </script>
 
-<form class="space-y-8" onsubmit={handleSubmit}>
-  <header class="flex flex-wrap items-center justify-between gap-3 border-b border-gold pb-4">
-    <div>
-      <p class="text-xs font-medium uppercase tracking-[0.16em] text-sage">Edit Recipe</p>
-      <h1 class="mt-1 font-serif text-2xl font-semibold text-heading sm:text-3xl">
-        {title.trim() || recipe.title}
-      </h1>
-    </div>
-
-    <div class="flex items-center gap-2">
-      <a
-        href="{base}/recipes/{recipe.id}"
-        class="inline-flex min-h-[44px] items-center rounded-full border border-gold bg-canvas px-4 text-sm font-medium text-muted transition-colors hover:bg-elevated hover:text-heading"
-      >
-        Cancel
-      </a>
-      <button
-        type="submit"
-        disabled={saving || uploadingPhoto || !title.trim()}
-        class="inline-flex min-h-[44px] items-center rounded-full bg-copper px-5 text-sm font-semibold text-[#faf5e8] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        {saving ? 'Saving…' : 'Save Changes'}
-      </button>
-    </div>
-  </header>
-
-  {#if errorMessage}
-    <p
-      role="alert"
-      class="rounded-xl border border-copper-soft bg-copper-tint px-4 py-3 text-sm font-medium text-copper"
+{#snippet partButton(part: 'about' | 'ingredients' | 'steps', name: string, count: number | null)}
+  <h2 class="font-serif">
+    <button
+      type="button"
+      aria-expanded={openPart === part}
+      aria-controls="edit-{part}"
+      class="flex min-h-[56px] w-full items-center justify-between gap-3 text-left text-[21px] font-semibold leading-tight text-heading focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-[-3px] focus-visible:outline-edge"
+      onclick={() => (openPart = openPart === part ? null : part)}
     >
-      {errorMessage}
-    </p>
-  {/if}
-
-  <!-- Core Details & Photo -->
-  <section class="grid gap-6 rounded-2xl border border-gold bg-elevated-card p-5 sm:grid-cols-2">
-    <div class="space-y-1.5 sm:col-span-2">
-      <label for="edit-title" class="block text-sm font-medium text-heading">Title</label>
-      <input
-        id="edit-title"
-        type="text"
-        required
-        maxlength="300"
-        bind:value={title}
-        class="min-h-[44px] w-full rounded-xl border border-gold bg-canvas px-3.5 text-base font-medium text-heading focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
-      />
-    </div>
-
-    <div class="space-y-1.5">
-      <label for="edit-source-label" class="block text-xs font-medium uppercase tracking-[0.12em] text-muted">
-        Source label
-      </label>
-      <input
-        id="edit-source-label"
-        type="text"
-        maxlength="200"
-        bind:value={sourceLabel}
-        placeholder="e.g. NYT Cooking, Family Notebook"
-        class="min-h-[44px] w-full rounded-xl border border-gold bg-canvas px-3.5 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
-      />
-    </div>
-
-    <div class="grid grid-cols-3 gap-2.5">
-      <div class="space-y-1.5">
-        <label for="edit-active-time" class="block text-xs font-medium uppercase tracking-[0.1em] text-muted">
-          Active (m)
-        </label>
-        <input
-          id="edit-active-time"
-          type="number"
-          min="0"
-          max="10080"
-          bind:value={activeMinutesText}
-          class="min-h-[44px] w-full rounded-xl border border-gold bg-canvas px-3 text-sm tabular-nums text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
-        />
-      </div>
-
-      <div class="space-y-1.5">
-        <label for="edit-total-time" class="block text-xs font-medium uppercase tracking-[0.1em] text-muted">
-          Total (m)
-        </label>
-        <input
-          id="edit-total-time"
-          type="number"
-          min="0"
-          max="10080"
-          bind:value={totalMinutesText}
-          class="min-h-[44px] w-full rounded-xl border border-gold bg-canvas px-3 text-sm tabular-nums text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
-        />
-      </div>
-
-      <div class="space-y-1.5">
-        <label for="edit-servings" class="block text-xs font-medium uppercase tracking-[0.1em] text-muted">
-          Servings
-        </label>
-        <input
-          id="edit-servings"
-          type="number"
-          min="1"
-          max="500"
-          step="0.5"
-          bind:value={servingsText}
-          class="min-h-[44px] w-full rounded-xl border border-gold bg-canvas px-3 text-sm tabular-nums text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
-        />
-      </div>
-    </div>
-
-    <div class="space-y-1.5">
-      <label for="edit-equipment" class="block text-xs font-medium uppercase tracking-[0.12em] text-muted">
-        Equipment (comma-separated)
-      </label>
-      <input
-        id="edit-equipment"
-        type="text"
-        bind:value={equipmentText}
-        placeholder="Skillet, Dutch Oven, Mixing Bowl"
-        class="min-h-[44px] w-full rounded-xl border border-gold bg-canvas px-3.5 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
-      />
-    </div>
-
-    <div class="space-y-1.5">
-      <label for="edit-tags" class="block text-xs font-medium uppercase tracking-[0.12em] text-muted">
-        Tags (comma-separated)
-      </label>
-      <input
-        id="edit-tags"
-        type="text"
-        bind:value={tagsText}
-        placeholder="Weeknight, Kid-Friendly, Leftovers"
-        class="min-h-[44px] w-full rounded-xl border border-gold bg-canvas px-3.5 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
-      />
-    </div>
-
-    <div class="space-y-1.5">
-      <label for="edit-protein" class="block text-xs font-medium uppercase tracking-[0.12em] text-muted">
-        Meat / Protein
-      </label>
-      <select
-        id="edit-protein"
-        bind:value={protein}
-        class="min-h-[44px] w-full rounded-xl border border-gold bg-canvas px-3.5 text-sm text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
-      >
-        <option value="">Not specified</option>
-        {#each proteinOptions as option (option)}
-          <option value={option}>{option}</option>
-        {/each}
-      </select>
-    </div>
-
-    <!-- Photo Manager -->
-    <div class="space-y-2.5 border-t border-gold pt-4 sm:col-span-2">
-      <span class="block text-xs font-medium uppercase tracking-[0.12em] text-muted">Photo</span>
-      <div class="flex flex-wrap items-center gap-4">
-        {#if currentPhotoPreview}
-          <img
-            src={currentPhotoPreview}
-            alt={title || 'Recipe photo'}
-            class="h-24 w-32 rounded-xl border border-gold object-cover"
-          />
+      <span>
+        {name}
+        {#if count !== null}
+          <span class="font-sans text-[16px] font-normal text-muted">{count}</span>
         {/if}
+      </span>
+      <Icon name={openPart === part ? 'up' : 'down'} class="h-5 w-5" />
+    </button>
+  </h2>
+{/snippet}
 
-        <div class="flex flex-wrap items-center gap-2">
-          <label
-            class="inline-flex min-h-[44px] cursor-pointer items-center rounded-full border border-gold bg-canvas px-4 text-sm font-medium text-heading transition-colors hover:bg-surface"
-          >
-            <span>
-              {uploadingPhoto
-                ? 'Uploading…'
-                : currentPhotoPreview
-                  ? 'Replace photo'
-                  : 'Upload photo'}
-            </span>
+{#snippet removeButton(label: string, onclick: () => void)}
+  <button
+    type="button"
+    aria-label={label}
+    class="inline-flex h-12 w-11 shrink-0 items-center justify-center rounded-xl text-muted transition-colors hover:bg-soft hover:text-heading focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-edge"
+    {onclick}
+  >
+    <Icon name="close" class="h-5 w-5" />
+  </button>
+{/snippet}
+
+<TopBar title="Edit recipe">
+  {#snippet left()}<a href="{base}/recipes/{recipe.id}">Cancel</a>{/snippet}
+</TopBar>
+
+<main class="mx-auto max-w-2xl px-4 pb-[calc(7.5rem+env(safe-area-inset-bottom))] pt-1 sm:px-6">
+  <h1 class="sr-only">Edit {recipe.title}</h1>
+  <form id="edit-recipe" novalidate onsubmit={handleSubmit}>
+    {#if errorMessage}
+      <p role="alert" class="alert-box mt-3">{errorMessage}</p>
+    {/if}
+
+    <section class="border-b border-gold">
+      {@render partButton('about', 'Name and times', null)}
+      <div id="edit-about" class="space-y-4 pb-5 pt-1" hidden={openPart !== 'about'}>
+        <div>
+          <label for="edit-title" class="field-label">Name</label>
+          <input id="edit-title" type="text" maxlength="300" bind:value={title} class="field" />
+        </div>
+        <div class="grid grid-cols-3 gap-2.5">
+          <div>
+            <label for="edit-servings" class="field-label">Serves</label>
             <input
-              type="file"
-              accept="image/*"
-              disabled={uploadingPhoto}
-              class="sr-only"
-              onchange={handlePhotoSelected}
+              id="edit-servings"
+              type="text"
+              inputmode="decimal"
+              autocomplete="off"
+              bind:value={servingsText}
+              class="field"
             />
-          </label>
+          </div>
+          <div>
+            <label for="edit-active-time" class="field-label">Hands-on</label>
+            <input
+              id="edit-active-time"
+              type="text"
+              inputmode="numeric"
+              autocomplete="off"
+              placeholder="min"
+              bind:value={activeMinutesText}
+              class="field"
+            />
+          </div>
+          <div>
+            <label for="edit-total-time" class="field-label">Total</label>
+            <input
+              id="edit-total-time"
+              type="text"
+              inputmode="numeric"
+              autocomplete="off"
+              placeholder="min"
+              bind:value={totalMinutesText}
+              class="field"
+            />
+          </div>
+        </div>
+        <div>
+          <label for="edit-protein" class="field-label">Main ingredient</label>
+          <select id="edit-protein" bind:value={protein} class="field">
+            <option value="">Not chosen</option>
+            {#each proteinOptions as option (option)}
+              <option value={option}>{option}</option>
+            {/each}
+          </select>
+        </div>
+        <div>
+          <label for="edit-tags" class="field-label">Good for</label>
+          <input
+            id="edit-tags"
+            type="text"
+            bind:value={tagsText}
+            placeholder="Weeknight, Kid-Friendly, Leftovers"
+            class="field"
+          />
+        </div>
+        <div>
+          <label for="edit-equipment" class="field-label">Pans and tools</label>
+          <input
+            id="edit-equipment"
+            type="text"
+            bind:value={equipmentText}
+            placeholder="Skillet, Dutch Oven"
+            class="field"
+          />
+        </div>
+        <div>
+          <label for="edit-source-label" class="field-label">Where it's from</label>
+          <input
+            id="edit-source-label"
+            type="text"
+            maxlength="200"
+            bind:value={sourceLabel}
+            placeholder="Family notebook"
+            class="field"
+          />
+        </div>
+        <div>
+          <p class="field-label">Photo</p>
+          <div class="flex flex-wrap items-center gap-3">
+            {#if currentPhotoPreview}
+              <img
+                src={currentPhotoPreview}
+                alt=""
+                class="h-[84px] w-[112px] rounded-xl bg-soft object-cover"
+              />
+            {/if}
+            <label
+              class="btn-second cursor-pointer focus-within:outline focus-within:outline-[3px] focus-within:outline-offset-2 focus-within:outline-edge"
+            >
+              {uploadingPhoto ? 'Uploading…' : currentPhotoPreview ? 'Change photo' : 'Add a photo'}
+              <input
+                type="file"
+                accept="image/*"
+                disabled={uploadingPhoto}
+                class="sr-only"
+                onchange={handlePhotoSelected}
+              />
+            </label>
+            {#if currentPhotoPreview}
+              <button type="button" class="text-link" onclick={() => (stagedImage = null)}>
+                Remove photo
+              </button>
+            {/if}
+          </div>
+        </div>
+      </div>
+    </section>
 
-          {#if currentPhotoPreview}
+    <section class="border-b border-gold">
+      {@render partButton('ingredients', 'Ingredients', ingredientCount)}
+      <div id="edit-ingredients" class="space-y-5 pb-5 pt-1" hidden={openPart !== 'ingredients'}>
+        {#each ingredientGroups as group, groupIndex (groupIndex)}
+          <div>
+            {#if showGroupNames}
+              <div class="mb-3 flex items-end gap-1">
+                <div class="min-w-0 flex-1">
+                  <label for="edit-group-{groupIndex}" class="field-label">Heading</label>
+                  <input
+                    id="edit-group-{groupIndex}"
+                    type="text"
+                    bind:value={group.label}
+                    placeholder="For the sauce"
+                    class="field font-semibold"
+                  />
+                </div>
+                {#if ingredientGroups.length > 1}
+                  {@render removeButton('Remove this part of the ingredients', () =>
+                    ingredientGroups.splice(groupIndex, 1),
+                  )}
+                {/if}
+              </div>
+            {/if}
+            <ul>
+              {#each group.items as item, itemIndex (itemIndex)}
+                <li class="flex items-start gap-1 border-b border-gold py-2.5">
+                  <div
+                    class="grid min-w-0 flex-1 grid-cols-[96px_minmax(0,1fr)] gap-2 min-[680px]:grid-cols-[110px_minmax(0,1fr)_minmax(0,1fr)]"
+                  >
+                    <input
+                      type="text"
+                      bind:value={item.amount}
+                      aria-label="Amount"
+                      placeholder="1 cup"
+                      class="field !px-2.5"
+                    />
+                    <input
+                      type="text"
+                      bind:value={item.name}
+                      aria-label="Ingredient"
+                      placeholder="yellow onion"
+                      class="field"
+                    />
+                    <input
+                      type="text"
+                      bind:value={item.prep}
+                      aria-label="How it's cut or prepared"
+                      placeholder="cut or prep"
+                      class="field col-start-2 min-[680px]:col-start-3"
+                    />
+                  </div>
+                  {@render removeButton(`Remove ${item.name || 'this ingredient'}`, () =>
+                    group.items.splice(itemIndex, 1),
+                  )}
+                </li>
+              {/each}
+            </ul>
             <button
               type="button"
-              class="min-h-[44px] rounded-full border border-copper-soft bg-canvas px-4 text-sm font-medium text-copper transition-colors hover:bg-copper-tint"
-              onclick={() => (stagedImage = null)}
+              class="text-link mt-1.5"
+              onclick={() => group.items.push(newItem())}
             >
-              Remove photo
+              Add an ingredient
             </button>
-          {/if}
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Grouped Ingredients -->
-  <section class="space-y-4">
-    <div class="flex items-center justify-between gap-2">
-      <div>
-        <h2 class="font-serif text-xl font-semibold text-heading">Ingredients</h2>
-        <p class="text-xs text-muted">Grouped by cooking phase in order of use.</p>
-      </div>
-      <button
-        type="button"
-        class="min-h-[44px] rounded-full border border-gold bg-elevated px-4 text-xs font-semibold text-heading transition-colors hover:bg-surface"
-        onclick={addIngredientGroup}
-      >
-        + Add group
-      </button>
-    </div>
-
-    <div class="space-y-4">
-      {#each ingredientGroups as group, groupIdx (groupIdx)}
-        <div class="space-y-3 rounded-2xl border border-gold bg-elevated-card p-4">
-          <div class="flex items-center gap-2">
-            <label for="ing-group-{groupIdx}" class="sr-only">Ingredient group label</label>
-            <input
-              id="ing-group-{groupIdx}"
-              type="text"
-              bind:value={group.label}
-              placeholder="Group label (e.g. For the Sauce)"
-              class="min-h-[44px] min-w-0 flex-1 rounded-xl border border-gold bg-canvas px-3 text-sm font-semibold text-heading focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
-            />
-            {#if ingredientGroups.length > 1}
-              <button
-                type="button"
-                aria-label="Remove ingredient group"
-                class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-muted transition-colors hover:bg-surface hover:text-copper"
-                onclick={() => removeIngredientGroup(groupIdx)}
-              >
-                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <path d="M18 6 6 18M6 6l12 12" />
-                </svg>
-              </button>
-            {/if}
           </div>
-
-          <div class="space-y-2">
-            {#each group.items as item, itemIdx (itemIdx)}
-              <div class="grid gap-2 sm:grid-cols-[7.5rem_1fr_1fr_44px]">
-                <input
-                  type="text"
-                  bind:value={item.amount}
-                  aria-label="Amount"
-                  placeholder="1 cup"
-                  class="min-h-[44px] rounded-xl border border-gold bg-canvas px-3 text-sm tabular-nums text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
-                />
-                <input
-                  type="text"
-                  bind:value={item.name}
-                  aria-label="Ingredient name"
-                  placeholder="all-purpose flour"
-                  class="min-h-[44px] rounded-xl border border-gold bg-canvas px-3 text-sm font-medium text-heading focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
-                />
-                <input
-                  type="text"
-                  bind:value={item.prep}
-                  aria-label="Preparation note"
-                  placeholder="Prep note (e.g. thinly sliced)"
-                  class="min-h-[44px] rounded-xl border border-gold bg-canvas px-3 text-sm text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
-                />
-                <button
-                  type="button"
-                  aria-label="Remove ingredient"
-                  class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-gold bg-canvas text-muted transition-colors hover:bg-surface hover:text-copper"
-                  onclick={() => removeIngredientRow(groupIdx, itemIdx)}
-                >
-                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                    <path d="M18 6 6 18M6 6l12 12" />
-                  </svg>
-                </button>
-              </div>
-            {/each}
-          </div>
-
-          <button
-            type="button"
-            class="min-h-[44px] px-2 text-xs font-semibold text-sage underline-offset-4 hover:underline"
-            onclick={() => addIngredientRow(groupIdx)}
-          >
-            + Add ingredient
-          </button>
-        </div>
-      {/each}
-    </div>
-  </section>
-
-  <!-- Phased Cooking Steps -->
-  <section class="space-y-4">
-    <div class="flex flex-wrap items-start justify-between gap-2">
-      <div>
-        <h2 class="font-serif text-xl font-semibold text-heading">Steps</h2>
-        <p class="mt-0.5 text-xs text-muted">
-          Wrap scalable inline amounts in <code class="rounded bg-elevated px-1 py-0.5 text-copper">{"{{2 lbs}}"}</code>
-          and sensory cues in <code class="rounded bg-elevated px-1 py-0.5 text-heading">*golden brown*</code>.
-        </p>
+        {/each}
+        <button
+          type="button"
+          class="btn-second"
+          onclick={() => ingredientGroups.push({ label: '', items: [newItem()] })}
+        >
+          Add another part
+        </button>
       </div>
-      <button
-        type="button"
-        class="min-h-[44px] rounded-full border border-gold bg-elevated px-4 text-xs font-semibold text-heading transition-colors hover:bg-surface"
-        onclick={addStepPhase}
-      >
-        + Add phase
-      </button>
-    </div>
+    </section>
 
-    <div class="space-y-4">
-      {#each stepPhases as phase, phaseIdx (phaseIdx)}
-        <div class="space-y-3 rounded-2xl border border-gold bg-elevated-card p-4">
-          <div class="flex items-center gap-2">
-            <label for="step-phase-{phaseIdx}" class="sr-only">Phase heading</label>
-            <input
-              id="step-phase-{phaseIdx}"
-              type="text"
-              bind:value={phase.title}
-              placeholder="Phase heading (e.g. Sear & Finish)"
-              class="min-h-[44px] min-w-0 flex-1 rounded-xl border border-gold bg-canvas px-3 font-serif text-base font-semibold text-heading focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
-            />
-            {#if stepPhases.length > 1}
-              <button
-                type="button"
-                aria-label="Remove phase"
-                class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-muted transition-colors hover:bg-surface hover:text-copper"
-                onclick={() => removeStepPhase(phaseIdx)}
-              >
-                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <path d="M18 6 6 18M6 6l12 12" />
-                </svg>
-              </button>
-            {/if}
-          </div>
-
-          <div class="space-y-3">
-            {#each phase.steps as step, stepIdx (stepIdx)}
-              <div class="space-y-2 rounded-xl border border-gold bg-canvas p-3">
-                <div class="flex items-center gap-2">
+    <section class="border-b border-gold">
+      {@render partButton('steps', 'Instructions', stepCount)}
+      <div id="edit-steps" class="space-y-5 pb-5 pt-1" hidden={openPart !== 'steps'}>
+        {#each stepPhases as phase, phaseIndex (phaseIndex)}
+          <div>
+            {#if showPhaseNames}
+              <div class="mb-3 flex items-end gap-1">
+                <div class="min-w-0 flex-1">
+                  <label for="edit-phase-{phaseIndex}" class="field-label">Heading</label>
                   <input
+                    id="edit-phase-{phaseIndex}"
                     type="text"
-                    bind:value={step.leadIn}
-                    aria-label="Step lead-in"
-                    placeholder="Bold lead-in (e.g. Sear until golden)"
-                    class="min-h-[44px] min-w-0 flex-1 rounded-lg border border-gold bg-elevated-subtle px-3 text-sm font-semibold text-heading focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
+                    bind:value={phase.title}
+                    placeholder="Make the sauce"
+                    class="field font-semibold"
                   />
-                  <button
-                    type="button"
-                    aria-label="Remove step"
-                    class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface hover:text-copper"
-                    onclick={() => removeStepRow(phaseIdx, stepIdx)}
-                  >
-                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                      <path d="M18 6 6 18M6 6l12 12" />
-                    </svg>
-                  </button>
                 </div>
-
-                <textarea
-                  rows="3"
-                  bind:value={step.markup}
-                  aria-label="Step instruction"
-                  placeholder="Warm {'{{2 tbsp}}'} olive oil and sear until *deep golden brown*."
-                  class="w-full rounded-lg border border-gold bg-elevated-subtle p-3 text-sm leading-relaxed text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
-                ></textarea>
-
-                <input
-                  type="text"
-                  bind:value={step.techniqueNote}
-                  aria-label="Technique note (optional)"
-                  placeholder="Optional quiet technique note underneath…"
-                  class="min-h-[44px] w-full rounded-lg border border-gold bg-elevated-subtle px-3 text-xs text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
-                />
+                {#if stepPhases.length > 1}
+                  {@render removeButton('Remove this part of the instructions', () =>
+                    stepPhases.splice(phaseIndex, 1),
+                  )}
+                {/if}
               </div>
-            {/each}
+            {/if}
+            <ol class="space-y-2.5">
+              {#each phase.steps as step, stepIndex (stepIndex)}
+                <li class="flex items-start gap-1">
+                  <span
+                    class="w-7 shrink-0 pt-[9px] font-serif text-[22px] font-semibold leading-[1.3] text-heading"
+                    aria-hidden="true"
+                  >
+                    {firstNumbers[phaseIndex] + stepIndex}
+                  </span>
+                  <div class="min-w-0 flex-1 space-y-2">
+                    <textarea
+                      bind:value={step.text}
+                      rows="3"
+                      aria-label="Step {firstNumbers[phaseIndex] + stepIndex}"
+                      class="field text-[18px] [field-sizing:content]"
+                    ></textarea>
+                    {#if step.before.techniqueNote}
+                      <input
+                        type="text"
+                        bind:value={step.tip}
+                        aria-label="Tip for step {firstNumbers[phaseIndex] + stepIndex}"
+                        placeholder="Tip"
+                        class="field"
+                      />
+                    {/if}
+                  </div>
+                  {@render removeButton(`Remove step ${firstNumbers[phaseIndex] + stepIndex}`, () =>
+                    phase.steps.splice(stepIndex, 1),
+                  )}
+                </li>
+              {/each}
+            </ol>
+            <button
+              type="button"
+              class="text-link ml-8 mt-1.5"
+              onclick={() => phase.steps.push(newStep())}
+            >
+              Add a step
+            </button>
           </div>
+        {/each}
+        <button
+          type="button"
+          class="btn-second"
+          onclick={() => stepPhases.push({ title: '', steps: [newStep()] })}
+        >
+          Add another part
+        </button>
+      </div>
+    </section>
+  </form>
+</main>
 
-          <button
-            type="button"
-            class="min-h-[44px] px-2 text-xs font-semibold text-sage underline-offset-4 hover:underline"
-            onclick={() => addStepRow(phaseIdx)}
-          >
-            + Add step
-          </button>
-        </div>
-      {/each}
-    </div>
-  </section>
-
-  <!-- Bottom Save Bar -->
-  <div class="flex flex-wrap items-center justify-end gap-2 border-t border-gold pt-5">
-    <a
-      href="{base}/recipes/{recipe.id}"
-      class="inline-flex min-h-[44px] items-center rounded-full border border-gold bg-canvas px-5 text-sm font-medium text-muted transition-colors hover:bg-elevated hover:text-heading"
-    >
-      Cancel
-    </a>
-    <button
-      type="submit"
-      disabled={saving || uploadingPhoto || !title.trim()}
-      class="inline-flex min-h-[44px] items-center rounded-full bg-copper px-6 text-sm font-semibold text-[#faf5e8] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-    >
-      {saving ? 'Saving…' : 'Save Changes'}
-    </button>
-  </div>
-</form>
+<div class="foot pb-[calc(0.8rem+env(safe-area-inset-bottom))]">
+  <button
+    type="submit"
+    form="edit-recipe"
+    disabled={saving || uploadingPhoto}
+    class="btn-main mx-auto flex w-full max-w-2xl"
+  >
+    {saving ? 'Saving…' : 'Save'}
+  </button>
+</div>

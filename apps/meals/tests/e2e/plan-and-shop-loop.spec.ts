@@ -1,158 +1,151 @@
-import { expect, test } from '@playwright/test'
-import { navigatePrimaryTab, openLibrary } from './helpers'
+import { expect, type Page } from '@playwright/test'
+import { navigatePrimaryTab, openLibrary, test } from './helpers'
+
+const CHICKEN = 'Skillet Lemon Herb Chicken Thighs'
+const PASTA = 'Garlicky Chicken & Cilantro Pasta'
+
+/** The + beside a recipe turns into a check. Its name says what a tap does. */
+async function addToWeek(page: Page, title: string) {
+  await page.getByRole('button', { name: `Add ${title} to this week` }).click()
+  await expect(page.getByRole('button', { name: `Take ${title} off this week` })).toBeVisible()
+}
 
 test.describe('Plan and Shop core loop', () => {
-  test('plans two meals (pin Tue, scale 2x), merges groceries across weight/volume/each, sweeps pantry, checks off, adds manual staple, and subtracts cooked meal cleanly', async ({
+  test('two dinners: a day, more people, one merged list, the pantry check, the cart, and a cooked dinner taken back off', async ({
     page,
   }) => {
     await openLibrary(page)
 
-    // 1. Add two meals from Library to this week's Plan
-    await page
-      .getByRole('button', { name: /Add Skillet Lemon Herb Chicken Thighs to this week's plan/i })
-      .click()
-    await expect(
-      page.getByRole('button', {
-        name: /Remove Skillet Lemon Herb Chicken Thighs from this week's plan/i,
-      }),
-    ).toBeVisible()
+    // 1. Pick two dinners. The strip at the bottom always says which week they go to
+    await addToWeek(page, CHICKEN)
+    await addToWeek(page, PASTA)
+    const strip = page.getByRole('button', { name: /Change the week/ })
+    await expect(strip).toContainText('This week: 2 dinners')
+    await expect(strip).toContainText('Chicken Thighs')
 
-    await page
-      .getByRole('button', { name: /Add Garlicky Chicken & Cilantro Pasta to this week's plan/i })
-      .click()
-    await expect(
-      page.getByRole('button', {
-        name: /Remove Garlicky Chicken & Cilantro Pasta from this week's plan/i,
-      }),
-    ).toBeVisible()
-
-    // 2. Switch to Plan, pin Chicken Thighs to Tue, scale Cilantro Pasta to 2x
-    await navigatePrimaryTab(page, 'Plan')
+    // 2. Plan: put the chicken on Tuesday, and cook the pasta for 8 instead of 4
+    await page.getByRole('link', { name: 'See week' }).click()
     await expect(page.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible()
+    await expect(page.getByText('2 dinners')).toBeVisible()
 
-    const chickenDaySelect = page.getByLabel('Pin day for Skillet Lemon Herb Chicken Thighs')
-    await chickenDaySelect.selectOption('tue')
-    const chickenPlanCard = page
-      .locator('li')
-      .filter({ hasText: 'Skillet Lemon Herb Chicken Thighs' })
-    await expect(chickenPlanCard.getByText('Tue', { exact: true })).toBeVisible()
-
-    const pastaScaleGroup = page.getByRole('group', {
-      name: 'Servings scale for Garlicky Chicken & Cilantro Pasta',
-    })
-    const pasta2xButton = pastaScaleGroup.getByRole('button', { name: '2×' })
-    await pasta2xButton.click()
-    await expect(pasta2xButton).toHaveAttribute('aria-pressed', 'true')
-
-    // 3. Switch to Shop and verify unit-normalized merges across weight, volume, and each + attribution + aisles
-    await navigatePrimaryTab(page, 'Shop')
-    await expect(page.getByRole('heading', { name: 'Shop', level: 1 })).toBeVisible()
-
-    const produceSection = page.locator('section[aria-label="Produce"]')
-    const meatSection = page.locator('section[aria-label="Meat & Seafood"]')
-    const pantrySection = page.locator('section[aria-label="Pantry"]')
-
-    await expect(produceSection).toBeVisible()
-    await expect(meatSection).toBeVisible()
-    await expect(pantrySection).toBeVisible()
-
-    // Verify aisle ordering matches default store walk order (Produce -> Meat & Seafood -> Pantry)
-    const aisleHeadings = await page
-      .locator('section[aria-label] > div > h2')
-      .allTextContents()
-    expect(aisleHeadings.indexOf('Produce')).toBeLessThan(aisleHeadings.indexOf('Meat & Seafood'))
-    expect(aisleHeadings.indexOf('Meat & Seafood')).toBeLessThan(aisleHeadings.indexOf('Pantry'))
-
-    // Weight merge: 1 lb (Chicken Thighs 1x) + 2 lbs (Pasta 2x) = 3 lbs boneless chicken thighs
-    const chickenRow = meatSection.getByRole('button', { name: /boneless chicken thighs/i })
-    await expect(chickenRow).toContainText('3 lbs')
-    await expect(chickenRow).toContainText('Skillet Lemon Herb Chicken Thighs')
-    await expect(chickenRow).toContainText('Garlicky Chicken & Cilantro Pasta')
-
-    // Count ("each") merge: 1 (Chicken Thighs 1x) + 1 (Pasta 2x of 1/2) = 2 yellow onions
-    const onionRow = produceSection.getByRole('button', { name: /yellow onion/i })
-    await expect(onionRow).toContainText('2')
-    await expect(onionRow).toContainText('yellow onions')
-    await expect(onionRow).toContainText('Skillet Lemon Herb Chicken Thighs')
-    await expect(onionRow).toContainText('Garlicky Chicken & Cilantro Pasta')
-
-    // Volume merge: 2 tbsp (Chicken Thighs 1x) + 1/2 cup (Pasta 2x of 1/4 cup) = ⅝ cup (or 10 tbsp) olive oil
-    const oilRow = pantrySection.getByRole('button', { name: /olive oil/i })
-    await expect(oilRow).toContainText(/⅝ cup|10 tbsp/)
-    await expect(oilRow).toContainText('Skillet Lemon Herb Chicken Thighs')
-    await expect(oilRow).toContainText('Garlicky Chicken & Cilantro Pasta')
-
-    // Un-shared items from Pasta 2x are present before cooking
-    await expect(produceSection.getByRole('button', { name: /fresh cilantro/i })).toContainText(
-      '2 bunches',
+    await page.getByRole('button', { name: new RegExp(`^${CHICKEN}: any day`) }).click()
+    const chickenSheet = page.getByRole('dialog', { name: CHICKEN })
+    await chickenSheet.getByRole('button', { name: 'Tuesday' }).click()
+    await expect(chickenSheet.getByRole('button', { name: 'Tuesday' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
     )
-    await expect(pantrySection.getByRole('button', { name: /dried pasta/i })).toContainText('1 lb')
+    await chickenSheet.getByRole('button', { name: 'Done' }).click()
+    await expect(chickenSheet).toBeHidden()
+    await expect(page.getByRole('button', { name: new RegExp(`^${CHICKEN}: Tuesday`) })).toHaveText(
+      'Tue',
+    )
 
-    // 4. Run 30-second Pantry Sweep to skip a staple (olive oil) into "In pantry"
-    await page.getByRole('button', { name: 'Review Staples' }).click()
-    const sweepDialog = page.getByRole('dialog', { name: 'Quick Pantry Sweep' })
-    await expect(sweepDialog).toBeVisible()
+    await page.getByRole('button', { name: new RegExp(`^${PASTA}: any day`) }).click()
+    const pastaSheet = page.getByRole('dialog', { name: PASTA })
+    for (let i = 0; i < 4; i++) {
+      await pastaSheet.getByRole('button', { name: 'Cook for one more' }).click()
+    }
+    await expect(pastaSheet.getByRole('region', { name: 'How many people?' })).toContainText('8')
+    // Leaving the sheet straight away must not lose the last taps
+    await pastaSheet.getByRole('button', { name: 'Done' }).click()
+    await expect(pastaSheet).toBeHidden()
 
-    const oliveOilSweepCard = sweepDialog.locator('li').filter({ hasText: 'olive oil' })
-    await oliveOilSweepCard.getByRole('button', { name: 'Already have' }).click()
-    await sweepDialog.getByRole('button', { name: 'Done' }).click()
-    await expect(sweepDialog).toBeHidden()
-
-    await expect(pantrySection.getByRole('button', { name: /olive oil/i })).toBeHidden()
-    const inPantrySection = page.locator('section[aria-label="Items already in pantry"]')
-    await expect(inPantrySection).toContainText('In pantry (1)')
-    await inPantrySection.getByRole('button', { name: /In pantry \(1\)/i }).click()
-    await expect(inPantrySection).toContainText('olive oil')
-
-    // 5. Check off an item (boneless chicken thighs) into "In cart"
-    await chickenRow.click()
-    const inCartSection = page.locator('section[aria-label="Items in cart"]')
-    await expect(inCartSection).toContainText('In cart (1)')
-    await inCartSection.getByRole('button', { name: /In cart \(1\)/i }).click()
-    await expect(inCartSection).toContainText('boneless chicken thighs')
-
-    // 6. Quick-add a manual staple ("paper towels")
-    await page.getByLabel('Add extra item').fill('paper towels')
-    await page.getByRole('button', { name: '+ Add' }).click()
-    await expect(page.getByRole('button', { name: /^paper towels\b/i })).toBeVisible()
-
-    // 7. Return to Plan and mark Garlicky Chicken & Cilantro Pasta as Cooked
-    await navigatePrimaryTab(page, 'Plan')
-    const pastaPlanCard = page
-      .locator('li')
-      .filter({ hasText: 'Garlicky Chicken & Cilantro Pasta' })
-    await pastaPlanCard.getByRole('button', { name: 'Mark Cooked' }).click()
-    await expect(page.getByRole('heading', { name: 'Cooked this week' })).toBeVisible()
-
-    // 8. Return to Shop: confirm un-shared Pasta ingredients are subtracted,
-    //    while manual staple ("paper towels"), remaining check-off, and pantry skip stay intact
+    // 3. Shop opens on the list, in store order, with shared food added up
     await navigatePrimaryTab(page, 'Shop')
     await expect(page.getByRole('heading', { name: 'Shop', level: 1 })).toBeVisible()
+    const produce = page.getByRole('region', { name: 'Produce' })
+    const meat = page.getByRole('region', { name: 'Meat & Seafood' })
+    const pantry = page.getByRole('region', { name: 'Pantry', exact: true })
+    await expect(produce).toBeVisible()
+    const aisles = await page.locator('main section > div > h2').allTextContents()
+    expect(aisles).toEqual(['Produce', 'Meat & Seafood', 'Pantry'])
 
-    // Un-shared Pasta ingredients are gone
+    // 1 lb for the chicken + 2 lbs for twice the pasta
+    const chicken = meat.getByRole('button', { name: /boneless chicken thighs/i })
+    await expect(chicken).toContainText('3 lbs')
+    await expect(chicken).toContainText('Chicken Thighs, Garlicky Chicken')
+    const onion = produce.getByRole('button', { name: /yellow onion/i })
+    await expect(onion).toContainText('2')
+    // 2 tbsp + ½ cup
+    await expect(pantry.getByRole('button', { name: /olive oil/i })).toContainText(/⅝ cup|10 tbsp/)
+    await expect(produce.getByRole('button', { name: /fresh cilantro/i })).toContainText('2 bunches')
+    await expect(pantry.getByRole('button', { name: /dried pasta/i })).toContainText('1 lb')
+
+    // 4. Pantry check: she has the olive oil
+    await page.getByRole('button', { name: /Check the pantry first/ }).click()
+    const check = page.getByRole('dialog', { name: 'Check the pantry' })
+    await check
+      .getByRole('group', { name: /olive oil/i })
+      .getByRole('button', { name: 'Have it' })
+      .click()
+    await expect(check.getByRole('status')).toContainText(/^\s*1 of/)
+    await check.getByRole('button', { name: 'Done' }).click()
+    await expect(check.getByRole('heading', { name: 'Pantry checked' })).toBeVisible()
+    await check.getByRole('button', { name: 'Back to the list' }).click()
+    await expect(check).toBeHidden()
+    await expect(pantry.getByRole('button', { name: /olive oil/i })).toHaveCount(0)
+    const have = page.getByRole('region', { name: 'Already in the pantry' })
+    await have.getByRole('button', { name: /Already in the pantry/ }).click()
+    await expect(have).toContainText(/olive oil/i)
+
+    // 5. Into the cart: crossed off where it stands, so nothing jumps under her thumb
+    await chicken.click()
+    await expect(chicken).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByText('1 in the cart')).toBeVisible()
+    await expect(meat).toContainText(/boneless chicken thighs/i)
+
+    // 6. Something that isn't in a recipe
+    await page.getByRole('button', { name: 'Add an item' }).click()
+    const add = page.getByRole('dialog', { name: 'Add an item' })
+    await add.getByLabel('What do you need?').fill('paper towels')
+    await add.getByRole('button', { name: 'Add to the list' }).click()
+    await expect(add.getByRole('status')).toContainText('Added paper towels')
+    await add.getByRole('button', { name: 'Done' }).click()
+    await expect(page.getByRole('button', { name: /^paper towels/i })).toBeVisible()
+
+    // 7. The pasta is cooked, so its food comes off the list and hers stays
+    await navigatePrimaryTab(page, 'Plan')
+    await page.getByRole('button', { name: new RegExp(`^${PASTA}: any day`) }).click()
+    await pastaSheet.getByRole('button', { name: 'Mark as cooked' }).click()
+    await expect(pastaSheet).toBeHidden()
+    await expect(page.getByRole('list', { name: 'Cooked' })).toContainText(PASTA)
+
+    await navigatePrimaryTab(page, 'Shop')
+    await expect(page.getByRole('button', { name: /^paper towels/i })).toBeVisible()
     await expect(page.getByRole('button', { name: /fresh cilantro/i })).toHaveCount(0)
     await expect(page.getByRole('button', { name: /dried pasta/i })).toHaveCount(0)
+    await expect(onion).toContainText('1')
+    await expect(onion).not.toContainText('Garlicky Chicken')
+    await expect(chicken).toHaveAttribute('aria-pressed', 'true')
+    await expect(chicken).toContainText('1 lb')
+    await expect(have).toContainText('1')
+  })
 
-    // Shared yellow onion cleanly drops back to 1 yellow onion (Chicken Thighs only)
-    const remainingOnionRow = page
-      .locator('section[aria-label="Produce"]')
-      .getByRole('button', { name: /yellow onion/i })
-    await expect(remainingOnionRow).toContainText('1')
-    await expect(remainingOnionRow).toContainText('Skillet Lemon Herb Chicken Thighs')
-    await expect(remainingOnionRow).not.toContainText('Garlicky Chicken & Cilantro Pasta')
+  test('another week is picked in one place, and every screen follows', async ({ page }) => {
+    await openLibrary(page)
+    await page.getByRole('button', { name: /Change the week/ }).click()
+    const weeks = page.getByRole('dialog', { name: 'Which week?' })
+    await weeks.getByRole('button', { name: /^Next week/ }).click()
+    await expect(weeks).toBeHidden()
+    await page.getByRole('button', { name: `Add ${CHICKEN} to next week` }).click()
+    await expect(page.getByRole('button', { name: `Take ${CHICKEN} off next week` })).toBeVisible()
 
-    // Manual staple remains intact
-    await expect(page.getByRole('button', { name: /^paper towels\b/i })).toBeVisible()
+    await navigatePrimaryTab(page, 'Plan')
+    const week = page.getByRole('group', { name: 'Week' })
+    await expect(week.getByRole('button', { name: 'Next week' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await expect(page.getByRole('list', { name: 'Dinners' })).toContainText(CHICKEN)
 
-    // Remaining check-off (boneless chicken thighs) stays checked in "In cart (1)" with reduced qty 1 lb
-    const inCartAfter = page.locator('section[aria-label="Items in cart"]')
-    await expect(inCartAfter).toContainText('In cart (1)')
-    await inCartAfter.getByRole('button', { name: /In cart \(1\)/i }).click()
-    await expect(inCartAfter).toContainText('1 lb')
-    await expect(inCartAfter).toContainText('boneless chicken thighs')
+    await navigatePrimaryTab(page, 'Shop')
+    await expect(page.getByRole('button', { name: /^Next week/ })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Meat & Seafood' })).toBeVisible()
 
-    // Pantry-skipped olive oil remains tucked in "In pantry (1)"
-    const inPantryAfter = page.locator('section[aria-label="Items already in pantry"]')
-    await expect(inPantryAfter).toContainText('In pantry (1)')
+    // This week is still empty
+    await navigatePrimaryTab(page, 'Plan')
+    await week.getByRole('button', { name: 'This week' }).click()
+    await expect(page.getByRole('heading', { name: 'No dinners yet' })).toBeVisible()
   })
 })

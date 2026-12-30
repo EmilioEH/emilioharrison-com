@@ -1,10 +1,13 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { base } from '$app/paths'
   import { page } from '$app/state'
   import type { RecipeDoc } from '@emilio/culinary'
   import RecipePage from '$lib/components/RecipePage.svelte'
   import { getMealsBackend, type RecipeDataDoc } from '$lib/firebase/client'
   import { authStore } from '$lib/stores/auth.svelte'
+  import { backTo, goBack } from '$lib/recipes/way-back.svelte'
+  import TopBar from '$lib/components/TopBar.svelte'
 
   let recipe = $state.raw<RecipeDoc | null>(null)
   let recipeData = $state.raw<RecipeDataDoc | null>(null)
@@ -27,6 +30,8 @@
 
     loading = true
     error = null
+    // Not a dependency: every live update would otherwise start the subscription again.
+    if (untrack(() => recipe?.id) !== id) recipe = null
     const unsub = getMealsBackend().subscribeRecipe(
       id,
       (doc) => {
@@ -70,39 +75,23 @@
   <title>{recipe?.title ? `${recipe.title} · Our Table` : 'Recipe · Our Table'}</title>
 </svelte:head>
 
-{#if loading && !recipe}
-  <div class="space-y-6" aria-busy="true" aria-label="Loading recipe">
-    <div class="h-10 w-2/3 animate-pulse rounded-xl bg-elevated-subtle"></div>
-    <div class="h-28 animate-pulse rounded-2xl border border-gold bg-elevated-subtle"></div>
-    <div class="grid gap-6 min-[900px]:grid-cols-[minmax(280px,35%)_1fr]">
-      <div class="h-72 animate-pulse rounded-2xl bg-elevated-subtle"></div>
-      <div class="h-96 animate-pulse rounded-2xl bg-elevated-subtle"></div>
-    </div>
-  </div>
-{:else if error}
-  <section class="rounded-2xl border border-copper-soft bg-copper-tint p-6 text-center">
-    <h1 class="font-serif text-2xl font-semibold text-heading">Could not load recipe</h1>
-    <p class="mt-2 text-sm text-copper">{error}</p>
-    <a
-      href="{base}/"
-      class="mt-5 inline-flex min-h-[44px] items-center rounded-full border border-gold bg-canvas px-5 text-sm font-medium text-heading hover:bg-surface"
-    >
-      Back to Recipes
-    </a>
-  </section>
-{:else if !recipe}
-  <section class="rounded-2xl border border-gold bg-elevated-card p-8 text-center">
-    <h1 class="font-serif text-2xl font-semibold text-heading">Recipe not found</h1>
-    <p class="mt-2 text-sm text-muted">
-      This recipe may have been moved or belongs to a different household.
-    </p>
-    <a
-      href="{base}/"
-      class="mt-5 inline-flex min-h-[44px] items-center rounded-full border border-gold bg-canvas px-5 text-sm font-medium text-heading hover:bg-surface"
-    >
-      Back to Recipes
-    </a>
-  </section>
+{#if recipe}
+  <RecipePage {recipe} {recipeData} {initialScale} backHref={backTo()} onback={goBack} />
 {:else}
-  <RecipePage {recipe} {recipeData} {initialScale} />
+  <TopBar title="Recipe">
+    {#snippet left()}<a href={backTo()} onclick={goBack}>Back</a>{/snippet}
+  </TopBar>
+  <main class="mx-auto max-w-5xl px-4 pt-8 text-center sm:px-6">
+    {#if loading}
+      <p role="status" class="text-[18px] text-muted">Opening the recipe…</p>
+    {:else}
+      <h1 class="text-[29px] font-semibold leading-tight">
+        {error ? 'Could not open this recipe' : 'Recipe not found'}
+      </h1>
+      <p class="mt-2 text-[18px] text-muted">
+        {error ?? 'It may have been moved, or it belongs to another family.'}
+      </p>
+      <a href="{base}/" class="btn-main mt-6">Back to Recipes</a>
+    {/if}
+  </main>
 {/if}

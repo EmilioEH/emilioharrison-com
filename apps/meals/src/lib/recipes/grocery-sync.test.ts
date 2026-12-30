@@ -12,9 +12,7 @@ import { createInitialTestRecipes } from '$lib/firebase/test-fixtures'
 import {
   buildGroceryPatch,
   findMealsNotOnList,
-  formatGrocerySources,
-  formatWeekRange,
-  getWeekRelativeLabel,
+  describeGroceryItem,
   groupGroceryItemsByAisle,
   shiftWeekIso,
 } from './grocery-sync'
@@ -274,18 +272,6 @@ describe('week date helpers', () => {
     expect(shiftWeekIso('2026-12-28', 1)).toBe('2027-01-04')
     expect(shiftWeekIso('2026-01-05', -1)).toBe('2025-12-29')
   })
-
-  it('formats crisp date ranges for same-month and cross-month weeks', () => {
-    expect(formatWeekRange('2026-12-21')).toBe('Dec 21 – Dec 27')
-    expect(formatWeekRange('2026-12-28')).toBe('Dec 28 – Jan 3')
-  })
-
-  it('returns relative week labels for this, next, and last week', () => {
-    expect(getWeekRelativeLabel('2026-12-21', '2026-12-21')).toBe('This Week')
-    expect(getWeekRelativeLabel('2026-12-28', '2026-12-21')).toBe('Next Week')
-    expect(getWeekRelativeLabel('2026-12-14', '2026-12-21')).toBe('Last Week')
-    expect(getWeekRelativeLabel('2027-01-04', '2026-12-21')).toBeNull()
-  })
 })
 
 describe('groupGroceryItemsByAisle', () => {
@@ -327,31 +313,42 @@ describe('groupGroceryItemsByAisle', () => {
   })
 })
 
-describe('formatGrocerySources', () => {
-  it('shows original recipe amounts on store-optimized items while keeping plain titles for legacy items', () => {
-    const baseItem: GroceryItem = {
-      key: 'parsley',
-      name: 'parsley',
-      displayName: 'fresh parsley',
-      aisle: 'Produce',
-      amountText: '1 bunch',
-      sourceRecipeIds: ['soup-1', 'meatballs-1'],
-      sourceBreakdown: [
-        { recipeId: 'soup-1', recipeTitle: 'Corn Soup', amountText: '2 tbsp fresh flat-leaf parsley' },
-        { recipeId: 'meatballs-1', recipeTitle: 'Swedish Meatballs', amountText: '1 tbsp fresh parsley' },
-      ],
-      isPantryStaple: false,
-      pantrySweepReviewed: false,
-      isPantrySkipped: false,
-      isChecked: false,
-      isManual: false,
-    }
+describe('describeGroceryItem', () => {
+  const parsley: GroceryItem = {
+    key: 'parsley',
+    name: 'parsley',
+    displayName: 'fresh parsley',
+    aisle: 'Produce',
+    amountText: '1 bunch',
+    sourceRecipeIds: ['soup-1', 'meatballs-1'],
+    sourceBreakdown: [
+      { recipeId: 'soup-1', recipeTitle: 'Corn Soup', amountText: '2 tbsp' },
+      { recipeId: 'soup-1', recipeTitle: 'Corn Soup', amountText: '1 tsp' },
+      { recipeId: 'meatballs-1', recipeTitle: 'Swedish Meatballs', amountText: '1 tbsp' },
+    ],
+    isPantryStaple: false,
+    pantrySweepReviewed: false,
+    isPantrySkipped: false,
+    isChecked: false,
+    isManual: false,
+  }
 
-    expect(formatGrocerySources(baseItem)).toBe('Corn Soup · Swedish Meatballs')
-    expect(formatGrocerySources({ ...baseItem, isStoreOptimized: true })).toBe(
-      'Corn Soup (2 tbsp fresh flat-leaf parsley) · Swedish Meatballs (1 tbsp fresh parsley)',
+  it('says how much and which dinners need it', () => {
+    expect(describeGroceryItem(parsley)).toBe('1 bunch · Corn Soup, Swedish Meatballs')
+    expect(describeGroceryItem(parsley, (title) => title.split(' ').at(-1)!)).toBe(
+      '1 bunch · Soup, Meatballs',
     )
-    expect(formatGrocerySources({ ...baseItem, isManual: true })).toBe('Added manually')
+  })
+
+  it('keeps what each recipe asks for when the amount is a store size', () => {
+    expect(describeGroceryItem({ ...parsley, isStoreOptimized: true })).toBe(
+      '1 bunch · Corn Soup (2 tbsp + 1 tsp), Swedish Meatballs (1 tbsp)',
+    )
+  })
+
+  it('shows only the amount for something added by hand', () => {
+    expect(describeGroceryItem({ ...parsley, isManual: true })).toBe('1 bunch')
+    expect(describeGroceryItem({ ...parsley, isManual: true, amountText: '' })).toBe('')
   })
 })
 

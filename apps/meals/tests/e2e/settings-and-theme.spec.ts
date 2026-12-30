@@ -1,7 +1,7 @@
-import { expect, test } from '@playwright/test'
-import { navigatePrimaryTab, openLibrary } from './helpers'
+import { expect } from '@playwright/test'
+import { navigatePrimaryTab, openLibrary, test } from './helpers'
 
-test.describe('Household Settings, theme switching, aisle order, and dietary exclusions', () => {
+test.describe('Settings, theme switching, aisle order, and dietary exclusions', () => {
   test('toggles Light / Dark / System color-scheme meta, reorders aisles live in Shop, and flags custom dietary exclusion in Library', async ({
     page,
   }) => {
@@ -9,20 +9,20 @@ test.describe('Household Settings, theme switching, aisle order, and dietary exc
 
     // Seed Shop with Chicken Thighs (Produce, Meat & Seafood, Pantry) so aisle ordering is visible
     await page
-      .getByRole('button', { name: /Add Skillet Lemon Herb Chicken Thighs to this week's plan/i })
+      .getByRole('button', { name: 'Add Skillet Lemon Herb Chicken Thighs to this week' })
       .click()
     await expect(
       page.getByRole('button', {
-        name: /Remove Skillet Lemon Herb Chicken Thighs from this week's plan/i,
+        name: 'Take Skillet Lemon Herb Chicken Thighs off this week',
       }),
     ).toBeVisible()
 
-    // 1. Open Household Settings drawer and toggle Light / Dark / System
-    await page.getByRole('button', { name: 'Household Settings' }).click()
-    const settingsDialog = page.getByRole('dialog', { name: 'Household Settings' })
+    // 1. Open Settings and switch between light, dark and the phone's own setting
+    await page.getByRole('button', { name: 'Settings' }).click()
+    const settingsDialog = page.getByRole('dialog', { name: 'Settings' })
     await expect(settingsDialog).toBeVisible()
 
-    const themeGroup = settingsDialog.getByRole('group', { name: 'Color theme preference' })
+    const themeGroup = settingsDialog.getByRole('group', { name: 'Colors' })
     const getColorSchemeMeta = () =>
       page.locator('meta[name="color-scheme"]').getAttribute('content')
 
@@ -32,13 +32,13 @@ test.describe('Household Settings, theme switching, aisle order, and dietary exc
     await themeGroup.getByRole('button', { name: 'Dark', exact: true }).click()
     await expect.poll(getColorSchemeMeta).toBe('dark')
 
-    await themeGroup.getByRole('button', { name: /^System/i }).click()
+    await themeGroup.getByRole('button', { name: 'Match phone' }).click()
     await expect.poll(getColorSchemeMeta).toBe('light dark')
 
     // 2. Add custom dietary exclusion ("cilantro")
-    await settingsDialog.getByLabel('Add custom dietary exclusion').fill('cilantro')
+    await settingsDialog.getByLabel('Add a food to avoid').fill('cilantro')
     await settingsDialog
-      .locator('section[aria-labelledby="settings-exclusions-heading"]')
+      .getByRole('region', { name: 'Foods we avoid' })
       .getByRole('button', { name: 'Add', exact: true })
       .click()
     await expect(settingsDialog.getByRole('button', { name: 'Remove cilantro' })).toBeVisible()
@@ -61,10 +61,10 @@ test.describe('Household Settings, theme switching, aisle order, and dietary exc
     await navigatePrimaryTab(page, 'Shop')
     await expect(page.getByRole('heading', { name: 'Shop', level: 1 })).toBeVisible()
 
-    const getAisleOrder = () => page.locator('section[aria-label] > div > h2').allTextContents()
+    const getAisleOrder = () => page.locator('main section > div > h2').allTextContents()
     await expect.poll(getAisleOrder).toEqual(['Produce', 'Meat & Seafood', 'Pantry'])
 
-    await page.getByRole('button', { name: 'Household Settings' }).click()
+    await page.getByRole('button', { name: 'Settings' }).click()
     await expect(settingsDialog).toBeVisible()
 
     // Default aisle order has Produce (0), Meat & Seafood (1) -> move Meat & Seafood up to position 0
