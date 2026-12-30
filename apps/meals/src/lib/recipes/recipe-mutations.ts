@@ -308,7 +308,10 @@ function buildStructuredPayload(
   existingAllergens: readonly string[] = [],
 ): StructuredEditPayload {
   const activeMinutes = clampMinutes(input.activeMinutes)
-  const totalMinutes = clampMinutes(input.totalMinutes)
+  const enteredTotal = clampMinutes(input.totalMinutes)
+  // A new hands-on time longer than the old total would read "30 min hands-on, 20 min total".
+  const totalMinutes =
+    enteredTotal === undefined ? undefined : Math.max(enteredTotal, activeMinutes ?? 0)
   const servings = clampServings(input.servings)
   const equipment = capStringList(
     dedupeStrings(input.equipment, MAX_METADATA_ITEMS),

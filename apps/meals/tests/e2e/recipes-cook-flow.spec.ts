@@ -170,10 +170,10 @@ test.describe('Recipes library & cook flow', () => {
     await page.getByLabel('Hands-on').fill('15')
     await page.getByRole('button', { name: /^Instructions/ }).click()
     // Plain words, with none of the marks the app keeps
-    await expect(page.getByLabel('Step 1')).toHaveValue('Warm 2 tbsp olive oil in a pot.')
-    await page.getByLabel('Step 1').fill('Warm 2 tbsp olive oil in a big pot.')
+    await expect(page.getByLabel('Step 1', { exact: true })).toHaveValue('Warm 2 tbsp olive oil in a pot.')
+    await page.getByLabel('Step 1', { exact: true }).fill('Warm 2 tbsp olive oil in a big pot.')
     await page.getByRole('button', { name: 'Add a step' }).click()
-    await page.getByLabel('Step 3').fill('Serve with lemon.')
+    await page.getByLabel('Step 3', { exact: true }).fill('Serve with lemon.')
     await page.getByRole('button', { name: 'Save', exact: true }).click()
 
     await expect(steps).toContainText('Warm the olive oil in a big pot.')
