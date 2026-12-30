@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { out: more, cmd: 'npx playwright test -c playwright.shots.config.ts --project=phone more' }
+          - { out: sk, cmd: 'npx playwright test -c playwright.sketch.config.ts' }
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
