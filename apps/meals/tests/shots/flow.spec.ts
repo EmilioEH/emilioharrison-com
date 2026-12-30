@@ -31,7 +31,7 @@ test('planning flow', async ({ page }) => {
   await navigatePrimaryTab(page, 'Recipes'); await page.waitForTimeout(600)
   log.afterVisitingPlan = await pressed('Chicken')
   await navigatePrimaryTab(page, 'Plan')
-  await page.getByRole('button', { name: 'Next Week' }).click(); await page.waitForTimeout(300)
+  await page.getByRole('button', { name: 'Next Week' }).first().click(); await page.waitForTimeout(300)
   await navigatePrimaryTab(page, 'Recipes'); await page.waitForTimeout(500)
   log.recipesMentionsWeek = await main.evaluate((e) => /next week|this week|jan|dec/i.test((e as HTMLElement).innerText))
   await main.getByRole('button', { name: /Add Honey Mustard Salmon/ }).click(); await page.waitForTimeout(400)

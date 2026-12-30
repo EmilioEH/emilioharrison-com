@@ -1,4 +1,4 @@
-# Temporary: walks the planning flow on this scratch branch only. Never merged.
+# Temporary: pictures on this scratch branch only. Never merged.
 name: tmp-flow
 on:
   push:
@@ -6,7 +6,13 @@ on:
 permissions:
   contents: write
 jobs:
-  flow:
+  shots:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { out: flow, cmd: 'npx playwright test -c playwright.shots.config.ts --project=phone flow' }
+          - { out: chef, cmd: 'npx playwright test -c playwright.chef.config.ts' }
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -15,9 +21,10 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps webkit
-      - run: cd apps/meals && npx playwright test -c playwright.shots.config.ts --project=phone flow
+      - run: cd apps/meals && ${{ matrix.cmd }}
       - if: always()
         run: |
           git config user.name "Claude"; git config user.email "noreply@anthropic.com"
-          git add -f flow || true
-          git commit --no-verify -m "[CF-Pages-Skip] Temporary planning-flow pictures [skip ci]"; git pull -q --rebase -X theirs; git push || echo nothing
+          git add -f ${{ matrix.out }} || true
+          git commit --no-verify -m "[CF-Pages-Skip] Temporary ${{ matrix.out }} pictures [skip ci]"
+          for i in 1 2 3; do git pull -q --rebase -X theirs && git push && break; sleep 5; done
