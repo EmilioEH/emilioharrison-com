@@ -1,0 +1,8 @@
+#proto .sk SHORT 22 Clear
+#proto .sk CONTRAST 3.63 1½ lb
+#proto .sk CONTRAST 3.26 small potatoes
+#proto .sk CONTRAST 2.48 , halved
+#proto .sk CONTRAST 3.26 1
+#proto .sk CONTRAST 3.63 Set the oven to 425°F. Warm th
+#proto .sk CONTRAST 3.26 Garlic
+#proto .sk CONTRAST 2.48 2 cloves Salmon, 3 cloves Lemo
