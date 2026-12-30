@@ -1,20 +1,20 @@
 # Temporary: takes design screenshots on this scratch branch only. Never merged.
-name: tmp-meals-shots
+name: tmp-meals-shots2
 on:
   push:
-    branches: [claude/our-table-design-shots]
+    branches: [claude/our-table-design-shots2]
 permissions:
   contents: write
 jobs:
   shots:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - run: mkdir -p shots && google-chrome --headless=new --no-sandbox --hide-scrollbars --force-device-scale-factor=2 --window-size=860,900 --virtual-time-budget=6000 --screenshot=$PWD/shots/sketch.png file://$PWD/tmp-sketch/sketch.html
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: npx playwright install --with-deps webkit
       - run: cd apps/meals && npx playwright test -c playwright.shots.config.ts
       - if: always()
         run: |
