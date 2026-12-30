@@ -19,6 +19,8 @@ async function audit(page: Page, name: string) {
       const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent!.trim()).join('')
       const box = el.getBoundingClientRect()
       if (text && box.width > 2 && box.height > 2) {
+        const holder = el.closest('button, li, section')
+        if (holder && box.right > holder.getBoundingClientRect().right + 1) out.push(`CUT ${text.slice(0, 30)}`)
         const cs = getComputedStyle(el)
         if (parseFloat(cs.fontSize) < 15) out.push(`SMALL ${cs.fontSize} ${text.slice(0, 30)}`)
         let bg = [0, 0, 0, 0], p: HTMLElement | null = el
