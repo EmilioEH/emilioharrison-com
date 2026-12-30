@@ -62,6 +62,7 @@ export function createInitialTestHousehold(): HouseholdDoc {
 
 export function createInitialTestRecipes(): RecipeDoc[] {
   return [
+    ...designSampleRecipes(),
     {
       id: 'recipe-chicken',
       familyId: TEST_FAMILY_ID,
@@ -766,4 +767,68 @@ export function createMockBackend(): MealsBackend {
       emit(groceryListeners, key, next)
     },
   }
+}
+
+/* ---- Temporary sample library for design screenshots only. Never merged. ---- */
+function designSampleRecipes(): RecipeDoc[] {
+  const now = '2026-12-21T12:00:00.000Z'
+  const base = (id: string, title: string, protein: string, active: number, total: number, equipment: string[], tags: string[], photo: boolean) => ({
+    id: `s-${id}`, familyId: TEST_FAMILY_ID, createdBy: TEST_USER.id, title, protein,
+    ...(photo ? { images: [`/protected/meals/api/uploads/fixture-${id}.png`], thumbUrl: `/protected/meals/api/uploads/fixture-${id}.png` } : {}),
+    servings: 4, prepTime: active, cookTime: total - active, equipment, tags,
+    ingredients: [
+      { id: `${id}1`, name: 'olive oil', amount: '2 tbsp', quantity: 2, unit: 'tbsp', aisle: 'Pantry', original: '2 tbsp olive oil' },
+      { id: `${id}2`, name: 'garlic', amount: '3 cloves', quantity: 3, unit: 'clove', aisle: 'Produce', original: '3 cloves garlic' },
+    ],
+    steps: ['Cook everything until done.'], normalizationStatus: 'complete', normalizedAt: now, createdAt: now, updatedAt: now,
+  })
+  const ing = (name: string, amount: string, quantity: number, unit: string, aisle: string, prep?: string) => ({ name, amount, quantity, unit, aisle, ...(prep ? { prep } : {}) })
+  const veg = [
+    ing('yellow onion', '1', 1, 'piece', 'Produce', 'diced'), ing('carrots', '3', 3, 'piece', 'Produce', 'peeled and sliced'),
+    ing('celery', '2 stalks', 2, 'stalk', 'Produce', 'sliced'), ing('garlic', '3 cloves', 3, 'clove', 'Produce', 'minced'),
+    ing('fresh thyme', '1 tbsp', 1, 'tbsp', 'Produce', 'leaves only'), ing('frozen peas', '1 cup', 1, 'cup', 'Frozen'),
+  ]
+  const sauce = [
+    ing('unsalted butter', '5 tbsp', 5, 'tbsp', 'Dairy'), ing('all-purpose flour', '1/3 cup', 0.3333, 'cup', 'Pantry'),
+    ing('chicken broth', '2 cups', 2, 'cup', 'Pantry'), ing('heavy cream', '1/2 cup', 0.5, 'cup', 'Dairy'),
+    ing('kosher salt', '1 tsp', 1, 'tsp', 'Pantry'), ing('black pepper', '1/2 tsp', 0.5, 'tsp', 'Pantry'),
+  ]
+  const top = [ing('cooked chicken', '3 cups', 3, 'cup', 'Meat & Seafood', 'shredded'), ing('puff pastry', '1 sheet', 1, 'sheet', 'Frozen', 'thawed'), ing('egg', '1', 1, 'piece', 'Dairy', 'beaten')]
+  const st = (leadIn: string, t: string, techniqueNote?: string) => ({ leadIn, segments: parseStepMarkup(t), ...(techniqueNote ? { techniqueNote } : {}) })
+  const pie = {
+    ...base('pie', 'Sunday Chicken Pot Pie', 'Chicken', 35, 80, ['Dutch Oven', 'Sheet Pan'], ['Comfort', 'Kid-Friendly'], true),
+    subtitle: 'Puff pastry lid, thyme cream sauce', servings: 6,
+    ingredients: [...veg, ...sauce, ...top].map((i, n) => ({ id: `pie${n}`, ...i, original: `${i.amount} ${i.name}` })),
+    cookingLayout: {
+      activeMinutes: 35, totalMinutes: 80, servings: 6, equipment: ['Dutch Oven', 'Sheet Pan'], tags: ['Comfort', 'Kid-Friendly'], allergens: ['gluten', 'dairy', 'egg'],
+      ingredientGroups: [{ label: 'Vegetables', items: veg }, { label: 'Cream sauce', items: sauce }, { label: 'Filling & lid', items: top }],
+      stepPhases: [
+        { title: 'Soften the vegetables', steps: [
+          st('Heat the oven', 'Set the oven to 400°F and put a rack in the middle.'),
+          st('Start the base', 'Melt {{5 tbsp}} butter in the Dutch oven over medium heat. Add the onion, {{3}} carrots and {{2 stalks}} celery with {{1 tsp}} salt and cook until *soft but not browned*, about 8 minutes.'),
+          st('Add garlic and thyme', 'Stir in {{3 cloves}} garlic and {{1 tbsp}} thyme until *fragrant*, about 1 minute.')] },
+        { title: 'Make the sauce', steps: [
+          st('Cook the flour', 'Sprinkle in {{1/3 cup}} flour and stir until it *smells a little nutty*, about 2 minutes.', 'This takes away the raw flour taste.'),
+          st('Add the liquid', 'Pour in {{2 cups}} broth a little at a time, stirring. Add {{1/2 cup}} cream and simmer until it *coats the back of a spoon*, about 5 minutes.'),
+          st('Fold it together', 'Stir in {{3 cups}} chicken and {{1 cup}} peas. Taste and add {{1/2 tsp}} pepper.')] },
+        { title: 'Top & bake', steps: [
+          st('Add the lid', 'Lay {{1 sheet}} puff pastry over the pot, trim the edge and cut four small slits.'),
+          st('Bake', 'Brush with the beaten egg, set on the sheet pan and bake until *deep golden and bubbling at the edge*, 30 to 35 minutes.'),
+          st('Rest', 'Let it stand 10 minutes so the sauce thickens.')] },
+      ],
+    },
+  }
+  return [
+    pie,
+    base('tacos', 'Smoky Black Bean Tacos', 'Vegetarian', 20, 25, ['Skillet'], ['Weeknight', 'Quick'], true),
+    base('salmon', 'Honey Mustard Salmon', 'Fish', 10, 22, ['Sheet Pan'], ['Quick', 'Weeknight'], true),
+    base('ragu', 'Slow Beef Ragu with Pappardelle', 'Beef', 30, 210, ['Dutch Oven'], ['Sunday', 'Freezer'], true),
+    base('soup', 'Tomato Soup & Grilled Cheese', 'Vegetarian', 20, 40, ['Stock Pot', 'Skillet'], ['Comfort', 'Kid-Friendly'], true),
+    base('curry', 'Coconut Chickpea Curry', 'Vegetarian', 15, 35, ['Dutch Oven'], ['Quick', 'Leftovers'], true),
+    base('meatballs', 'Turkey Meatballs with Orzo', 'Turkey', 25, 45, ['Skillet', 'Mixing Bowl'], ['Kid-Friendly'], true),
+    base('shrimp', 'Garlic Butter Shrimp Rice Bowls', 'Seafood', 20, 30, ['Skillet', 'Rice Cooker'], ['Quick'], true),
+    base('chili', "Nana's White Bean Chili", 'Chicken', 20, 60, ['Stock Pot'], ['Freezer', 'Leftovers'], false),
+    base('pancakes', 'Saturday Buttermilk Pancakes', 'Vegetarian', 20, 20, ['Griddle', 'Mixing Bowl'], ['Breakfast'], true),
+    base('stirfry', 'Pork & Green Bean Stir-Fry', 'Pork', 20, 25, ['Wok'], ['Weeknight'], true),
+  ] as unknown as RecipeDoc[]
 }
