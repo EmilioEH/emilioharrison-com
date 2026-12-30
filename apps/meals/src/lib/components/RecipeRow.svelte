@@ -1,7 +1,9 @@
 <script lang="ts">
   import { base } from '$app/paths'
   import type { RecipeIndexEntry } from '@emilio/culinary'
-  import { formatMinutesLabel, sanitizeImageUrl } from '$lib/recipes/recipe-view-model'
+  import { listFormatStatus } from '$lib/recipes/format-status'
+  import { photos } from '$lib/recipes/photos.svelte'
+  import { formatMinutesLabel } from '$lib/recipes/recipe-view-model'
   import Icon from './Icon.svelte'
 
   interface Props {
@@ -26,16 +28,14 @@
     ontoggle,
   }: Props = $props()
 
-  const photo = $derived(sanitizeImageUrl(entry.thumbUrl ?? entry.imageUrl))
+  const photo = $derived(photos.pick(entry.thumbUrl, entry.imageUrl))
   const time = $derived.by(() => {
     const handsOn = formatMinutesLabel(entry.activeMinutes)
     if (handsOn) return `${handsOn} hands-on`
     const total = formatMinutesLabel(entry.totalMinutes)
     return total ? `${total} in all` : ''
   })
-  const formatting = $derived(
-    entry.normalizationStatus === 'pending' || entry.normalizationStatus === 'processing',
-  )
+  const formatStatus = $derived(listFormatStatus(entry))
 </script>
 
 <article class="flex items-center gap-3 border-b border-gold py-[11px]">
@@ -52,6 +52,7 @@
         loading="lazy"
         decoding="async"
         class="h-[60px] w-[60px] shrink-0 rounded-xl bg-soft object-cover"
+        onerror={() => photos.markFailed(photo)}
       />
     {/if}
     <div class="min-w-0 flex-1">
@@ -61,8 +62,10 @@
           >{time || (entry.protein ? '' : 'No time saved')}</span
         >
       </p>
-      {#if formatting}
-        <p class="text-[15.5px] leading-snug text-muted">Being put in your format…</p>
+      {#if formatStatus}
+        <p class="text-[15.5px] leading-snug text-muted">
+          {formatStatus === 'formatting' ? 'Being put in your format…' : 'Not in your format yet'}
+        </p>
       {/if}
       {#if avoided.length > 0}
         <p class="mt-1 inline-block rounded-lg bg-warn px-2 py-0.5 text-[15px] font-semibold leading-snug text-ink">

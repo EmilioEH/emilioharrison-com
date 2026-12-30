@@ -71,6 +71,18 @@ for (const [size, [width, height]] of Object.entries(SIZES)) {
         await page.goto(`${MEALS_BASE}/recipes/recipe-legacy`)
         await page.getByRole('heading', { level: 1 }).waitFor(); await shot(page, 'legacy-full', true); await audit(page, `${n}-legacy`)
       })
+      test('nophotos', async ({ page }) => {
+        await authenticateTestMember(page.context())
+        await page.addInitScript(() => { (globalThis as any).__demo = true })
+        await page.route('**/api/uploads/**', (r) => r.fulfill({ status: 500, body: 'no' }))
+        page.setDefaultTimeout(8000)
+        await page.goto(`${MEALS_BASE}/`); await page.getByRole('heading', { name: 'Recipes', level: 1 }).first().waitFor()
+        await page.getByRole('status').filter({ hasText: /\d+ recipes/ }).first().waitFor()
+        await page.waitForTimeout(600); await shot(page, 'nophoto-recipes')
+        await page.goto(`${MEALS_BASE}/recipes/recipe-chicken`); await page.getByRole('heading', { level: 1 }).waitFor()
+        await page.waitForTimeout(600); await shot(page, 'nophoto-recipe')
+        await page.getByRole('link', { name: 'Edit', exact: true }).click(); await page.waitForTimeout(600); await shot(page, 'nophoto-edit')
+      })
       test('screens', async ({ page }) => {
         test.setTimeout(150_000)
         await authenticateTestMember(page.context())
