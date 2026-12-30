@@ -18,9 +18,9 @@
   import { peopleText } from '$lib/recipes/people'
   import {
     formatMinutesLabel,
-    sanitizeImageUrl,
     toRenderableRecipe,
   } from '$lib/recipes/recipe-view-model'
+  import { photos } from '$lib/recipes/photos.svelte'
   import { weekDates, weekLabel } from '$lib/recipes/week-label'
   import { householdStore } from '$lib/stores/household.svelte'
   import { recipeIndexStore } from '$lib/stores/recipe-index.svelte'
@@ -82,7 +82,7 @@
         return {
           meal,
           title: entry?.title ?? 'Recipe',
-          photo: sanitizeImageUrl(entry?.thumbUrl ?? entry?.imageUrl),
+          photo: photos.pick(entry?.thumbUrl, entry?.imageUrl),
           note: [handsOn && `${handsOn} hands-on`, amountText(meal)].filter(Boolean),
           day: DAYS.find((day) => day.key === meal.day),
           avoided:
@@ -123,6 +123,7 @@
           loading="lazy"
           decoding="async"
           class="h-[60px] w-[60px] shrink-0 rounded-xl bg-soft object-cover"
+          onerror={() => photos.markFailed(dinner.photo)}
         />
       {/if}
       <span class="min-w-0 flex-1">

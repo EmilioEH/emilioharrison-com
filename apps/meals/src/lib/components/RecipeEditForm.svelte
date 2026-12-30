@@ -10,6 +10,7 @@
     type EditIngredientGroupInput,
     type EditStepInput,
   } from '$lib/recipes/recipe-mutations'
+  import { photos } from '$lib/recipes/photos.svelte'
   import { sanitizeImageUrl } from '$lib/recipes/recipe-view-model'
   import { stepToText, textToStep } from '$lib/recipes/step-text'
   import { authStore } from '$lib/stores/auth.svelte'
@@ -393,11 +394,16 @@
         <div>
           <p class="field-label">Photo</p>
           <div class="flex flex-wrap items-center gap-3">
-            {#if currentPhotoPreview}
+            {#if currentPhotoPreview && !photos.pick(currentPhotoPreview)}
+              <p class="w-full text-[16px] leading-snug text-muted">
+                This recipe has a photo, but it can't be shown right now.
+              </p>
+            {:else if currentPhotoPreview}
               <img
                 src={currentPhotoPreview}
                 alt=""
                 class="h-[84px] w-[112px] rounded-xl bg-soft object-cover"
+                onerror={() => photos.markFailed(currentPhotoPreview)}
               />
             {/if}
             <label

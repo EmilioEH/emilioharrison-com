@@ -4,9 +4,11 @@
     images: string[]
     index?: number
     title: string
+    /** Called with the address of a photo that couldn't be loaded. */
+    onfail?: (url: string) => void
   }
 
-  let { open = $bindable(false), images, index = $bindable(0), title }: Props = $props()
+  let { open = $bindable(false), images, index = $bindable(0), title, onfail }: Props = $props()
 
   const SWIPE_MIN_PX = 50
   const MAX_ZOOM = 4
@@ -394,6 +396,7 @@
           src={currentSrc}
           alt={hasMultiple ? `${title} — photo ${currentIndex + 1} of ${images.length}` : title}
           draggable="false"
+          onerror={() => currentSrc && onfail?.(currentSrc)}
           class="max-h-[100dvh] max-w-[100dvw] select-none object-contain shadow-2xl"
           style="transform: translate({offsetX}px, {offsetY}px) scale({scale}); cursor: {scale > 1 ? (isDragging ? 'grabbing' : 'grab') : 'zoom-in'}; transition: {isDragging ? 'none' : 'transform 140ms ease-out'};"
         />
