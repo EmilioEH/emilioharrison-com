@@ -14,6 +14,7 @@ import {
   type RecipeIndexEntry,
   type WeeklyPlanDoc,
 } from '@emilio/culinary'
+import { demoRecipes } from './demo'
 import { readReviews, withVerdict, type Verdict } from '$lib/recipes/family-verdict'
 import type {
   GroceryPatch,
@@ -179,6 +180,7 @@ function createPotPieRecipe(): RecipeDoc {
 
 export function createInitialTestRecipes(): RecipeDoc[] {
   return [
+    ...((globalThis as { __demo?: boolean }).__demo ? demoRecipes() : []),
     {
       id: 'recipe-chicken',
       familyId: TEST_FAMILY_ID,

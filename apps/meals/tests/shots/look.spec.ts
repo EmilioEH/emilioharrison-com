@@ -15,7 +15,7 @@ async function audit(page: Page, name: string) {
     const rgba = (s: string) => { canvas.clearRect(0, 0, 1, 1); canvas.fillStyle = s; canvas.fillRect(0, 0, 1, 1); return [...canvas.getImageData(0, 0, 1, 1).data] }
     const out: string[] = []
     if (document.documentElement.scrollWidth > innerWidth) out.push(`OVERFLOW ${document.documentElement.scrollWidth}>${innerWidth}`)
-    for (const el of document.querySelectorAll<HTMLElement>('main *, header *, nav *')) {
+    for (const el of document.querySelectorAll<HTMLElement>('main *, header *, nav *, dialog[open] *')) {
       const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent!.trim()).join('')
       const box = el.getBoundingClientRect()
       if (text && box.width > 2 && box.height > 2) {
@@ -71,11 +71,42 @@ for (const [size, [width, height]] of Object.entries(SIZES)) {
         await page.goto(`${MEALS_BASE}/recipes/recipe-legacy`)
         await page.getByRole('heading', { level: 1 }).waitFor(); await shot(page, 'legacy-full', true); await audit(page, `${n}-legacy`)
       })
-      test('others', async ({ page }) => {
+      test('screens', async ({ page }) => {
+        test.setTimeout(150_000)
         await authenticateTestMember(page.context())
-        for (const [name, path] of [['recipes', '/'], ['plan', '/plan'], ['shop', '/shop']]) {
-          await page.goto(`${MEALS_BASE}${path}`); await page.getByRole('heading', { level: 1 }).first().waitFor(); await page.waitForTimeout(300); await shot(page, name)
+        await page.addInitScript(() => { (globalThis as any).__demo = true })
+        await page.route('**/api/uploads/**', (r) => { const m = /demo-(\w+)\.png/.exec(r.request().url()); return r.fulfill({ path: `tests/shots/${m ? `demo-${m[1]}` : 'a'}.jpg` }) })
+        const snap = async (name: string, full = false) => { await page.waitForTimeout(250); await shot(page, name, full); await audit(page, `${n}-${name}`) }
+        const btn = (name: string | RegExp) => page.getByRole('button', { name })
+        const tab = (name: string) => page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name, exact: true }).click()
+        const h1 = (name: string) => page.getByRole('heading', { name, level: 1 }).first().waitFor()
+        await page.goto(`${MEALS_BASE}/`); await h1('Recipes'); await page.getByText(/\d+ recipes/).waitFor()
+        await page.evaluate(() => document.fonts.ready)
+        await snap('recipes-start')
+        await btn(/Change the week/).click(); await snap('week'); await btn(/^Next week/).click()
+        for (const t of ['Honey Mustard Salmon', 'Skillet Lemon Herb Chicken with Potatoes and Olives', 'Coconut Chickpea Curry']) await btn(`Add ${t} to next week`).click()
+        const quick = page.getByRole('group', { name: 'Quick filters' })
+        await quick.getByRole('button', { name: '20 min or less' }).click(); await quick.getByRole('button', { name: /^Chicken/ }).click(); await quick.getByRole('button', { name: /^Fish/ }).click()
+        await snap('recipes'); await snap('recipes-full', true)
+        await btn(/^Filters$/).click(); await snap('filters'); await btn(/^Show \d/).click(); await snap('recipes-after')
+        await btn(/^Clear$/).click(); await page.locator('#recipe-search').fill('okra'); await snap('nomatch'); await btn('Clear the search').last().click()
+        await btn('Add recipe').click(); await snap('add'); await btn('Paste it').click(); await snap('add-paste'); await btn('Type it').click(); await btn('Times and other').click(); await snap('add-type')
+        await page.keyboard.press('Escape')
+        await tab('Plan'); await h1('Plan'); await btn(/^Honey Mustard Salmon: any/).click(); await snap('dinner'); await btn('Monday').click(); await btn('Cook for one more').click(); await snap('dinner-set'); await btn('Done').click()
+        await btn(/^Skillet Lemon.*: any/).click(); await btn('Wednesday').click(); await btn('Done').click(); await snap('plan')
+        await tab('Shop'); await h1('Shop'); await page.getByRole('region', { name: 'Produce' }).waitFor(); await page.getByRole('region', { name: 'Produce' }).getByRole('button').first().click(); await snap('shop'); await snap('shop-full', true)
+        await btn('Add an item').click(); await snap('add-item'); await page.locator('#item-name').fill('paper towels'); await btn('Add to the list').click(); await snap('add-item-done'); await btn('Done').click()
+        if (await btn(/Check the pantry first/).count()) {
+          await btn(/Check the pantry first/).click(); await btn('Have it').first().click(); await btn('Need it').nth(1).click(); await snap('pantry'); await btn(/Have the rest/).click(); await snap('pantry-done'); await btn('Back to the list').click(); await snap('shop-after', true)
         }
+        await btn('Settings').click(); await snap('settings'); await page.locator('dialog[open]').evaluate((d) => { for (const e of [d, ...d.querySelectorAll('*')]) if (e.scrollHeight > e.clientHeight + 40 && getComputedStyle(e).overflowY !== 'visible') e.scrollTop = 700 }); await snap('settings-mid'); await btn('Close').first().click()
+        await tab('Recipes'); await page.getByRole('link', { name: /Nana’s/ }).click(); await h1('Nana’s White Bean Chili'); await page.getByRole('link', { name: 'Edit', exact: true }).click(); await page.locator('#edit-title').waitFor(); await snap('edit')
+        await btn(/^Ingredients/).click(); await snap('edit-ingredients'); await btn(/^Instructions/).click(); await snap('edit-steps')
+        await page.getByRole('link', { name: 'Cancel' }).click(); await page.goto(`${MEALS_BASE}/plan`); await h1('Plan'); await snap('plan-empty'); await tab('Shop'); await h1('Shop'); await snap('shop-empty')
+      })
+      test('sign in', async ({ page }) => {
+        await page.goto(`${MEALS_BASE}/`); await page.getByRole('button', { name: /Sign in/ }).waitFor(); await page.waitForTimeout(400)
+        await shot(page, 'signin'); await audit(page, `${n}-signin`)
       })
     })
   }
