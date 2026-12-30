@@ -50,3 +50,19 @@ test('tap through', async ({ page }) => {
   await tap('Clear filters'); await expect(p.getByText('8 recipes')).toBeVisible()
   writeFileSync(`${OUT}/tap.txt`, [...errs, ...new Set(notes)].join('\n')); expect(errs).toEqual([])
 })
+
+test('page layout', async ({ page }) => {
+  const errs: string[] = [], out: string[] = []; page.on('pageerror', (e) => errs.push(String(e)))
+  for (const w of [360, 390, 820, 1200]) for (const scheme of ['light', 'dark'] as const) {
+    if (scheme === 'dark' && w !== 390) continue
+    await page.setViewportSize({ width: w, height: 844 }); await page.emulateMedia({ colorScheme: scheme })
+    await page.goto('file://' + resolve('tests/sketch/page.html')); await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(400)
+    out.push(w + ' ' + JSON.stringify(await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth, document.documentElement.scrollHeight])))
+    await page.evaluate(() => document.querySelectorAll('img').forEach((i) => i.loading = 'eager')); await page.waitForTimeout(400)
+    await page.screenshot({ path: `${OUT}/page-${w}-${scheme}.jpg`, type: 'jpeg', quality: 60, fullPage: true, scale: 'css' })
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.locator('[data-z]').nth(1).click(); await expect(page.locator('#zoom')).toBeVisible(); await page.waitForTimeout(300); await page.screenshot({ path: `${OUT}/zoom.jpg`, type: 'jpeg', scale: 'css' })
+  await page.locator('#zoom img').click(); await expect(page.locator('#zoom')).toBeHidden()
+  writeFileSync(`${OUT}/page.txt`, [...errs, ...out].join('\n')); expect(errs).toEqual([])
+})
