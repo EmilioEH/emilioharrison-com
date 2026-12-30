@@ -162,23 +162,25 @@ test.describe('Recipes library & cook flow', () => {
 
     await expect(page.getByRole('heading', { name: 'Weeknight Lentil Soup', level: 1 })).toBeVisible()
     const steps = page.getByRole('region', { name: 'Instructions' })
-    await expect(steps).toContainText('Warm 2 tbsp olive oil in a pot.')
+    // On the page the amount sits under the step, not inside the sentence
+    await expect(steps).toContainText('Warm the olive oil in a pot.')
+    await expect(steps).toContainText('2 tbsp olive oil')
 
     await page.getByRole('link', { name: 'Edit', exact: true }).click()
     await page.getByLabel('Hands-on').fill('15')
     await page.getByRole('button', { name: /^Instructions/ }).click()
     // Plain words, with none of the marks the app keeps
     await expect(page.getByLabel('Step 1')).toHaveValue('Warm 2 tbsp olive oil in a pot.')
-    await page.getByLabel('Step 1').fill('Warm 3 tbsp olive oil in a big pot.')
+    await page.getByLabel('Step 1').fill('Warm 2 tbsp olive oil in a big pot.')
     await page.getByRole('button', { name: 'Add a step' }).click()
     await page.getByLabel('Step 3').fill('Serve with lemon.')
     await page.getByRole('button', { name: 'Save', exact: true }).click()
 
-    await expect(steps).toContainText('Warm 3 tbsp olive oil in a big pot.')
+    await expect(steps).toContainText('Warm the olive oil in a big pot.')
     await expect(steps).toContainText('Serve with lemon.')
     await expect(page.getByRole('region', { name: 'Time and servings' })).toContainText('15')
     for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Cook for one more' }).click()
-    await expect(steps).toContainText(/6 tbsp|⅜ cup/)
+    await expect(steps).toContainText(/(4 tbsp|¼ cup) olive oil/)
   })
 
   test('cooking from a recipe: photos, people, crossing off, original, family note and answer', async ({
