@@ -4,7 +4,7 @@
 [WebServer]       2 │   "extends": "./.svelte-kit/tsconfig.json",
 [WebServer]         ╵              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 [WebServer] 
-[WebServer] [33m10:22:37 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] [33m10:26:53 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
 [WebServer] https://svelte.dev/e/const_tag_deprecated[39m
 [WebServer] 46: 
 [WebServer] 47: {#if constructors[1]}
@@ -12,7 +12,7 @@
 [WebServer]                                           ^
 [WebServer] 49:               <!-- svelte-ignore binding_property_non_reactive -->
 [WebServer] 50:               <Pyramid_0 bind:this={components[0]} data={data_0} {form} params={page.params}>
-[WebServer] [33m10:22:37 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] [33m10:26:53 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
 [WebServer] https://svelte.dev/e/const_tag_deprecated[39m
 [WebServer] 54: 
 [WebServer] 55: {:else}
@@ -23,7 +23,7 @@
 [WebServer] Browserslist: browsers data (caniuse-lite) is 12 months old. Please run:
 [WebServer]   npx update-browserslist-db@latest
 [WebServer]   Why you should do it regularly: https://github.com/browserslist/update-db#readme
-[WebServer] [33m10:22:40 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] [33m10:26:56 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
 [WebServer] https://svelte.dev/e/const_tag_deprecated[39m
 [WebServer] 46: 
 [WebServer] 47: {#if constructors[1]}
@@ -31,7 +31,7 @@
 [WebServer]                                           ^
 [WebServer] 49:               <!-- svelte-ignore binding_property_non_reactive -->
 [WebServer] 50:               <Pyramid_0 bind:this={components[0]} data={data_0} {form} params={page.params}>
-[WebServer] [33m10:22:40 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] [33m10:26:56 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
 [WebServer] https://svelte.dev/e/const_tag_deprecated[39m
 [WebServer] 54: 
 [WebServer] 55: {:else}
@@ -52,17 +52,17 @@
 
 Running 12 tests using 2 workers
 
-  ✓   2 [shots] › tests/shots/look.spec.ts:74:7 › phone light › others (2.2s)
-  ✓   1 [shots] › tests/shots/look.spec.ts:49:7 › phone light › recipe (4.3s)
-  ✓   3 [shots] › tests/shots/look.spec.ts:49:7 › phone dark › recipe (3.7s)
-  ✓   4 [shots] › tests/shots/look.spec.ts:74:7 › phone dark › others (1.8s)
+  ✓   2 [shots] › tests/shots/look.spec.ts:74:7 › phone light › others (5.4s)
+  ✓   1 [shots] › tests/shots/look.spec.ts:49:7 › phone light › recipe (7.7s)
+  ✓   3 [shots] › tests/shots/look.spec.ts:49:7 › phone dark › recipe (4.0s)
+  ✓   4 [shots] › tests/shots/look.spec.ts:74:7 › phone dark › others (1.9s)
   ✓   6 [shots] › tests/shots/look.spec.ts:74:7 › small light › others (1.7s)
-  ✓   5 [shots] › tests/shots/look.spec.ts:49:7 › small light › recipe (3.7s)
+  ✓   5 [shots] › tests/shots/look.spec.ts:49:7 › small light › recipe (3.6s)
   ✓   8 [shots] › tests/shots/look.spec.ts:74:7 › fold light › others (1.9s)
-  ✓   7 [shots] › tests/shots/look.spec.ts:49:7 › fold light › recipe (4.2s)
-  ✓  10 [shots] › tests/shots/look.spec.ts:74:7 › fold dark › others (1.8s)
-  ✓   9 [shots] › tests/shots/look.spec.ts:49:7 › fold dark › recipe (4.4s)
-  ✓  12 [shots] › tests/shots/look.spec.ts:74:7 › tablet light › others (2.0s)
-  ✓  11 [shots] › tests/shots/look.spec.ts:49:7 › tablet light › recipe (4.6s)
+  ✓   7 [shots] › tests/shots/look.spec.ts:49:7 › fold light › recipe (4.3s)
+  ✓  10 [shots] › tests/shots/look.spec.ts:74:7 › fold dark › others (1.9s)
+  ✓   9 [shots] › tests/shots/look.spec.ts:49:7 › fold dark › recipe (4.7s)
+  ✓  12 [shots] › tests/shots/look.spec.ts:74:7 › tablet light › others (2.2s)
+  ✓  11 [shots] › tests/shots/look.spec.ts:49:7 › tablet light › recipe (5.1s)
 
-  12 passed (28.7s)
+  12 passed (34.0s)
