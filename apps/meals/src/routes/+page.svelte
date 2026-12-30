@@ -1,11 +1,13 @@
 <script lang="ts">
   import {
+    canCheckDiet,
     matchDietaryExclusions,
     matchesProteinFilter,
     sortProteinOptions,
     type RecipeIndexEntry,
   } from '@emilio/culinary'
   import CaptureDialog from '$lib/components/CaptureDialog.svelte'
+  import DietNote from '$lib/components/DietNote.svelte'
   import RecipeCard from '$lib/components/RecipeCard.svelte'
   import { groceryListStore } from '$lib/stores/grocery-list.svelte'
   import { householdStore } from '$lib/stores/household.svelte'
@@ -69,6 +71,7 @@
   interface EvaluatedEntry {
     entry: RecipeIndexEntry
     matchedExclusions: string[]
+    dietUnchecked: boolean
   }
 
   const evaluatedEntries = $derived.by<EvaluatedEntry[]>(() => {
@@ -79,6 +82,7 @@
         exclusions.length > 0
           ? matchDietaryExclusions(entry.ingredientNames, entry.tags, exclusions, entry.allergens)
           : [],
+      dietUnchecked: exclusions.length > 0 && !canCheckDiet(entry.ingredientNames),
     }))
   })
 
@@ -408,12 +412,14 @@
       </button>
     </section>
   {:else}
+    <DietNote />
     <div class="space-y-2.5">
-      {#each filteredEntries as { entry, matchedExclusions } (entry.id)}
+      {#each filteredEntries as { entry, matchedExclusions, dietUnchecked } (entry.id)}
         <RecipeCard
           {entry}
           inPlan={plannedRecipeIds.has(entry.id)}
           {matchedExclusions}
+          {dietUnchecked}
           planBusy={busyRecipeId === entry.id}
           onTogglePlan={handleTogglePlan}
         />

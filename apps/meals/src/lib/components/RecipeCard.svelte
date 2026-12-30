@@ -7,6 +7,8 @@
     entry: RecipeIndexEntry
     inPlan: boolean
     matchedExclusions?: string[]
+    /** Diet rules are on, but this recipe has no ingredients to look at. */
+    dietUnchecked?: boolean
     planBusy?: boolean
     onTogglePlan: (recipeId: string) => void | Promise<void>
   }
@@ -15,6 +17,7 @@
     entry,
     inPlan,
     matchedExclusions = [],
+    dietUnchecked = false,
     planBusy = false,
     onTogglePlan,
   }: Props = $props()
@@ -116,6 +119,14 @@
               <path d="M12 17h.01" />
             </svg>
             <span>Contains {matchedExclusions.join(', ')}</span>
+          </span>
+        </div>
+      {:else if dietUnchecked}
+        <div class="pt-0.5">
+          <span
+            class="inline-flex items-center rounded-full border border-gold bg-canvas px-2.5 py-0.5 text-[11px] font-medium text-muted"
+          >
+            Not checked: no ingredients yet
           </span>
         </div>
       {/if}

@@ -2,7 +2,12 @@
   import { untrack } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import { base } from '$app/paths'
-  import { formatQuantity, matchDietaryExclusions, type RecipeDoc } from '@emilio/culinary'
+  import {
+    canCheckDiet,
+    formatQuantity,
+    matchDietaryExclusions,
+    type RecipeDoc,
+  } from '@emilio/culinary'
   import { isTestModeActive, type RecipeDataDoc } from '$lib/firebase/client'
   import {
     requestServerNormalization,
@@ -14,6 +19,7 @@
   import { groceryListStore } from '$lib/stores/grocery-list.svelte'
   import { householdStore } from '$lib/stores/household.svelte'
   import { weeklyPlanStore } from '$lib/stores/weekly-plan.svelte'
+  import DietNote from './DietNote.svelte'
   import OriginalTextDrawer from './OriginalTextDrawer.svelte'
   import PhotoLightbox from './PhotoLightbox.svelte'
 
@@ -497,9 +503,14 @@
 
       {#if matchedExclusions.length > 0}
         <p class="inline-flex items-center gap-1.5 rounded-full border border-copper-soft bg-copper-tint px-3 py-1 text-xs font-medium text-copper">
-          <span>Household exclusion match: {matchedExclusions.join(', ')}</span>
+          <span>Contains {matchedExclusions.join(', ')}</span>
+        </p>
+      {:else if householdStore.dietaryExclusions.length > 0 && !canCheckDiet(view.ingredientNames)}
+        <p class="inline-flex items-center rounded-full border border-gold bg-canvas px-3 py-1 text-xs font-medium text-muted">
+          Not checked: no ingredients yet
         </p>
       {/if}
+      <DietNote />
     </div>
 
     <!-- Scannable Spec Bar -->

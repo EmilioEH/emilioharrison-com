@@ -38,7 +38,7 @@ export { scaleIngredient, servingsFactor, roundQuantity } from './servings-scale
 
 export { DEFAULT_AISLE_ORDER, classifyAisle } from './aisles'
 export { DEFAULT_PANTRY_STAPLES, isPantryStapleItem } from './pantry-staples'
-export { DIETARY_CATEGORIES, matchDietaryExclusions } from './dietary-exclusions'
+export { DIETARY_CATEGORIES, canCheckDiet, matchDietaryExclusions } from './dietary-exclusions'
 export {
   PROTEIN_OPTIONS,
   normalizeProtein,

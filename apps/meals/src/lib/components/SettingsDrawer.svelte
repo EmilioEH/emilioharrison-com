@@ -324,7 +324,8 @@
           Dietary Exclusions
         </h2>
         <p class="mt-0.5 text-xs text-muted">
-          Recipes containing these ingredients are gently flagged when browsing.
+          Recipes that list these foods get a label. Labels can miss foods, so if anyone has an allergy,
+          always check the ingredients.
         </p>
       </div>
 
