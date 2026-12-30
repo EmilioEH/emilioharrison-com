@@ -1,0 +1,14 @@
+{
+ "firstCardY": 201,
+ "cardsAfterTwoPills": 4,
+ "cardsAfterBack": 12,
+ "kidCards": 3,
+ "kidCardsAfterBack": 3,
+ "recipe": {
+  "firstIngredientY": 899,
+  "firstStepY": 1761,
+  "stepSize": "16px",
+  "nameSize": "16px",
+  "pageHeight": 2841
+ }
+}
