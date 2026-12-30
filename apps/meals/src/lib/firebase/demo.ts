@@ -1,6 +1,8 @@
-import { classifyAisle, parseStepMarkup, withMeasuredIngredients, type RecipeDoc } from '@emilio/culinary'
+import { parseStepMarkup, withMeasuredIngredients, type RecipeDoc } from '@emilio/culinary'
 import { markStep } from '$lib/recipes/step-text'
 import data from './demo.json'
+
+const AISLES: Record<string, string> = { P: 'Produce', M: 'Meat & Seafood', D: 'Dairy & Eggs', K: 'Pantry' }
 
 const MORE: Record<string, { serves: number; total: number; pans: string[]; tags: string[] }> = {
   'Honey Mustard Salmon': { serves: 4, total: 25, pans: ['Sheet Pan'], tags: ['Weeknight', 'Kid-Friendly'] },
@@ -17,9 +19,9 @@ const MORE: Record<string, { serves: number; total: number; pans: string[]; tags
 export function demoRecipes(): RecipeDoc[] {
   return data.map((r, index) => {
     const more = MORE[r.n]
-    const items = r.g.map(([amount, name, prep]) => {
+    const items = r.g.map(([amount, name, prep, aisle]) => {
       const [measured] = withMeasuredIngredients([{ name, amount, ...(prep ? { prep } : {}) }])
-      return { ...measured, aisle: classifyAisle(name) }
+      return { ...measured, aisle: AISLES[aisle] }
     })
     const steps = r.p.map(([text]) => String(text))
     const at = new Date(Date.UTC(2026, 11, 29) - index * 86400000).toISOString()
