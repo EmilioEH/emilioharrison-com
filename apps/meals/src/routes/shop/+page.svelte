@@ -11,6 +11,7 @@
   import PantrySweepDialog from '$lib/components/PantrySweepDialog.svelte'
   import { getMealsBackend, type Unsubscribe } from '$lib/firebase/client'
   import {
+    findMealsNotOnList,
     formatGrocerySources,
     formatWeekRange,
     getWeekRelativeLabel,
@@ -20,6 +21,7 @@
   import { authStore } from '$lib/stores/auth.svelte'
   import { groceryListStore } from '$lib/stores/grocery-list.svelte'
   import { householdStore } from '$lib/stores/household.svelte'
+  import { recipeIndexStore } from '$lib/stores/recipe-index.svelte'
   import { getMondayIso, weeklyPlanStore } from '$lib/stores/weekly-plan.svelte'
 
   const todayMonday = getMondayIso()
@@ -209,6 +211,14 @@
       (doc) =>
         doc.normalizationStatus === 'pending' || doc.normalizationStatus === 'processing',
     ).length,
+  )
+
+  const mealsNotOnList = $derived(
+    findMealsNotOnList(weeklyPlanStore.meals, loadedRecipes, resolvedRecipeIds).map((meal) => ({
+      ...meal,
+      title:
+        meal.title || recipeIndexStore.entriesById[meal.recipeId]?.title || 'One planned recipe',
+    })),
   )
 
   const unreviewedStaples = $derived<GroceryItem[]>(
@@ -517,6 +527,39 @@
         </button>
       {/if}
     </div>
+  {/if}
+
+  {#if mealsNotOnList.length > 0}
+    <section
+      aria-label="Recipes not on this list"
+      class="rounded-2xl border border-copper-soft bg-copper-tint px-4 py-3"
+    >
+      <h2 class="font-serif text-lg font-semibold text-heading">Not on this list yet</h2>
+      <ul class="mt-1 space-y-1 text-sm text-ink">
+        {#each mealsNotOnList as meal (meal.recipeId)}
+          <li>
+            {#if meal.reason === 'not-found'}
+              <strong class="font-semibold">{meal.title}</strong> can't be found, so its food isn't here.
+              <a href="{base}/plan" class="inline-block py-2 font-semibold text-copper underline underline-offset-4">
+                Open Plan
+              </a>
+            {:else if meal.reason === 'formatting'}
+              <strong class="font-semibold">{meal.title}</strong> is still being formatted. Its food will be
+              added when that's done.
+            {:else}
+              <strong class="font-semibold">{meal.title}</strong> has no ingredients saved, so its food isn't
+              here.
+              <a
+                href="{base}/recipes/{meal.recipeId}"
+                class="inline-block py-2 font-semibold text-copper underline underline-offset-4"
+              >
+                Open recipe
+              </a>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    </section>
   {/if}
 
   <!-- 30-Second Pantry Sweep Callout -->

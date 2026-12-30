@@ -423,6 +423,30 @@ describe('runNormalizationForDoc', () => {
     expect(fakeLogAiError).not.toHaveBeenCalled()
   })
 
+  it('gives the AI only the edited recipe when a person has rewritten it', async () => {
+    const edited = [{ name: 'honey', amount: '1 cup' }]
+    const deps = normalizationDeps({
+      store: fakeStore({
+        claimRecipeNormalization: vi.fn(async () => ({
+          id: 'r1',
+          title: 'Cookies',
+          sourceText: '1 cup sugar',
+          ingredients: edited,
+          steps: ['Mix.'],
+          cookingLayout: makeCookingLayout({
+            ingredientGroups: [{ label: 'Ingredients', items: edited }],
+          }),
+        })),
+      }),
+    })
+
+    await runNormalizationForDoc(deps, 'r1')
+
+    const input = (deps.normalizeRecipe as ReturnType<typeof vi.fn>).mock.calls[0][1]
+    expect(input).not.toHaveProperty('sourceText')
+    expect(input.ingredients).toEqual(edited)
+  })
+
   it('skips already-claimed doc when claimRecipeNormalization returns null', async () => {
     const deps = normalizationDeps({
       store: fakeStore({ claimRecipeNormalization: vi.fn(async () => null) }),

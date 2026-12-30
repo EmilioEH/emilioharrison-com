@@ -38,7 +38,7 @@ export { scaleIngredient, servingsFactor, roundQuantity } from './servings-scale
 
 export { DEFAULT_AISLE_ORDER, classifyAisle } from './aisles'
 export { DEFAULT_PANTRY_STAPLES, isPantryStapleItem } from './pantry-staples'
-export { DIETARY_CATEGORIES, matchDietaryExclusions } from './dietary-exclusions'
+export { DIETARY_CATEGORIES, canCheckDiet, matchDietaryExclusions } from './dietary-exclusions'
 export {
   PROTEIN_OPTIONS,
   normalizeProtein,
@@ -52,6 +52,7 @@ export {
   formatStepMarkup,
   scaleStepSegments,
 } from './cooking-layout'
+export { usableGroceryItems } from './grocery-items'
 export { consolidateGroceryList, mergeGroceryItemsByKey } from './consolidate-grocery'
 export {
   computeGroceryPlanSignature,
@@ -66,4 +67,5 @@ export {
 } from './smart-grocery-core'
 export { GEMINI_TEXT_MODEL, createGeminiClient, normalizeRecipeCore } from './normalize-recipe-core'
 export { buildRecipeIndexEntry } from './recipe-index'
+export { isLayoutWrittenByPerson, recipeContentFingerprint } from './recipe-content'
 export { assertSafeExternalUrl } from './url-safety'

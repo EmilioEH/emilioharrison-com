@@ -3,8 +3,12 @@ import {
   getMealsBackend,
   isValidWeekId,
   type MealsBackend,
+  type PlanChange,
   type Unsubscribe,
 } from '$lib/firebase/client'
+
+const PLAN_UNREACHABLE_MESSAGE =
+  "Can't reach your meal plan yet. It will show up here as soon as there's a signal."
 
 /** Returns the local-calendar Monday ISO date (`YYYY-MM-DD`) for the given date. */
 export function getMondayIso(date: Date = new Date()): string {
@@ -29,8 +33,6 @@ export function createWeeklyPlanStore(getBackend: () => MealsBackend = getMealsB
 
   let unsubPlan: Unsubscribe | null = null
   let mutationChain: Promise<void> = Promise.resolve()
-  let pendingMutations = 0
-  let latestMeals: PlannedMeal[] | null = null
   let mutationEpoch = 0
 
   function clearListener() {
@@ -40,8 +42,6 @@ export function createWeeklyPlanStore(getBackend: () => MealsBackend = getMealsB
 
   function resetQueueState() {
     mutationEpoch += 1
-    pendingMutations = 0
-    latestMeals = null
   }
 
   function subscribe() {
@@ -59,12 +59,15 @@ export function createWeeklyPlanStore(getBackend: () => MealsBackend = getMealsB
     unsubPlan = getBackend().subscribeWeeklyPlan(
       activeFamilyId,
       weekStartDate,
-      (doc) => {
+      (doc, meta) => {
+        if (!doc && meta?.confirmed === false) {
+          // With no signal the database answers "nothing here". That isn't an empty week.
+          error = PLAN_UNREACHABLE_MESSAGE
+          return
+        }
         plan = doc
         loading = false
-        if (pendingMutations === 0) {
-          latestMeals = null
-        }
+        error = null
       },
       (err) => {
         error = err.message
@@ -107,13 +110,11 @@ export function createWeeklyPlanStore(getBackend: () => MealsBackend = getMealsB
   }
 
   /**
-   * Serializes mutations against an optimistic in-flight queue so rapid consecutive
-   * taps (e.g. Meal A then Meal B before `saveWeeklyPlan` or `onSnapshot` returns)
-   * compose cleanly instead of reading stale `plan?.meals` and dropping earlier edits.
+   * Runs plan changes one at a time, in the order they were tapped. Each change is applied to the
+   * week as it is saved on the server, never to this phone's copy, which may be old or not loaded
+   * yet. The result is shown straight away instead of waiting for the next live update.
    */
-  function enqueueMutation(
-    transform: (current: PlannedMeal[]) => PlannedMeal[] | null,
-  ): Promise<PlannedMeal[]> {
+  function enqueueMutation(change: PlanChange): Promise<PlannedMeal[]> {
     const familyId = activeFamilyId
     const targetWeek = weekStartDate
     if (!familyId) {
@@ -121,41 +122,28 @@ export function createWeeklyPlanStore(getBackend: () => MealsBackend = getMealsB
     }
 
     const epoch = mutationEpoch
-    pendingMutations += 1
+    const isCurrent = () =>
+      epoch === mutationEpoch && activeFamilyId === familyId && weekStartDate === targetWeek
 
     const run = async (): Promise<PlannedMeal[]> => {
+      if (!isCurrent()) return plan?.meals ?? []
       try {
-        if (
-          epoch !== mutationEpoch ||
-          activeFamilyId !== familyId ||
-          weekStartDate !== targetWeek
-        ) {
-          return plan?.meals ?? []
+        const saved = await getBackend().updateWeeklyPlan(familyId, targetWeek, change)
+        if (isCurrent()) {
+          plan = {
+            weekStartDate: targetWeek,
+            updatedAt: plan?.updatedAt ?? new Date().toISOString(),
+            meals: saved,
+          }
+          loading = false
+          error = null
         }
-
-        const base = latestMeals ?? plan?.meals ?? []
-        const next = transform(base)
-        if (next === null) {
-          return base
-        }
-
-        latestMeals = next
-        error = null
-        await getBackend().saveWeeklyPlan(familyId, targetWeek, next)
-        return next
+        return saved
       } catch (err) {
-        if (epoch === mutationEpoch) {
-          latestMeals = null
+        if (isCurrent()) {
           error = err instanceof Error ? err.message : 'Failed to save weekly plan.'
         }
         throw err
-      } finally {
-        if (epoch === mutationEpoch) {
-          pendingMutations = Math.max(0, pendingMutations - 1)
-          if (pendingMutations === 0) {
-            latestMeals = null
-          }
-        }
       }
     }
 
@@ -224,11 +212,14 @@ export function createWeeklyPlanStore(getBackend: () => MealsBackend = getMealsB
   }
 
   function toggleCooked(recipeId: string): Promise<PlannedMeal[]> {
+    // Save what the person asked for on screen, so two phones ticking the same meal agree.
+    const shown = meals.find((meal) => meal.recipeId === recipeId)
     return enqueueMutation((current) => {
-      if (!current.some((meal) => meal.recipeId === recipeId)) return null
-      return current.map((meal) =>
-        meal.recipeId === recipeId ? { ...meal, isCooked: !meal.isCooked } : meal,
-      )
+      const stored = current.find((meal) => meal.recipeId === recipeId)
+      if (!stored) return null
+      const isCooked = !(shown ?? stored).isCooked
+      if (stored.isCooked === isCooked) return null
+      return current.map((meal) => (meal.recipeId === recipeId ? { ...meal, isCooked } : meal))
     })
   }
 

@@ -1,6 +1,6 @@
 import { initializeApp, cert, getApps } from 'firebase-admin/app'
 import { getFirestore, type Firestore, FieldValue, FieldPath } from 'firebase-admin/firestore'
-import { buildRecipeIndexEntry, type RecipeDoc } from '@emilio/culinary'
+import { buildRecipeIndexEntry, recipeContentFingerprint, type RecipeDoc } from '@emilio/culinary'
 import { isStale } from './reaper'
 import type { WorkerConfig } from './config'
 import { mergeGroceryIngredients } from '../../../apps/recipes/src/lib/grocery-signature'
@@ -280,7 +280,12 @@ export function createFirestoreStore(db: Firestore): WorkerStore {
           ...(data.title !== undefined ? { title: data.title } : {}),
           ...(data.sourceText !== undefined ? { sourceText: data.sourceText } : {}),
           ...(Array.isArray(data.ingredients) ? { ingredients: data.ingredients } : {}),
+          ...(Array.isArray(data.ingredientGroups)
+            ? { ingredientGroups: data.ingredientGroups }
+            : {}),
           ...(Array.isArray(data.steps) ? { steps: data.steps } : {}),
+          ...(Array.isArray(data.stepGroups) ? { stepGroups: data.stepGroups } : {}),
+          ...(data.cookingLayout ? { cookingLayout: data.cookingLayout } : {}),
           ...(data.servings !== undefined ? { servings: data.servings } : {}),
           ...(data.prepTime !== undefined ? { prepTime: data.prepTime } : {}),
           ...(data.cookTime !== undefined ? { cookTime: data.cookTime } : {}),
@@ -314,6 +319,34 @@ export function createFirestoreStore(db: Firestore): WorkerStore {
         const indexSnap = indexRef ? await tx.get(indexRef) : null
 
         const normalizedAt = nowIso()
+
+        // The recipe was edited while the AI was working: the person's version wins.
+        if (
+          result.contentBefore !== undefined &&
+          recipeContentFingerprint(data) !== result.contentBefore
+        ) {
+          tx.update(recipeRef, {
+            normalizationStatus: 'idle',
+            normalizationClaimedAt: FieldValue.delete(),
+            normalizationError: FieldValue.delete(),
+          })
+          if (indexSnap?.exists && indexRef) {
+            tx.update(
+              indexRef,
+              new FieldPath('recipes', recipeId),
+              buildRecipeIndexEntry({
+                ...data,
+                id: recipeId,
+                title: data.title ?? '',
+                normalizationStatus: 'idle',
+              }),
+              new FieldPath('lastSyncedAt'),
+              normalizedAt,
+            )
+          }
+          return
+        }
+
         const hasTitle = typeof data.title === 'string' && data.title.trim().length > 0
         const suggestedTitle =
           typeof result.suggestedTitle === 'string' ? result.suggestedTitle.trim() : ''

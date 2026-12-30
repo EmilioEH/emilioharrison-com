@@ -1,5 +1,6 @@
 import {
   consolidateGroceryList,
+  extractScaledRecipeLines,
   mergeGroceryItemsByKey,
   type GroceryItem,
   type PlannedMeal,
@@ -100,6 +101,42 @@ export async function fetchPlannedRecipes(
     if (doc) recipesById[doc.id] = doc
   }
   return recipesById
+}
+
+export interface MealNotOnList {
+  recipeId: string
+  title: string
+  reason: 'formatting' | 'no-ingredients' | 'not-found'
+}
+
+/**
+ * Finds planned meals that add nothing to the shopping list because their recipe has no
+ * ingredients saved (for example pasted text that was never formatted) or no longer exists.
+ * Recipes that are still loading (not in `resolvedIds`) are left out.
+ */
+export function findMealsNotOnList(
+  meals: readonly PlannedMeal[],
+  recipesById: Record<string, RecipeDoc>,
+  resolvedIds: readonly string[],
+): MealNotOnList[] {
+  const out: MealNotOnList[] = []
+  for (const meal of meals) {
+    if (meal.isCooked || !resolvedIds.includes(meal.recipeId)) continue
+    const recipe = recipesById[meal.recipeId]
+    if (!recipe) {
+      out.push({ recipeId: meal.recipeId, title: '', reason: 'not-found' })
+      continue
+    }
+    if (extractScaledRecipeLines(recipe, 1).length > 0) continue
+    const isFormatting =
+      recipe.normalizationStatus === 'pending' || recipe.normalizationStatus === 'processing'
+    out.push({
+      recipeId: meal.recipeId,
+      title: recipe.title?.trim() || 'Untitled Recipe',
+      reason: isFormatting ? 'formatting' : 'no-ingredients',
+    })
+  }
+  return out
 }
 
 function parseIsoDateLocal(isoDate: string): Date {

@@ -3,6 +3,7 @@
   import { base } from '$app/paths'
   import {
     formatQuantity,
+    canCheckDiet,
     matchDietaryExclusions,
     type DayKey,
     type PlannedMeal,
@@ -73,6 +74,7 @@
     meal: PlannedMeal
     entry: RecipeIndexEntry | undefined
     matchedExclusions: string[]
+    dietUnchecked: boolean
     title: string
     thumbSrc: string | null
     activeLabel: string
@@ -97,6 +99,7 @@
         meal,
         entry,
         matchedExclusions,
+        dietUnchecked: exclusions.length > 0 && !canCheckDiet(entry?.ingredientNames ?? []),
         title: entry?.title ?? 'Recipe',
         thumbSrc: sanitizeImageUrl(entry?.thumbUrl ?? entry?.imageUrl),
         activeLabel: formatMinutesLabel(entry?.activeMinutes),
@@ -399,7 +402,7 @@
         </div>
       {:else}
         <ul class="space-y-3">
-          {#each uncookedMeals as { meal, entry, matchedExclusions, title, thumbSrc, activeLabel } (meal.recipeId)}
+          {#each uncookedMeals as { meal, entry, matchedExclusions, dietUnchecked, title, thumbSrc, activeLabel } (meal.recipeId)}
             <li
               class="rounded-2xl border border-gold bg-elevated-card p-3.5 transition-colors sm:p-4"
             >
@@ -461,6 +464,12 @@
                           class="inline-flex items-center gap-1 rounded-full border border-copper-soft bg-copper-tint px-2.5 py-0.5 text-[11px] font-medium text-copper"
                         >
                           Contains {matchedExclusions.join(', ')}
+                        </p>
+                      {:else if dietUnchecked}
+                        <p
+                          class="inline-flex items-center rounded-full border border-gold bg-canvas px-2 py-0.5 text-[11px] font-medium text-muted"
+                        >
+                          Not checked: no ingredients yet
                         </p>
                       {/if}
                     </div>

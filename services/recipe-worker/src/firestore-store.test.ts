@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { FieldPath, FieldValue, type Firestore } from 'firebase-admin/firestore'
-import type { CookingLayout } from '@emilio/culinary'
+import { recipeContentFingerprint, type CookingLayout } from '@emilio/culinary'
 import { createFirestoreStore } from './firestore-store'
 
 function makeLayout(overrides: Partial<CookingLayout> = {}): CookingLayout {
@@ -279,6 +279,38 @@ describe('createFirestoreStore recipe normalization', () => {
     expect(recipe.prepTime).toBe(5)
     expect(recipe.cookTime).toBe(20)
     expect(docs.has('families/fam1/meta/recipeIndex')).toBe(false)
+  })
+
+  it('completeRecipeNormalization keeps the recipe a person edited while the AI was working', async () => {
+    const { db, docs } = createFakeFirestore({
+      'recipes/r1': {
+        familyId: 'fam1',
+        title: 'Cookies',
+        ingredients: [{ name: 'sugar', amount: '1 cup' }],
+        steps: ['Mix.'],
+        normalizationStatus: 'pending',
+      },
+      'families/fam1/meta/recipeIndex': { lastSyncedAt: '2026-12-20T00:00:00.000Z', recipes: {} },
+    })
+    const store = createFirestoreStore(db)
+    const job = await store.claimRecipeNormalization('r1')
+    docs.get('recipes/r1')!.data.ingredients = [{ name: 'honey', amount: '1 cup' }]
+
+    await store.completeRecipeNormalization('r1', {
+      familyId: 'fam1',
+      cookingLayout: makeLayout(),
+      contentBefore: recipeContentFingerprint(job!),
+    })
+
+    const recipe = docs.get('recipes/r1')!.data
+    expect(recipe).not.toHaveProperty('cookingLayout')
+    expect(recipe.normalizationStatus).toBe('idle')
+    expect(recipe).not.toHaveProperty('normalizationClaimedAt')
+    const index = docs.get('families/fam1/meta/recipeIndex')!.data.recipes as Record<
+      string,
+      Record<string, unknown>
+    >
+    expect(index.r1).toMatchObject({ ingredientNames: ['honey'], normalizationStatus: 'idle' })
   })
 
   it('completeRecipeNormalization does not overwrite a doc that is no longer processing (e.g. reaped)', async () => {

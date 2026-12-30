@@ -1,12 +1,14 @@
 <script lang="ts">
   import { SvelteSet } from 'svelte/reactivity'
   import {
+    canCheckDiet,
     matchDietaryExclusions,
     matchesProteinFilter,
     sortProteinOptions,
     type RecipeIndexEntry,
   } from '@emilio/culinary'
   import Dialog from '$lib/components/Dialog.svelte'
+  import DietNote from '$lib/components/DietNote.svelte'
   import { formatWeekRange } from '$lib/recipes/grocery-sync'
   import { formatMinutesLabel, sanitizeImageUrl } from '$lib/recipes/recipe-view-model'
   import { groceryListStore } from '$lib/stores/grocery-list.svelte'
@@ -60,6 +62,7 @@
   interface EvaluatedEntry {
     entry: RecipeIndexEntry
     matchedExclusions: string[]
+    dietUnchecked: boolean
     thumbSrc: string | null
     activeLabel: string
   }
@@ -72,6 +75,7 @@
         exclusions.length > 0
           ? matchDietaryExclusions(entry.ingredientNames, entry.tags, exclusions, entry.allergens)
           : [],
+      dietUnchecked: exclusions.length > 0 && !canCheckDiet(entry.ingredientNames),
       thumbSrc: sanitizeImageUrl(entry.thumbUrl ?? entry.imageUrl),
       activeLabel: formatMinutesLabel(entry.activeMinutes),
     }))
@@ -313,8 +317,9 @@
         {/if}
       </div>
     {:else}
+      <DietNote />
       <ul class="space-y-2">
-        {#each filteredEntries as { entry, matchedExclusions, thumbSrc, activeLabel } (entry.id)}
+        {#each filteredEntries as { entry, matchedExclusions, dietUnchecked, thumbSrc, activeLabel } (entry.id)}
           <li>
             <button
               type="button"
@@ -358,6 +363,12 @@
                       class="inline-flex items-center gap-1 rounded-full border border-copper-soft bg-copper-tint px-2 py-0.5 text-[11px] font-medium text-copper"
                     >
                       Contains {matchedExclusions.join(', ')}
+                    </p>
+                  {:else if dietUnchecked}
+                    <p
+                      class="inline-flex items-center rounded-full border border-gold bg-canvas px-2 py-0.5 text-[11px] font-medium text-muted"
+                    >
+                      Not checked: no ingredients yet
                     </p>
                   {/if}
                 </div>

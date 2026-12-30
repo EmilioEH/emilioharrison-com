@@ -11,6 +11,7 @@ import { buildGroceryUpdateArgs } from '$lib/firebase/client'
 import { createInitialTestRecipes } from '$lib/firebase/test-fixtures'
 import {
   buildGroceryPatch,
+  findMealsNotOnList,
   formatGrocerySources,
   formatWeekRange,
   getWeekRelativeLabel,
@@ -351,5 +352,46 @@ describe('formatGrocerySources', () => {
       'Corn Soup (2 tbsp fresh flat-leaf parsley) · Swedish Meatballs (1 tbsp fresh parsley)',
     )
     expect(formatGrocerySources({ ...baseItem, isManual: true })).toBe('Added manually')
+  })
+})
+
+describe('findMealsNotOnList', () => {
+  const plannedMeal = (recipeId: string, isCooked = false): PlannedMeal => ({
+    recipeId,
+    day: null,
+    servingsMultiplier: 1,
+    isCooked,
+    addedAt: '2026-12-28T12:00:00.000Z',
+  })
+  const ready: RecipeDoc = {
+    id: 'soup',
+    title: 'Soup',
+    ingredients: [{ name: 'carrots', amount: '3' }],
+  }
+  const stew: RecipeDoc = {
+    id: 'stew',
+    title: 'Grandma’s stew',
+    sourceText: '2 lb beef...',
+    ingredients: [],
+    steps: [],
+    normalizationStatus: 'error',
+  }
+
+  it('names every planned recipe whose food cannot be on the list, and why', () => {
+    const meals = ['soup', 'stew', 'pie', 'gone'].map((id) => plannedMeal(id))
+    const pie: RecipeDoc = { ...stew, id: 'pie', title: 'Pie', normalizationStatus: 'pending' }
+
+    expect(
+      findMealsNotOnList(meals, { soup: ready, stew, pie }, ['soup', 'stew', 'pie', 'gone']),
+    ).toEqual([
+      { recipeId: 'stew', title: 'Grandma’s stew', reason: 'no-ingredients' },
+      { recipeId: 'pie', title: 'Pie', reason: 'formatting' },
+      { recipeId: 'gone', title: '', reason: 'not-found' },
+    ])
+  })
+
+  it('stays quiet about cooked meals and recipes that are still loading', () => {
+    expect(findMealsNotOnList([plannedMeal('stew', true)], { stew }, ['stew'])).toEqual([])
+    expect(findMealsNotOnList([plannedMeal('stew')], {}, [])).toEqual([])
   })
 })

@@ -9,11 +9,13 @@ import {
   getFirestore,
   onSnapshot,
   query,
+  runTransaction,
   setDoc,
   updateDoc,
   where,
   type Firestore,
 } from 'firebase/firestore'
+import { usableGroceryItems } from '@emilio/culinary'
 import type {
   GroceryItem,
   GroceryListDoc,
@@ -91,6 +93,13 @@ export interface GroceryPatch {
   remove?: string[]
 }
 
+export interface PlanSnapshotMeta {
+  /** `false` when "no plan" is only this phone's guess because the server could not be reached. */
+  confirmed: boolean
+}
+
+export type PlanChange = (current: PlannedMeal[]) => PlannedMeal[] | null
+
 export interface MealsBackend {
   subscribeHousehold(
     familyId: string,
@@ -139,10 +148,19 @@ export interface MealsBackend {
   subscribeWeeklyPlan(
     familyId: string,
     weekId: string,
-    onNext: (doc: WeeklyPlanDoc | null) => void,
+    onNext: (doc: WeeklyPlanDoc | null, meta?: PlanSnapshotMeta) => void,
     onError?: (err: Error) => void,
   ): Unsubscribe
-  saveWeeklyPlan(familyId: string, weekId: string, meals: PlannedMeal[]): Promise<void>
+  /**
+   * Applies one change to the week as it stands on the server right now, and returns the meals
+   * that are saved afterwards. `change` returns `null` when there is nothing to do. It must never
+   * be handed a guess: when the server can't be reached this rejects and saves nothing.
+   */
+  updateWeeklyPlan(
+    familyId: string,
+    weekId: string,
+    change: PlanChange,
+  ): Promise<PlannedMeal[]>
 
   subscribeGroceryList(
     familyId: string,
@@ -340,6 +358,72 @@ function requireDb(): Firestore {
     throw new Error('Firebase Firestore is not initialized in this environment')
   }
   return db
+}
+
+export const PLAN_NOT_SAVED_MESSAGE =
+  "Couldn't save to your meal plan. Check your signal and try again."
+
+const PLAN_UPDATE_TIMEOUT_MS = 12_000
+const NO_CONNECTION_CODES = new Set(['unavailable', 'deadline-exceeded', 'cancelled', 'aborted'])
+
+/**
+ * Reads the week from the server and saves the change in one step (a Firestore transaction). A
+ * phone with an old or empty copy of the week can therefore never replace the real one, and two
+ * phones changing the same week at once both keep their changes.
+ */
+export async function updateWeeklyPlanInFirestore(
+  database: Firestore,
+  familyId: string,
+  weekId: string,
+  change: PlanChange,
+  timeoutMs = PLAN_UPDATE_TIMEOUT_MS,
+): Promise<PlannedMeal[]> {
+  if (!isValidWeekId(weekId)) throw new Error(`Invalid week ID: ${weekId}`)
+  const ref = doc(database, 'families', familyId, 'weeklyPlans', weekId)
+  let gaveUp = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const save = runTransaction(database, async (tx) => {
+    const snap = await tx.get(ref)
+    if (gaveUp) throw new Error(PLAN_NOT_SAVED_MESSAGE)
+    const stored = snap.exists() ? (snap.data() as Partial<WeeklyPlanDoc>).meals : undefined
+    const current = Array.isArray(stored) ? stored : []
+    const next = change(current)
+    if (next === null) return current
+
+    const meals = next.map((meal) =>
+      stripUndefined({
+        recipeId: meal.recipeId,
+        day: meal.day ?? null,
+        servingsMultiplier: meal.servingsMultiplier,
+        isCooked: meal.isCooked,
+        addedAt: meal.addedAt,
+      }),
+    )
+    tx.set(ref, { weekStartDate: weekId, updatedAt: new Date().toISOString(), meals })
+    return meals
+  })
+
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      gaveUp = true
+      reject(new Error(PLAN_NOT_SAVED_MESSAGE))
+    }, timeoutMs)
+  })
+
+  try {
+    return await Promise.race([save, timeout])
+  } catch (err) {
+    const code = String((err as { code?: unknown } | null)?.code ?? '')
+    if (NO_CONNECTION_CODES.has(code)) {
+      throw new Error(PLAN_NOT_SAVED_MESSAGE)
+    }
+    throw err
+  } finally {
+    clearTimeout(timer)
+    // A save that fails after we stopped waiting has already been reported.
+    save.catch(() => {})
+  }
 }
 
 const firestoreBackend: MealsBackend = {
@@ -566,30 +650,23 @@ const firestoreBackend: MealsBackend = {
 
   subscribeWeeklyPlan(familyId, weekId, onNext, onError) {
     const ref = doc(requireDb(), 'families', familyId, 'weeklyPlans', weekId)
+    // Metadata changes are needed to hear the server confirm that an empty week really is empty.
     return onSnapshot(
       ref,
-      (snap) => onNext(snap.exists() ? (snap.data() as WeeklyPlanDoc) : null),
+      { includeMetadataChanges: true },
+      (snap) =>
+        snap.exists()
+          ? onNext(snap.data() as WeeklyPlanDoc, { confirmed: true })
+          : onNext(null, { confirmed: !snap.metadata.fromCache }),
       (err) => onError?.(toError(err)),
     )
   },
 
-  async saveWeeklyPlan(familyId, weekId, meals) {
-    if (!isValidWeekId(weekId)) throw new Error(`Invalid week ID: ${weekId}`)
-    const ref = doc(requireDb(), 'families', familyId, 'weeklyPlans', weekId)
-    const cleanMeals = meals.map((meal) =>
-      stripUndefined({
-        recipeId: meal.recipeId,
-        day: meal.day ?? null,
-        servingsMultiplier: meal.servingsMultiplier,
-        isCooked: meal.isCooked,
-        addedAt: meal.addedAt,
-      }),
-    )
-    await setDoc(ref, {
-      weekStartDate: weekId,
-      updatedAt: new Date().toISOString(),
-      meals: cleanMeals,
-    })
+  async updateWeeklyPlan(familyId, weekId, change) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw new Error(PLAN_NOT_SAVED_MESSAGE)
+    }
+    return updateWeeklyPlanInFirestore(requireDb(), familyId, weekId, change)
   },
 
   subscribeGroceryList(familyId, weekId, onNext, onError) {
@@ -676,7 +753,7 @@ export function buildGroceryUpdateArgs(
   existingItemsByKey: Record<string, GroceryItem> | undefined,
   patch: GroceryPatch,
 ): Array<[FieldPath, unknown]> {
-  const existing = existingItemsByKey ?? {}
+  const existing = usableGroceryItems(existingItemsByKey)
   const removedKeys = new Set(patch.remove ?? [])
   const entries: Array<[FieldPath, unknown]> = []
 

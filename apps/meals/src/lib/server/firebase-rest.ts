@@ -41,6 +41,20 @@ export interface FirebaseRestOptions {
   fetchImpl?: typeof fetch
 }
 
+/** Thrown when a save asked for an exact document version and someone changed it in between. */
+export class FirestoreVersionConflictError extends Error {
+  constructor() {
+    super('The document changed since it was read')
+    this.name = 'FirestoreVersionConflictError'
+  }
+}
+
+export interface FirestoreWriteOptions {
+  deleteNulls?: boolean
+  fieldPaths?: readonly string[]
+  currentDocumentExists?: boolean
+}
+
 /**
  * Lightweight Cloudflare-compatible Firebase REST client (Firestore + Storage + custom tokens).
  * Mirrors `apps/recipes/src/lib/firebase-rest.ts` without global mutable request context.
@@ -199,6 +213,15 @@ export class FirebaseRestService {
   }
 
   async getDocument<T = any>(collection: string, id: string): Promise<T | null> {
+    const found = await this.getDocumentWithVersion<T>(collection, id)
+    return found ? found.data : null
+  }
+
+  /** Like `getDocument`, plus the version stamp that `updateDocumentIfUnchanged` needs. */
+  async getDocumentWithVersion<T = any>(
+    collection: string,
+    id: string,
+  ): Promise<{ data: T; updateTime: string } | null> {
     const token = await this.getAccessToken()
     const url = `https://firestore.googleapis.com/v1/projects/${this.projectId}/databases/(default)/documents/${collection}/${id}`
 
@@ -209,7 +232,8 @@ export class FirebaseRestService {
     if (res.status === 404) return null
     if (!res.ok) throw new Error(`Firestore GET DOC failed: ${res.statusText}`)
 
-    return this.mapFirestoreDoc(await res.json()) as T
+    const doc = (await res.json()) as { updateTime?: string }
+    return { data: this.mapFirestoreDoc(doc) as T, updateTime: doc.updateTime ?? '' }
   }
 
   async setDocument(
@@ -217,11 +241,7 @@ export class FirebaseRestService {
     id: string,
     data: any,
     merge = false,
-    options: {
-      deleteNulls?: boolean
-      fieldPaths?: readonly string[]
-      currentDocumentExists?: boolean
-    } = {},
+    options: FirestoreWriteOptions = {},
   ): Promise<any> {
     const token = await this.getAccessToken()
     let url = `https://firestore.googleapis.com/v1/projects/${this.projectId}/databases/(default)/documents/${collection}/${id}`
@@ -263,13 +283,47 @@ export class FirebaseRestService {
     collection: string,
     id: string,
     data: any,
-    options?: {
-      deleteNulls?: boolean
-      fieldPaths?: readonly string[]
-      currentDocumentExists?: boolean
-    },
+    options?: FirestoreWriteOptions,
   ): Promise<any> {
     return this.setDocument(collection, id, data, true, options)
+  }
+
+  /**
+   * Updates the given fields only when the document is still the version that
+   * `getDocumentWithVersion` returned, and throws `FirestoreVersionConflictError` when somebody
+   * saved in between. `null` removes a field.
+   */
+  async updateDocumentIfUnchanged(
+    collection: string,
+    id: string,
+    data: Record<string, unknown>,
+    updateTime: string,
+  ): Promise<void> {
+    const token = await this.getAccessToken()
+    const root = `projects/${this.projectId}/databases/(default)/documents`
+    const present = Object.fromEntries(Object.entries(data).filter(([, value]) => value !== null))
+
+    const res = await this.fetchImpl(`https://firestore.googleapis.com/v1/${root}:commit`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        writes: [
+          {
+            update: { name: `${root}/${collection}/${id}`, fields: this.toFirestoreFields(present) },
+            updateMask: { fieldPaths: Object.keys(data) },
+            currentDocument: { updateTime },
+          },
+        ],
+      }),
+    })
+    if (res.ok) return
+
+    const message = await res.text()
+    if (/FAILED_PRECONDITION|ABORTED/.test(message)) throw new FirestoreVersionConflictError()
+    throw new Error(`Firestore COMMIT failed: ${message}`)
   }
 
   async uploadFile(

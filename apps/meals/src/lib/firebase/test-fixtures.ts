@@ -17,6 +17,7 @@ import type {
   HouseholdMember,
   HouseholdSettingsPatch,
   MealsBackend,
+  PlanChange,
   RecipeDataDoc,
   RecipeDataPatch,
   RecipeDocPatch,
@@ -692,8 +693,11 @@ export function createMockBackend(): MealsBackend {
       return addListener(planListeners, key, onNext, weeklyPlans.get(key) ?? null)
     },
 
-    async saveWeeklyPlan(familyId: string, weekId: string, meals: PlannedMeal[]) {
+    async updateWeeklyPlan(familyId: string, weekId: string, change: PlanChange) {
       const key = compositeKey(familyId, weekId)
+      const current = clone(weeklyPlans.get(key)?.meals ?? [])
+      const meals = change(current)
+      if (meals === null) return current
       const next: WeeklyPlanDoc = {
         weekStartDate: weekId,
         updatedAt: new Date().toISOString(),
@@ -701,6 +705,7 @@ export function createMockBackend(): MealsBackend {
       }
       weeklyPlans.set(key, next)
       emit(planListeners, key, next)
+      return clone(next.meals)
     },
 
     subscribeGroceryList(familyId, weekId, onNext) {
