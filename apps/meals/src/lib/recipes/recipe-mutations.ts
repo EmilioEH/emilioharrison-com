@@ -26,6 +26,8 @@ import {
   type RecipeDocPatch,
 } from '$lib/firebase/client'
 import type { ImportedRecipe } from '$lib/server/url-importer'
+import { tipCheck } from './cooking-steps'
+import { markStep } from './step-text'
 import {
   buildLegacySourceText,
   sanitizeHttpUrl,
@@ -273,7 +275,7 @@ export function parseManualStepsText(raw: string): EditStepPhaseInput[] {
     const hasShortLead = colonIdx > 0 && colonIdx <= 40
     const leadIn = hasShortLead ? cleaned.slice(0, colonIdx).trim() : ''
     const markup = hasShortLead ? cleaned.slice(colonIdx + 1).trim() : cleaned
-    phases[phases.length - 1].steps.push({ leadIn, markup })
+    phases[phases.length - 1].steps.push({ leadIn, markup: markStep(markup) })
   }
 
   return phases.filter((phase) => phase.steps.length > 0)
@@ -435,6 +437,7 @@ function buildStructuredPayload(
 /** Converts any `RecipeDoc` (normalized or legacy) into editable form state. */
 export function recipeDocToEditInput(doc: RecipeDoc): RecipeEditInput {
   const renderable = toRenderableRecipe(doc, 1)
+  const isTipShown = tipCheck(doc)
 
   const ingredientGroups: EditIngredientGroupInput[] =
     renderable.ingredientGroups.length > 0
@@ -457,7 +460,8 @@ export function recipeDocToEditInput(doc: RecipeDoc): RecipeEditInput {
           steps: phase.steps.map((step) => ({
             leadIn: step.leadIn ?? '',
             markup: formatStepMarkup(step.segments),
-            techniqueNote: step.techniqueNote ?? '',
+            // Saving an edit makes every tip the family's own, so a made-up one stops here.
+            techniqueNote: isTipShown(step.techniqueNote) ? step.techniqueNote : '',
           })),
         }))
       : [{ title: 'Method', steps: [{ leadIn: '', markup: '', techniqueNote: '' }] }]

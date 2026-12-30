@@ -50,6 +50,8 @@
   --on-copper-dark: #0d2419;
   --soft-light: #f3e8d0;
   --soft-dark: #1d3d2c;
+  --tray-light: #123726;
+  --tray-dark: #1f4531;
   --warn-light: #f8e3b0;
   --warn-dark: #40340f;
   --warn-edge-light: #8a6414;
@@ -72,6 +74,7 @@
   --on-select: var(--on-select-light);
   --on-copper: var(--on-copper-light);
   --soft: var(--soft-light);
+  --tray: var(--tray-light);
   --warn: var(--warn-light);
   --warn-edge: var(--warn-edge-light);
   --scrollbar-track: var(--elevated-light);
@@ -95,6 +98,7 @@
     --on-select: var(--on-select-dark);
     --on-copper: var(--on-copper-dark);
     --soft: var(--soft-dark);
+    --tray: var(--tray-dark);
     --warn: var(--warn-dark);
     --warn-edge: var(--warn-edge-dark);
     --scrollbar-track: var(--elevated-dark);
@@ -119,6 +123,7 @@
     --on-select: light-dark(var(--on-select-light), var(--on-select-dark));
     --on-copper: light-dark(var(--on-copper-light), var(--on-copper-dark));
     --soft: light-dark(var(--soft-light), var(--soft-dark));
+    --tray: light-dark(var(--tray-light), var(--tray-dark));
     --warn: light-dark(var(--warn-light), var(--warn-dark));
     --warn-edge: light-dark(var(--warn-edge-light), var(--warn-edge-dark));
     --scrollbar-track: light-dark(var(--elevated-light), var(--elevated-dark));
@@ -202,11 +207,58 @@
     @apply inline-flex min-h-[44px] items-center text-[16px] font-semibold text-heading underline decoration-edge decoration-[1.5px] underline-offset-4;
   }
 
+  /* Something to type in. */
+  .field {
+    @apply block min-h-[48px] w-full min-w-0 rounded-[14px] border-[1.5px] border-edge bg-card px-3.5 text-[17px] leading-[1.42] text-ink placeholder:text-muted;
+  }
+
+  textarea.field {
+    @apply py-[11px];
+  }
+
+  .field-label {
+    @apply mb-1.5 block text-[16px] font-bold leading-snug text-heading;
+  }
+
+  .part-title {
+    @apply font-sans text-[16px] font-bold leading-snug tracking-normal text-heading;
+  }
+
+  .alert-box {
+    @apply rounded-2xl border-[1.5px] border-warn-edge bg-warn px-4 py-3 text-[16px] leading-snug text-ink;
+  }
+
+  .bar-button {
+    @apply inline-flex min-h-[44px] items-center whitespace-nowrap rounded-full text-[16px] font-bold text-on-bar transition-opacity;
+  }
+
+  .bar-button-outline {
+    @apply border-[1.5px] border-[#e6d9b8] px-4;
+  }
+
+  /* The main button of a tab screen stays above the tabs. */
+  .with-tabs {
+    --tabs-height: calc(68px + env(safe-area-inset-bottom));
+  }
+
+  .foot {
+    @apply fixed inset-x-0 z-10 border-t border-gold bg-canvas px-4 py-3 sm:px-6;
+    bottom: var(--tabs-height, 0px);
+  }
+
   .btn-main,
   .btn-second,
   .chip,
-  .text-link {
+  .text-link,
+  .field,
+  .bar-button {
     @apply focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-edge;
+  }
+}
+
+@media (min-width: 768px) {
+  .with-tabs {
+    --tabs-height: 0px;
   }
 }
 

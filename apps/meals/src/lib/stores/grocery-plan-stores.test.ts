@@ -14,7 +14,7 @@ import {
 } from '$lib/firebase/test-fixtures'
 import {
   buildGroceryPatch,
-  formatGrocerySources,
+  describeGroceryItem,
   groupGroceryItemsByAisle,
 } from '$lib/recipes/grocery-sync'
 import { createGroceryListStore } from './grocery-list.svelte'
@@ -352,7 +352,7 @@ describe('groceryListStore after a late check mark', () => {
 
     const groups = groupGroceryItemsByAisle(store.items, ['Produce', 'Other'])
     expect(groups).toHaveLength(1)
-    expect(groups[0].items.map((i) => [i.displayName, formatGrocerySources(i)])).toEqual([
+    expect(groups[0].items.map((i) => [i.displayName, describeGroceryItem(i)])).toEqual([
       ['carrots', ''],
     ])
     expect(Object.keys(store.list!.itemsByKey)).toEqual(['carrot'])

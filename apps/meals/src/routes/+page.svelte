@@ -1,431 +1,221 @@
 <script lang="ts">
-  import {
-    canCheckDiet,
-    matchDietaryExclusions,
-    matchesProteinFilter,
-    sortProteinOptions,
-    type RecipeIndexEntry,
-  } from '@emilio/culinary'
+  import { SvelteSet } from 'svelte/reactivity'
+  import { canCheckDiet, matchDietaryExclusions, type RecipeIndexEntry } from '@emilio/culinary'
+  import ArtCard from '$lib/components/ArtCard.svelte'
   import CaptureDialog from '$lib/components/CaptureDialog.svelte'
   import DietNote from '$lib/components/DietNote.svelte'
-  import RecipeCard from '$lib/components/RecipeCard.svelte'
-  import { groceryListStore } from '$lib/stores/grocery-list.svelte'
+  import FiltersDialog from '$lib/components/FiltersDialog.svelte'
+  import Icon from '$lib/components/Icon.svelte'
+  import RecipeRow from '$lib/components/RecipeRow.svelte'
+  import ScreenBar from '$lib/components/ScreenBar.svelte'
+  import WeekStrip from '$lib/components/WeekStrip.svelte'
+  import { filterPicks } from '$lib/recipes/filter-picks.svelte'
+  import { togglePlanned } from '$lib/recipes/plan-actions'
+  import {
+    countForMain,
+    describeNoMatch,
+    filterId,
+    filterLabel,
+    hasPicks,
+    isPicked,
+    listFilters,
+    matchesPicks,
+    quickRow,
+  } from '$lib/recipes/recipe-filters'
+  import { weekLabel } from '$lib/recipes/week-label'
   import { householdStore } from '$lib/stores/household.svelte'
   import { recipeIndexStore } from '$lib/stores/recipe-index.svelte'
   import { weeklyPlanStore } from '$lib/stores/weekly-plan.svelte'
 
-  const TIME_FILTERS = [
-    { minutes: 20, label: '≤ 20m' },
-    { minutes: 35, label: '≤ 35m' },
-    { minutes: 60, label: '≤ 60m' },
-  ] as const
-
-  let captureOpen = $state(false)
-  let searchQuery = $state('')
-  let selectedProtein = $state<string | null>(null)
-  let maxActiveMinutes = $state<number | null>(null)
-  let selectedEquipment = $state<string | null>(null)
-  let selectedTag = $state<string | null>(null)
-  let hideExcluded = $state(false)
-  let busyRecipeId = $state<string | null>(null)
+  let addOpen = $state(false)
+  let filtersOpen = $state(false)
   let planError = $state<string | null>(null)
+  const busy = new SvelteSet<string>()
 
-  const plannedRecipeIds = $derived(new Set(weeklyPlanStore.meals.map((meal) => meal.recipeId)))
+  const entries = $derived(recipeIndexStore.entries)
+  const picks = $derived(filterPicks.current)
+  const week = $derived(weekLabel(weeklyPlanStore.weekStartDate))
+  const plannedIds = $derived(new Set(weeklyPlanStore.meals.map((meal) => meal.recipeId)))
 
-  const availableProteins = $derived(
-    sortProteinOptions(recipeIndexStore.entries.map((entry) => entry.protein)),
-  )
-
-  const topEquipment = $derived.by(() => {
-    const counts = new Map<string, { label: string; count: number }>()
-    for (const entry of recipeIndexStore.entries) {
-      for (const item of entry.equipment) {
-        const key = item.toLowerCase()
-        const existing = counts.get(key)
-        if (existing) existing.count += 1
-        else counts.set(key, { label: item, count: 1 })
-      }
-    }
-    return [...counts.values()]
-      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
-      .slice(0, 6)
-      .map((entry) => entry.label)
-  })
-
-  const householdTags = $derived.by(() => {
-    const counts = new Map<string, { label: string; count: number }>()
-    for (const entry of recipeIndexStore.entries) {
-      for (const tag of entry.tags) {
-        const key = tag.toLowerCase()
-        const existing = counts.get(key)
-        if (existing) existing.count += 1
-        else counts.set(key, { label: tag, count: 1 })
-      }
-    }
-    return [...counts.values()]
-      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
-      .slice(0, 8)
-      .map((entry) => entry.label)
-  })
-
-  interface EvaluatedEntry {
-    entry: RecipeIndexEntry
-    matchedExclusions: string[]
-    dietUnchecked: boolean
-  }
-
-  const evaluatedEntries = $derived.by<EvaluatedEntry[]>(() => {
-    const exclusions = householdStore.dietaryExclusions
-    return recipeIndexStore.entries.map((entry) => ({
-      entry,
-      matchedExclusions:
-        exclusions.length > 0
-          ? matchDietaryExclusions(entry.ingredientNames, entry.tags, exclusions, entry.allergens)
-          : [],
-      dietUnchecked: exclusions.length > 0 && !canCheckDiet(entry.ingredientNames),
-    }))
-  })
-
-  const excludedCount = $derived(
-    evaluatedEntries.filter((item) => item.matchedExclusions.length > 0).length,
-  )
-
-  const filteredEntries = $derived.by<EvaluatedEntry[]>(() => {
-    const tokens = searchQuery
-      .trim()
-      .toLowerCase()
-      .split(/\s+/)
-      .filter(Boolean)
-
-    return evaluatedEntries.filter(({ entry, matchedExclusions }) => {
-      if (hideExcluded && matchedExclusions.length > 0) return false
-
-      if (selectedProtein && !matchesProteinFilter(entry.protein, selectedProtein)) return false
-
-      if (maxActiveMinutes !== null) {
-        const time = entry.activeMinutes ?? entry.totalMinutes
-        if (typeof time !== 'number' || time > maxActiveMinutes) return false
-      }
-
-      if (selectedEquipment) {
-        const eqLower = selectedEquipment.toLowerCase()
-        if (!entry.equipment.some((item) => item.toLowerCase() === eqLower)) return false
-      }
-
-      if (selectedTag) {
-        const tagLower = selectedTag.toLowerCase()
-        if (!entry.tags.some((tag) => tag.toLowerCase() === tagLower)) return false
-      }
-
-      if (tokens.length > 0) {
-        const haystack = [
-          entry.title,
-          entry.protein ?? '',
-          ...entry.ingredientNames,
-          ...entry.equipment,
-          ...entry.tags,
-        ]
-          .join(' ')
-          .toLowerCase()
-        for (const token of tokens) {
-          if (!haystack.includes(token)) return false
-        }
-      }
-
-      return true
-    })
-  })
-
-  const hasActiveFilters = $derived(
-    Boolean(
-      searchQuery.trim() ||
-        selectedProtein !== null ||
-        maxActiveMinutes !== null ||
-        selectedEquipment !== null ||
-        selectedTag !== null ||
-        hideExcluded,
+  const avoids = $derived(householdStore.dietaryExclusions)
+  const avoidedById = $derived(
+    new Map(
+      avoids.length === 0
+        ? []
+        : entries.map((entry) => [
+            entry.id,
+            matchDietaryExclusions(entry.ingredientNames, entry.tags, avoids, entry.allergens),
+          ]),
     ),
   )
+  const isAvoided = (entry: RecipeIndexEntry) => (avoidedById.get(entry.id)?.length ?? 0) > 0
 
-  function clearFilters() {
-    searchQuery = ''
-    selectedProtein = null
-    maxActiveMinutes = null
-    selectedEquipment = null
-    selectedTag = null
-    hideExcluded = false
+  const shown = $derived(entries.filter((entry) => matchesPicks(entry, picks, isAvoided)))
+  const available = $derived(listFilters(entries))
+
+  // Picked filters move to the front when the screen opens or Filters closes. They don't move while
+  // she is tapping in the row, so nothing slides out from under her thumb.
+  let frontPicks = $state.raw(filterPicks.current)
+  const row = $derived(quickRow(frontPicks, available))
+
+  function clear() {
+    filterPicks.clear()
+    frontPicks = filterPicks.current
   }
 
-  async function handleTogglePlan(recipeId: string) {
+  async function togglePlan(recipeId: string) {
     planError = null
-    const editedWeek = weeklyPlanStore.weekStartDate
-    busyRecipeId = recipeId
+    busy.add(recipeId)
     try {
-      const nextMeals = plannedRecipeIds.has(recipeId)
-        ? await weeklyPlanStore.removeMeal(recipeId)
-        : await weeklyPlanStore.addMeal(recipeId)
-      groceryListStore
-        .syncFromPlan(nextMeals, householdStore.pantryStaples, editedWeek)
-        .catch(() => {})
+      await togglePlanned(recipeId)
     } catch (err) {
-      planError = err instanceof Error ? err.message : 'Could not update weekly plan.'
+      planError = err instanceof Error ? err.message : 'Could not change the week. Please try again.'
     } finally {
-      busyRecipeId = null
+      busy.delete(recipeId)
     }
   }
+
+  const problem = $derived(planError ?? weeklyPlanStore.error ?? recipeIndexStore.error)
 </script>
 
 <svelte:head>
   <title>Recipes · Our Table</title>
 </svelte:head>
 
-<div class="space-y-6">
-  <!-- Editorial Header -->
-  <header class="flex flex-wrap items-end justify-between gap-4 border-b border-gold pb-5">
-    <div class="space-y-1">
-      <p class="text-xs font-medium uppercase tracking-[0.18em] text-sage">
-        {householdStore.family?.name ?? 'Household Cookbook'}
-      </p>
-      <div class="flex items-baseline gap-3">
-        <h1 class="font-serif text-3xl font-semibold tracking-tight text-heading sm:text-4xl">
-          Recipes
-        </h1>
-        {#if recipeIndexStore.entries.length > 0}
-          <span class="text-sm tabular-nums text-muted">
-            {#if hasActiveFilters}
-              {filteredEntries.length} of {recipeIndexStore.entries.length}
-            {:else}
-              {recipeIndexStore.entries.length}
-            {/if}
-          </span>
-        {/if}
-      </div>
-    </div>
-
-    <button
-      type="button"
-      class="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-copper px-5 text-sm font-semibold text-on-copper transition-opacity hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
-      onclick={() => (captureOpen = true)}
-    >
-      <svg
-        class="h-4 w-4 shrink-0"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2.2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M12 5v14M5 12h14" />
-      </svg>
-      <span>Add Recipe</span>
+<ScreenBar title="Recipes">
+  {#snippet action()}
+    <button type="button" class="bar-button bar-button-outline" onclick={() => (addOpen = true)}>
+      Add recipe
     </button>
-  </header>
+  {/snippet}
+</ScreenBar>
 
-  <!-- Search & Filters -->
-  <section aria-label="Search and filter recipes" class="space-y-3.5">
-    <div class="relative">
-      <label for="library-search" class="sr-only">Search recipes by title or ingredient</label>
-      <svg
-        class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <circle cx="11" cy="11" r="8" />
-        <path d="m21 21-4.3-4.3" />
-      </svg>
-      <input
-        id="library-search"
-        type="search"
-        bind:value={searchQuery}
-        placeholder="Search by dish or ingredient (e.g. lemon, chicken, cilantro)…"
-        class="min-h-[44px] w-full rounded-xl border border-gold bg-elevated pl-10 pr-11 text-sm text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-copper"
-      />
-      {#if searchQuery}
+<main class="mx-auto max-w-5xl pb-[calc(var(--tabs-height)+7rem)]">
+  {#if entries.length > 0}
+    <section aria-label="Search and filters" class="border-b border-gold pt-3.5">
+      <div class="flex gap-2 px-4 sm:px-6">
+        <div class="relative min-w-0 flex-1">
+          <label for="recipe-search" class="sr-only">Search recipes by name or ingredient</label>
+          <input
+            id="recipe-search"
+            type="search"
+            enterkeyhint="search"
+            autocomplete="off"
+            placeholder="Search recipes"
+            value={picks.search}
+            oninput={(event) => filterPicks.setSearch(event.currentTarget.value)}
+            class="field pr-11 [&::-webkit-search-cancel-button]:hidden"
+          />
+          {#if picks.search}
+            <button
+              type="button"
+              aria-label="Clear the search"
+              class="absolute right-0.5 top-0.5 inline-flex h-11 w-11 items-center justify-center rounded-xl text-heading focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-edge"
+              onclick={() => filterPicks.setSearch('')}
+            >
+              <Icon name="close" class="h-5 w-5" />
+            </button>
+          {/if}
+        </div>
         <button
           type="button"
-          aria-label="Clear search"
-          class="absolute right-0.5 top-1/2 inline-flex min-h-[44px] min-w-[44px] -translate-y-1/2 items-center justify-center rounded-full text-muted transition-colors hover:text-heading"
-          onclick={() => (searchQuery = '')}
+          class="btn-second w-[112px] shrink-0 !rounded-[14px]"
+          onclick={() => (filtersOpen = true)}
         >
-          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path d="M18 6 6 18M6 6l12 12" />
-          </svg>
+          Filters
         </button>
-      {/if}
-    </div>
+      </div>
 
-    {#if availableProteins.length > 0}
       <div
-        class="flex flex-wrap items-center gap-2"
         role="group"
-        aria-label="Filter by meat or protein"
+        aria-label="Quick filters"
+        class="flex gap-2 overflow-x-auto px-4 py-2.5 [scrollbar-width:none] sm:px-6 [&::-webkit-scrollbar]:hidden"
       >
-        <span class="mr-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">
-          Meat &amp; Protein
-        </span>
-        {#each availableProteins as protein (protein)}
+        {#each row as filter (filterId(filter))}
           <button
             type="button"
-            aria-pressed={selectedProtein === protein}
-            class="min-h-[44px] rounded-full border px-3.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper {selectedProtein === protein
-              ? 'border-select bg-select text-on-select'
-              : 'border-gold bg-elevated-soft text-ink hover:bg-surface'}"
-            onclick={() => (selectedProtein = selectedProtein === protein ? null : protein)}
+            class="chip shrink-0"
+            aria-pressed={isPicked(picks, filter)}
+            onclick={() => filterPicks.toggle(filter)}
           >
-            {protein}
+            {filterLabel(filter)}
+            {#if filter.kind === 'main'}
+              <span class="ml-1.5 text-[15px] font-normal">
+                {countForMain(entries, picks, filter, isAvoided)}
+              </span>
+            {/if}
           </button>
         {/each}
       </div>
+    </section>
+  {/if}
+
+  <div class="px-4 sm:px-6">
+    {#if problem}
+      <p role="alert" class="alert-box mt-3">{problem}</p>
     {/if}
 
-    <div class="flex flex-wrap items-center gap-2">
-      <!-- Active time pills -->
-      {#each TIME_FILTERS as option (option.minutes)}
-        <button
-          type="button"
-          aria-pressed={maxActiveMinutes === option.minutes}
-          class="min-h-[44px] rounded-full border px-3.5 text-xs font-medium tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper {maxActiveMinutes === option.minutes
-            ? 'border-select bg-select text-on-select'
-            : 'border-gold bg-elevated-soft text-ink hover:bg-surface'}"
-          onclick={() =>
-            (maxActiveMinutes = maxActiveMinutes === option.minutes ? null : option.minutes)}
-        >
-          {option.label}
-        </button>
-      {/each}
-
-      <!-- Key Equipment pills -->
-      {#each topEquipment as equipment (equipment)}
-        <button
-          type="button"
-          aria-pressed={selectedEquipment === equipment}
-          class="min-h-[44px] rounded-full border px-3.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper {selectedEquipment === equipment
-            ? 'border-select bg-select text-on-select'
-            : 'border-gold bg-elevated-soft text-ink hover:bg-surface'}"
-          onclick={() => (selectedEquipment = selectedEquipment === equipment ? null : equipment)}
-        >
-          {equipment}
-        </button>
-      {/each}
-
-      <!-- Household Tags -->
-      {#each householdTags as tag (tag)}
-        <button
-          type="button"
-          aria-pressed={selectedTag === tag}
-          class="min-h-[44px] rounded-full border px-3.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper {selectedTag === tag
-            ? 'border-heading bg-heading text-canvas'
-            : 'border-gold bg-elevated-subtle text-muted hover:bg-surface hover:text-heading'}"
-          onclick={() => (selectedTag = selectedTag === tag ? null : tag)}
-        >
-          #{tag}
-        </button>
-      {/each}
-
-      <!-- Dietary Exclusions Hide Toggle -->
-      {#if householdStore.dietaryExclusions.length > 0}
-        <button
-          type="button"
-          aria-pressed={hideExcluded}
-          class="min-h-[44px] rounded-full border px-3.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper {hideExcluded
-            ? 'border-copper bg-copper-tint text-copper'
-            : 'border-copper-soft bg-canvas text-copper hover:bg-copper-tint'}"
-          onclick={() => (hideExcluded = !hideExcluded)}
-        >
-          {hideExcluded ? `Hiding ${excludedCount} excluded` : `Hide excluded (${excludedCount})`}
-        </button>
-      {/if}
-
-      {#if hasActiveFilters}
-        <button
-          type="button"
-          class="min-h-[44px] px-2.5 text-xs font-medium text-sage underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-copper"
-          onclick={clearFilters}
-        >
-          Clear filters
-        </button>
-      {/if}
-    </div>
-  </section>
-
-  {#if recipeIndexStore.error || planError}
-    <p
-      role="alert"
-      class="rounded-xl border border-copper-soft bg-copper-tint px-4 py-3 text-sm font-medium text-copper"
-    >
-      {planError ?? recipeIndexStore.error}
-    </p>
-  {/if}
-
-  <!-- Library List -->
-  {#if recipeIndexStore.loading && recipeIndexStore.entries.length === 0}
-    <div class="space-y-3" aria-busy="true" aria-label="Loading recipes">
-      {#each [1, 2, 3] as skeleton (skeleton)}
-        <div class="h-24 animate-pulse rounded-2xl border border-gold bg-elevated-subtle"></div>
-      {/each}
-    </div>
-  {:else if recipeIndexStore.entries.length === 0}
-    <section
-      class="rounded-2xl border border-gold bg-elevated-card px-6 py-12 text-center"
-    >
-      <h2 class="font-serif text-2xl font-semibold text-heading">Your cookbook awaits</h2>
-      <p class="mx-auto mt-2 max-w-md text-sm text-muted">
-        Add your first recipe from a URL, paste a family note, or sync your existing library index.
-      </p>
-      <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
-        <button
-          type="button"
-          class="min-h-[44px] rounded-full bg-copper px-5 text-sm font-semibold text-on-copper transition-opacity hover:opacity-90"
-          onclick={() => (captureOpen = true)}
-        >
-          Add Recipe
-        </button>
-        <button
-          type="button"
-          disabled={recipeIndexStore.syncing}
-          class="min-h-[44px] rounded-full border border-gold bg-canvas px-5 text-sm font-medium text-heading transition-colors hover:bg-surface disabled:opacity-50"
-          onclick={() => recipeIndexStore.syncNow().catch(() => {})}
-        >
-          {recipeIndexStore.syncing ? 'Syncing…' : 'Sync Library Index'}
-        </button>
+    {#if recipeIndexStore.loading && entries.length === 0}
+      <p role="status" class="pt-10 text-center text-[18px] text-muted">Opening your recipes…</p>
+    {:else if entries.length === 0}
+      <div class="pt-[18px]">
+        <ArtCard title="No recipes yet" text="Add your first one from a link, a paste or by hand.">
+          <button type="button" class="btn-main" onclick={() => (addOpen = true)}>Add a recipe</button>
+          <button
+            type="button"
+            class="btn-second !min-h-[54px]"
+            disabled={recipeIndexStore.syncing}
+            onclick={() => recipeIndexStore.syncNow().catch(() => {})}
+          >
+            {recipeIndexStore.syncing ? 'Looking…' : 'Look for saved recipes'}
+          </button>
+        </ArtCard>
       </div>
-    </section>
-  {:else if filteredEntries.length === 0}
-    <section class="rounded-2xl border border-gold bg-elevated-card px-6 py-10 text-center">
-      <p class="font-serif text-xl font-semibold text-heading">No matching recipes</p>
-      <p class="mt-1.5 text-sm text-muted">
-        Try a different ingredient, widen the active time, or clear your filters.
-      </p>
-      <button
-        type="button"
-        class="mt-5 min-h-[44px] rounded-full border border-gold bg-canvas px-5 text-sm font-medium text-heading transition-colors hover:bg-surface"
-        onclick={clearFilters}
-      >
-        Clear filters
-      </button>
-    </section>
-  {:else}
-    <DietNote />
-    <div class="space-y-2.5">
-      {#each filteredEntries as { entry, matchedExclusions, dietUnchecked } (entry.id)}
-        <RecipeCard
-          {entry}
-          inPlan={plannedRecipeIds.has(entry.id)}
-          {matchedExclusions}
-          {dietUnchecked}
-          planBusy={busyRecipeId === entry.id}
-          onTogglePlan={handleTogglePlan}
-        />
-      {/each}
-    </div>
-  {/if}
-</div>
+    {:else if shown.length === 0}
+      <div class="pt-[18px]">
+        <ArtCard title="No recipes match" text={describeNoMatch(picks)}>
+          <button type="button" class="btn-main" onclick={clear}>
+            {picks.filters.length > 0 || picks.hideAvoided ? 'Clear filters' : 'Clear the search'}
+          </button>
+        </ArtCard>
+      </div>
+    {:else}
+      <div class="flex min-h-[44px] items-center justify-between">
+        <p class="text-[16px] font-bold text-heading" role="status">
+          {shown.length} {shown.length === 1 ? 'recipe' : 'recipes'}
+        </p>
+        {#if hasPicks(picks)}
+          <button type="button" class="text-link" onclick={clear}>Clear</button>
+        {/if}
+      </div>
+      <DietNote class="mb-1" />
+      <div class="gap-x-8 min-[680px]:grid min-[680px]:grid-cols-2">
+        {#each shown as entry (entry.id)}
+          <RecipeRow
+            {entry}
+            {week}
+            planned={plannedIds.has(entry.id)}
+            busy={busy.has(entry.id)}
+            avoided={avoidedById.get(entry.id)}
+            dietNotChecked={avoids.length > 0 && !canCheckDiet(entry.ingredientNames)}
+            ontoggle={togglePlan}
+          />
+        {/each}
+      </div>
+    {/if}
+  </div>
+</main>
 
-<CaptureDialog bind:open={captureOpen} />
+{#if shown.length > 0}
+  <WeekStrip />
+{/if}
+
+<CaptureDialog bind:open={addOpen} />
+<FiltersDialog
+  bind:open={filtersOpen}
+  {entries}
+  {isAvoided}
+  avoidsFoods={avoids.length > 0}
+  count={shown.length}
+  onclose={() => (frontPicks = filterPicks.current)}
+/>

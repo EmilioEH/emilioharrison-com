@@ -88,27 +88,22 @@
       alt=""
       width="48"
       height="48"
-      class="h-12 w-12 rounded-xl border border-gold object-cover opacity-90"
+      class="h-12 w-12 rounded-xl object-cover"
     />
-    <p class="mt-4 font-serif text-lg text-heading">Opening your kitchen book…</p>
+    <p class="mt-4 text-[18px] text-muted">Opening Our Table…</p>
   </main>
 {:else if !authStore.user}
   <SignInView />
 {:else if !authStore.familyId}
   <main class="mx-auto flex min-h-dvh w-full max-w-md flex-col items-center justify-center px-6 text-center">
-    <div class="w-full rounded-2xl border border-gold bg-elevated-card px-7 py-9">
-      <h1 class="font-serif text-2xl font-semibold text-heading">No household linked</h1>
-      <p class="mt-2 text-sm text-muted">
-        This account is not yet attached to a household cookbook. Ask an organizer to invite you or sign out and switch accounts.
-      </p>
-      <button
-        type="button"
-        class="mt-6 inline-flex min-h-[44px] items-center justify-center rounded-full border border-copper-soft bg-canvas px-5 text-sm font-medium text-copper transition-colors hover:bg-surface"
-        onclick={() => authStore.signOut()}
-      >
-        Sign out
-      </button>
-    </div>
+    <h1 class="text-[29px] font-semibold leading-tight">No family yet</h1>
+    <p class="mt-2 text-[18px] leading-snug text-muted">
+      This account isn't part of a family's recipes. Ask someone in the family to add you, or sign in
+      with another account.
+    </p>
+    <button type="button" class="btn-second mt-6 !min-h-[54px]" onclick={() => authStore.signOut()}>
+      Sign out
+    </button>
   </main>
 {:else}
   <AppShell>

@@ -76,7 +76,7 @@
 
       <button
         type="button"
-        class="inline-flex min-h-[44px] items-center rounded-full border border-gold bg-elevated px-3.5 text-[16px] font-medium text-heading transition-colors hover:bg-surface"
+        class="chip"
         onclick={copyOriginal}
       >
         {copied ? 'Copied' : 'Copy text'}
@@ -84,7 +84,7 @@
     </div>
 
     <pre
-      class="whitespace-pre-wrap break-words rounded-2xl border border-gold bg-elevated-card p-4 font-sans text-[18px] leading-relaxed text-ink"
+      class="whitespace-pre-wrap break-words rounded-2xl border border-gold bg-card p-4 font-sans text-[18px] leading-relaxed text-ink"
     >{originalText || 'No original text recorded for this recipe.'}</pre>
   </div>
 </Dialog>

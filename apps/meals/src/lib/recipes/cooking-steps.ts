@@ -40,7 +40,7 @@ const wordsIn = (text: string) => [...text.matchAll(/[\p{L}\p{N}]+/gu)]
  * "Melt the unsalted butter in…"). Then the step's own first words are made bold and the label is
  * left out. Otherwise the label goes in front.
  */
-function splitOpening(
+export function splitOpening(
   leadIn: string | undefined,
   segments: readonly StepSegment[],
 ): { opening: string; segments: StepSegment[] } {
@@ -88,6 +88,15 @@ function isSavedByPerson(recipe: RecipeDoc): boolean {
   return own.length > 0 && own.join('\n') === shown.join('\n')
 }
 
+/** Tells a tip from the recipe, or from someone who edited it, apart from one the AI made up. */
+export function tipCheck(recipe: RecipeDoc): (tip: string | undefined) => boolean {
+  const ownWords = isSavedByPerson(recipe)
+  const source = [recipe.sourceText, recipe.description, ...(recipe.steps ?? [])]
+    .filter(Boolean)
+    .join('\n')
+  return (tip) => Boolean(tip && (ownWords || isTipFromRecipe(tip, source)))
+}
+
 function amountFor(use: StepIngredientUse, item: RenderableIngredient, scale: number): string {
   if (use.mode === 'all') return item.amountText
   if (use.mode === 'rest') return 'the rest of the'
@@ -114,10 +123,7 @@ export function buildCookingPhases(view: RenderableRecipe, recipe: RecipeDoc): C
   // Amounts in formatted steps are already for the chosen number of people. In plain steps they
   // are the recipe's own words, so only the list under the step can follow.
   const scale = view.isNormalized ? 1 : view.multiplier
-  const ownWords = isSavedByPerson(recipe)
-  const source = [recipe.sourceText, recipe.description, ...(recipe.steps ?? [])]
-    .filter(Boolean)
-    .join('\n')
+  const isTipShown = tipCheck(recipe)
 
   const onlyDefaultHeading =
     view.stepPhases.length === 1 && /^(method|cook|instructions)$/i.test(view.stepPhases[0].title)
@@ -126,12 +132,11 @@ export function buildCookingPhases(view: RenderableRecipe, recipe: RecipeDoc): C
     title: onlyDefaultHeading ? null : phase.title,
     steps: phase.steps.map((step) => {
       const reading = readings.get(step)!
-      const tip = step.techniqueNote
       return {
         id: step.id,
         number: step.number,
         ...splitOpening(step.leadIn, reading.segments),
-        tip: tip && (ownWords || isTipFromRecipe(tip, source)) ? tip : null,
+        tip: isTipShown(step.techniqueNote) ? step.techniqueNote! : null,
         ingredients: reading.uses.map((use) => ({
           id: items[use.ingredient].id,
           amount: amountFor(use, items[use.ingredient], scale),
