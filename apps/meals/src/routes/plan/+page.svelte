@@ -28,9 +28,11 @@
 
   let openDinner = $state(false)
   let openId = $state<string | null>(null)
+  let lateProblem = $state<string | null>(null)
 
   const week = $derived(weeklyPlanStore.weekStartDate)
   const meals = $derived(weeklyPlanStore.meals)
+  const problem = $derived(lateProblem ?? weeklyPlanStore.error)
   const openMeal = $derived(meals.find((meal) => meal.recipeId === openId))
 
   const dayIndex = (meal: PlannedMeal) => {
@@ -73,6 +75,7 @@
 
   function open(recipeId: string) {
     openId = recipeId
+    lateProblem = null
     openDinner = true
   }
 </script>
@@ -178,8 +181,8 @@
     </div>
   </div>
 
-  {#if weeklyPlanStore.error}
-    <p role="alert" class="alert-box mb-3">{weeklyPlanStore.error}</p>
+  {#if problem}
+    <p role="alert" class="alert-box mb-3">{problem}</p>
   {/if}
 
   {#if weeklyPlanStore.loading && meals.length === 0}
@@ -224,4 +227,5 @@
   bind:open={openDinner}
   meal={openMeal}
   title={(openId && recipeIndexStore.entriesById[openId]?.title) || 'Dinner'}
+  onlateproblem={(message) => (lateProblem = message)}
 />

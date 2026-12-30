@@ -14,16 +14,21 @@
     open?: boolean
     meal: PlannedMeal | undefined
     title: string
+    /** The last taps are saved as the sheet closes, so a failed save has to be shown behind it. */
+    onlateproblem: (message: string) => void
   }
 
-  let { open = $bindable(false), meal, title }: Props = $props()
+  let { open = $bindable(false), meal, title, onlateproblem }: Props = $props()
 
   let busy = $state(false)
   let error = $state<string | null>(null)
   /** How many the recipe itself serves. Undefined while it's being looked up. */
   let serves = $state<number | null | undefined>(undefined)
 
-  const peopleSaver = createPeopleSaver((message) => (error = message))
+  const peopleSaver = createPeopleSaver((message) => {
+    if (open) error = message
+    else onlateproblem(message)
+  })
   const recipeId = $derived(meal?.recipeId)
   const multiplier = $derived(
     meal ? (peopleSaver.multiplierFor(meal.recipeId) ?? meal.servingsMultiplier) : 1,
