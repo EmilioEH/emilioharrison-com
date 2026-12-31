@@ -19,7 +19,7 @@
 <Dialog open={row !== null} title={row?.food ?? ''} {onclose}>
   {#if row}
     <p class="mb-3 text-[16px] leading-snug text-muted">
-      {row.recipe.title}. Saved now: {row.now}. Without the clean-up: {row.was}.
+      {row.recipe.title}. Saved now: {row.now}. With the number back: {row.was}.
     </p>
     <div class="overflow-auto overscroll-contain rounded-lg border border-gold">
       {#each row.recipe.photos as photo, i (photo)}
