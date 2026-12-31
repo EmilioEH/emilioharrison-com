@@ -1,6 +1,6 @@
 import { parseIngredientLine, type IngredientItem } from '@emilio/culinary'
 import type { CheckedRecipe, Finding, Level } from '$lib/amount-check/types'
-import { sanitizeHttpUrl, sanitizeImageUrl } from '$lib/recipes/recipe-view-model'
+import { sanitizeHttpUrl } from '$lib/recipes/recipe-view-model'
 import { CLEANED_UP_AT, asCleanedUp, tidy, writtenLine } from './clean-up'
 import {
   fromWording,
@@ -16,6 +16,7 @@ import {
   type SavedRecipe,
   type Suspect,
 } from './evidence'
+import { photoAddresses } from './photos'
 
 /**
  * Finds amounts that lost their first number in the clean-up of July 26, and amounts like "1-1/2
@@ -114,15 +115,25 @@ function sizeWithoutCount({ kind, saved, missing }: Suspect): Evidence | null {
   }
 }
 
-/** `fits`: nothing proves it is right, but the way it is written says so. */
+/**
+ * `fits`: nothing proves it is right, but the way it is written says so.
+ *
+ * A step that uses more than the list has can't be explained by a right amount. The shopping details
+ * can: they were made from the same line, and a mistake in reading the page went into both.
+ */
 function judge(evidence: readonly Evidence[]): Level | 'right' | 'fits' {
-  const has = (says: 'was' | 'now', isProof: boolean) =>
-    evidence.filter((entry) => entry.says === says && entry.isProof === isProof).length
-  const hintsFromSteps = evidence.some((entry) => entry.from === 'step' && entry.says === 'was')
-  if (has('now', true)) return has('was', true) || hintsFromSteps ? 'unclear' : 'right'
-  if (has('was', true)) return has('now', false) ? 'likely' : 'sure'
-  if (has('was', false)) return has('now', false) ? 'unclear' : has('was', false) > 1 ? 'sure' : 'likely'
-  return has('now', false) ? 'fits' : 'unclear'
+  const isAgainstStep = evidence.some(({ from, says }) => from === 'step' && says === 'was')
+  const count = (says: 'was' | 'now', isProof: boolean) =>
+    evidence.filter(
+      (entry) => entry.says === says && (entry.isProof && !(isAgainstStep && entry.from === 'shopping' && says === 'now')) === isProof,
+    ).length
+  if (count('now', true)) return count('was', true) || isAgainstStep ? 'unclear' : 'right'
+  if (count('was', true)) return count('now', false) ? 'likely' : 'sure'
+  if (count('was', false)) {
+    if (count('now', false)) return isAgainstStep ? 'likely' : 'unclear'
+    return count('was', false) > 1 ? 'sure' : 'likely'
+  }
+  return count('now', false) ? 'fits' : 'unclear'
 }
 
 function shortHash(text: string): string {
@@ -144,7 +155,6 @@ export function checkRecipe(recipe: SavedRecipe, version: string, webLines?: rea
   )
   const isNewer = typeof recipe.createdAt === 'string' && recipe.createdAt > CLEANED_UP_AT
   const sourceUrl = sanitizeHttpUrl(recipe.sourceUrl)
-  const photoUrl = sanitizeImageUrl(recipe.sourceImage)
   const view: CheckedRecipe = {
     id: recipe.id,
     title: tidy(recipe.title) || 'Untitled recipe',
@@ -154,8 +164,8 @@ export function checkRecipe(recipe: SavedRecipe, version: string, webLines?: rea
     rare: 0,
     unread: isNewer ? [] : rows.filter(hasUnreadFraction).map(savedLine),
     isNewer,
+    photos: photoAddresses(recipe),
     ...(sourceUrl ? { sourceUrl } : {}),
-    ...(photoUrl ? { photoUrl } : {}),
   }
 
   const copies = isNewer ? [] : oldLines(recipe)

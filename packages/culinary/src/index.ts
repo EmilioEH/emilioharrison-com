@@ -64,7 +64,7 @@ export {
   sharedWords,
 } from './recipe-fidelity'
 export type { NormalizeRecipeInput } from './normalize-recipe-core'
-export type { GeminiCallReport, GeminiSettings } from './gemini-call'
+export { readGeminiCall, type GeminiCallReport, type GeminiSettings } from './gemini-call'
 export { usableGroceryItems } from './grocery-items'
 export { consolidateGroceryList, mergeGroceryItemsByKey } from './consolidate-grocery'
 export {

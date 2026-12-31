@@ -1,5 +1,17 @@
+import { SvelteSet } from 'svelte/reactivity'
 import { base } from '$app/paths'
-import { CHECK_AT_ONCE, type CheckedRecipe, type Choice, type Finding, type Fix, type FixResult, type Overview } from './types'
+import { expectedCost } from './reading-cost'
+import {
+  CHECK_AT_ONCE,
+  type CheckedRecipe,
+  type Choice,
+  type Finding,
+  type Fix,
+  type FixResult,
+  type Overview,
+  type PhotoReading,
+  type ReadResult,
+} from './types'
 
 const URL = `${base}/api/amounts`
 const AT_ONCE = 3
@@ -32,7 +44,17 @@ async function each<T>(items: readonly T[], work: (item: T) => Promise<void>): P
 export interface Row extends Finding {
   recipe: CheckedRecipe
   choice?: Choice
+  /** What the photos of its page say, once they were read. */
+  photo?: PhotoReading
+  /** The answer that was given isn't what the photo shows. */
+  isAgainstPhoto: boolean
+  /** Neither a photo of its page nor a web page that can be read. */
+  hasNoSource: boolean
 }
+
+const isAgainst = (choice?: Choice, photo?: PhotoReading) =>
+  (choice === 'leave' && (photo?.says === 'was' || photo?.says === 'other')) ||
+  (choice === 'fix' && (photo?.says === 'now' || photo?.says === 'other'))
 
 /**
  * The check as this phone sees it. The server looks through the recipes a few at a time, so one slow
@@ -52,14 +74,29 @@ export function createAmountCheck(pauseMs = 1500) {
   let lastFixed = $state<Fix[]>([])
   let isSkipping = false
   let isStopped = false
-  const readFromWeb = new Set<string>()
+  const readFromWeb = new SvelteSet<string>()
+  const closedWebPages = new SvelteSet<string>()
+  let readings = $state<Record<string, PhotoReading>>({})
+  let spentUsd = $state(0)
+  let reading = $state<{ done: number; total: number } | null>(null)
+  let readingProblem = $state<'failed' | 'limit' | null>(null)
 
   const recipes = $derived(Object.values(checked))
   const rows = $derived(
     [...recipes]
       .sort((a, b) => a.title.localeCompare(b.title))
       .flatMap((recipe) =>
-        recipe.findings.map((finding): Row => ({ ...finding, recipe, choice: answers[finding.key] })),
+        recipe.findings.map((finding): Row => {
+          const [choice, photo] = [answers[finding.key], readings[finding.key]]
+          return {
+            ...finding,
+            recipe,
+            choice,
+            photo,
+            isAgainstPhoto: isAgainst(choice, photo),
+            hasNoSource: recipe.photos.length === 0 && (!recipe.sourceUrl || closedWebPages.has(recipe.id)),
+          }
+        }),
       ),
   )
   const missing = $derived(titles.length - recipes.length)
@@ -70,6 +107,23 @@ export function createAmountCheck(pauseMs = 1500) {
     right: recipes.reduce((sum, recipe) => sum + recipe.right, 0),
     rare: recipes.reduce((sum, recipe) => sum + recipe.rare, 0),
     unread: recipes.flatMap(({ id, title, unread }) => unread.map((line) => ({ id, title, line }))),
+  })
+
+  /** Recipes with a photo of their page and an amount that wasn't read yet. */
+  const readable = $derived(
+    recipes
+      .filter(({ photos }) => photos.length > 0)
+      .map(({ id, photos, findings }) => ({
+        id,
+        photos: photos.length,
+        keys: findings.map(({ key }) => key).filter((key) => !readings[key]),
+      }))
+      .filter(({ keys }) => keys.length > 0),
+  )
+  const toRead = $derived({
+    amounts: readable.reduce((sum, { keys }) => sum + keys.length, 0),
+    photos: readable.reduce((sum, { photos }) => sum + photos, 0),
+    usd: expectedCost(readable.length, readable.reduce((sum, { photos }) => sum + photos, 0)),
   })
 
   const take = (recipe: CheckedRecipe) => void (checked[recipe.id] = recipe)
@@ -108,9 +162,11 @@ export function createAmountCheck(pauseMs = 1500) {
       if (isRead) {
         take(recipe)
         readFromWeb.add(id)
-      }
+        closedWebPages.delete(id)
+      } else closedWebPages.add(id)
       return isRead
     } catch {
+      closedWebPages.add(id)
       return false
     }
   }
@@ -126,7 +182,7 @@ export function createAmountCheck(pauseMs = 1500) {
     phase = 'opening'
     try {
       const overview = await call<Overview>()
-      ;({ recipes: titles, answers, fixes } = overview)
+      ;({ recipes: titles, answers, fixes, readings, spentUsd } = overview)
     } catch (err) {
       error = message(err)
       phase = 'failed'
@@ -163,6 +219,29 @@ export function createAmountCheck(pauseMs = 1500) {
       before.forEach(([key, value]) => set(key, value))
       error = message(err)
     }
+  }
+
+  /** Has the photos read that weren't yet. This is the only thing here that costs money. */
+  async function readPhotos() {
+    if (reading) return
+    const queue = [...readable]
+    reading = { done: 0, total: queue.length }
+    readingProblem = null
+    await each(queue, async ({ id, keys }) => {
+      if (isStopped || readingProblem === 'limit') return
+      try {
+        const result = await call<ReadResult>({ action: 'read', id, keys })
+        Object.assign(readings, result.readings)
+        spentUsd = Math.max(spentUsd, result.spentUsd)
+        if (result.status === 'limit') readingProblem = 'limit'
+        else if (result.status === 'failed') readingProblem ??= 'failed'
+        else if (result.status === 'changed') await checkAgain(id)
+      } catch {
+        readingProblem ??= 'failed'
+      }
+      if (reading) reading.done++
+    })
+    reading = null
   }
 
   /** Corrects the chosen amounts, one recipe after the other. */
@@ -225,10 +304,15 @@ export function createAmountCheck(pauseMs = 1500) {
     get looked() { return Math.min(looked, titles.length) },
     get web() { return web },
     get fixing() { return fixing },
+    get toRead() { return toRead },
+    get reading() { return reading },
+    get readingProblem() { return readingProblem },
+    get spentUsd() { return spentUsd },
     load,
     checkMissing,
     choose,
     fix,
+    readPhotos,
     undo,
     skipWeb: () => void (isSkipping = true),
     stop: () => void (isStopped = true),

@@ -4,7 +4,9 @@
   import { createAmountCheck, type Row } from '$lib/amount-check/amount-check.svelte'
   import { count, listAsText } from '$lib/amount-check/list-text'
   import type { Level } from '$lib/amount-check/types'
+  import { inCents } from '$lib/amount-check/reading-cost'
   import AmountCard from '$lib/components/amount-check/AmountCard.svelte'
+  import PhotoViewer from '$lib/components/amount-check/PhotoViewer.svelte'
   import Dialog from '$lib/components/Dialog.svelte'
   import TopBar from '$lib/components/TopBar.svelte'
   import { keepScreenOn } from '$lib/keep-screen-on'
@@ -15,10 +17,17 @@
     return () => check.stop()
   })
   const isWorking = $derived(['opening', 'checking', 'web'].includes(check.phase))
-  $effect(() => (isWorking || check.fixing ? keepScreenOn() : undefined))
+  $effect(() => (isWorking || check.fixing || check.reading ? keepScreenOn() : undefined))
 
-  const of = (level: Level) => check.rows.filter((row) => row.level === level)
-  const sure = $derived(of('sure'))
+  /** What the printed page says goes before everything else. */
+  const settled = (row: Row) => ['was', 'now', 'other'].includes(row.photo?.says ?? '')
+  const of = (level: Level) => check.rows.filter((row) => row.level === level && !settled(row))
+  const shown = (says: string) => check.rows.filter((row) => row.photo?.says === says)
+  const sure = $derived([...shown('was'), ...of('sure')])
+  const other = $derived(shown('other'))
+  const right = $derived(shown('now'))
+  const against = $derived(check.rows.filter((row) => row.isAgainstPhoto).length)
+  const noSource = $derived(check.rows.filter((row) => row.hasNoSource).length)
   const likely = $derived(of('likely'))
   const unclear = $derived(of('unclear').filter((row) => !row.fits))
   const fits = $derived(of('unclear').filter((row) => row.fits))
@@ -43,6 +52,7 @@
       .join(' '),
   )
 
+  let viewed = $state<Row | null>(null)
   let isReviewing = $state(false)
   let copied = $state<'yes' | 'no' | null>(null)
   let undoing = $state<string | null>(null)
@@ -59,7 +69,7 @@
   }
   async function copy() {
     try {
-      await navigator.clipboard.writeText(listAsText(check.rows, summary))
+      await navigator.clipboard.writeText(listAsText(check.rows, check.fixes, summary))
       copied = 'yes'
     } catch {
       copied = 'no'
@@ -76,7 +86,7 @@
 {#snippet cards(rows: Row[])}
   <ul class="border-t border-gold">
     {#each rows as row (row.key)}
-      <AmountCard {row} onchoose={(choice) => void check.choose([row.key], choice)} />
+      <AmountCard {row} onchoose={(choice) => void check.choose([row.key], choice)} onphoto={() => (viewed = row)} />
     {/each}
   </ul>
 {/snippet}
@@ -145,6 +155,52 @@
       </p>
     {/if}
 
+    {#if check.reading || check.toRead.amounts > 0 || check.spentUsd > 0}
+      <section aria-labelledby="photos" class="mt-6 rounded-2xl border-[1.5px] border-edge bg-card p-4">
+        <h2 id="photos" class="text-[24px] font-semibold leading-tight">Check with the photos</h2>
+        {#if check.reading}
+          <p role="status" class="mt-2 text-[17px] leading-snug">
+            Reading the photos: {check.reading.done} of {count(check.reading.total, 'recipe')} done. Keep this page open.
+          </p>
+        {:else}
+          {#if check.toRead.amounts > 0}
+            <p class="mt-2 text-[17px] leading-snug">
+              Google’s AI can read {count(check.toRead.amounts, 'amount')} from the photos of the printed pages. It isn’t
+              told which amount is in doubt, and two different models have to agree. It changes no recipe.
+            </p>
+            <button type="button" class="btn-second mt-3" onclick={() => check.readPhotos()}>
+              Read {count(check.toRead.photos, 'photo')}, about {inCents(check.toRead.usd)}
+            </button>
+            <p class="mt-2 text-[16px] leading-snug text-muted">
+              It stops at $1.{check.spentUsd > 0 ? ` Spent so far: about ${inCents(check.spentUsd)}.` : ''}
+            </p>
+          {:else}
+            <p class="mt-2 text-[17px] leading-snug">
+              All photos are read. That cost about {inCents(check.spentUsd)}.
+            </p>
+          {/if}
+          {#if check.readingProblem}
+            <p role="alert" class="alert-box mt-3">
+              {check.readingProblem === 'limit'
+                ? 'The $1 for reading photos is used up, so the rest is for you to look at.'
+                : 'Some photos could not be read. Nothing is lost, you can press the button again.'}
+            </p>
+          {/if}
+          {#if against > 0}
+            <p role="status" class="alert-box mt-3">
+              {against === 1 ? 'One of your answers is' : `${against} of your answers are`} not what the photo shows.
+              {against === 1 ? 'It is' : 'They are'} marked below.
+            </p>
+          {/if}
+        {/if}
+        {#if noSource > 0}
+          <p class="mt-2 text-[16px] leading-snug text-muted">
+            {count(noSource, 'amount has', 'amounts have')} no photo and no web page to check with.
+          </p>
+        {/if}
+      </section>
+    {/if}
+
     {#if sure.length > 0}
       <section aria-labelledby="sure" class="mt-7">
         <h2 id="sure" class="text-[26px] font-semibold leading-tight">These lost a number ({sure.length})</h2>
@@ -156,6 +212,13 @@
           <div class="mt-3"></div>
         {/if}
         {@render cards(sure)}
+      </section>
+    {/if}
+
+    {#if other.length > 0}
+      <section aria-labelledby="other" class="mt-8">
+        <h2 id="other" class="mb-3 text-[26px] font-semibold leading-tight">The photo shows another amount ({other.length})</h2>
+        {@render cards(other)}
       </section>
     {/if}
 
@@ -188,6 +251,16 @@
           Nothing proves these, but they are written the way a right amount is: “1/2 pound”, not “1/2 pounds”.
         </p>
         {@render cards(fits)}
+      </details>
+    {/if}
+
+    {#if right.length > 0}
+      <details class="mt-4 border-b border-gold">
+        <summary class="min-h-[48px] cursor-pointer py-3 text-heading">
+          <h2 class="inline text-[24px] font-semibold leading-tight">Right on the photo ({right.length})</h2>
+        </summary>
+        <p class="mb-3 text-[16px] leading-snug text-muted">The printed page has the amount that is saved.</p>
+        {@render cards(right)}
       </details>
     {/if}
 
@@ -243,6 +316,8 @@
     {/if}
   {/if}
 </main>
+
+<PhotoViewer row={viewed} onclose={() => (viewed = null)} />
 
 {#if check.phase === 'ready' && check.rows.length > 0}
   <section aria-label="Your choices" class="foot pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
