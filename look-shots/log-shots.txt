@@ -4,7 +4,7 @@
 [WebServer]       2 │   "extends": "./.svelte-kit/tsconfig.json",
 [WebServer]         ╵              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 [WebServer] 
-[WebServer] [33m1:36:12 AM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] [33m1:38:25 AM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
 [WebServer] https://svelte.dev/e/const_tag_deprecated[39m
 [WebServer] 46: 
 [WebServer] 47: {#if constructors[1]}
@@ -12,7 +12,7 @@
 [WebServer]                                           ^
 [WebServer] 49:               <!-- svelte-ignore binding_property_non_reactive -->
 [WebServer] 50:               <Pyramid_0 bind:this={components[0]} data={data_0} {form} params={page.params}>
-[WebServer] [33m1:36:12 AM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] [33m1:38:25 AM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
 [WebServer] https://svelte.dev/e/const_tag_deprecated[39m
 [WebServer] 54: 
 [WebServer] 55: {:else}
@@ -23,7 +23,7 @@
 [WebServer] Browserslist: browsers data (caniuse-lite) is 12 months old. Please run:
 [WebServer]   npx update-browserslist-db@latest
 [WebServer]   Why you should do it regularly: https://github.com/browserslist/update-db#readme
-[WebServer] [33m1:36:18 AM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] [33m1:38:31 AM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
 [WebServer] https://svelte.dev/e/const_tag_deprecated[39m
 [WebServer] 46: 
 [WebServer] 47: {#if constructors[1]}
@@ -31,7 +31,7 @@
 [WebServer]                                           ^
 [WebServer] 49:               <!-- svelte-ignore binding_property_non_reactive -->
 [WebServer] 50:               <Pyramid_0 bind:this={components[0]} data={data_0} {form} params={page.params}>
-[WebServer] [33m1:36:18 AM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] [33m1:38:31 AM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
 [WebServer] https://svelte.dev/e/const_tag_deprecated[39m
 [WebServer] 54: 
 [WebServer] 55: {:else}
@@ -52,11 +52,11 @@
 
 Running 6 tests using 2 workers
 
-  ✓  1 [shots] › tests/shots/look.spec.ts:60:7 › phone dark › add (5.2s)
-  ✓  2 [shots] › tests/shots/look.spec.ts:60:7 › phone light › add (5.2s)
-  ✓  3 [shots] › tests/shots/look.spec.ts:60:7 › small light › add (6.1s)
-  ✓  4 [shots] › tests/shots/look.spec.ts:60:7 › fold light › add (7.2s)
-  ✓  5 [shots] › tests/shots/look.spec.ts:60:7 › fold dark › add (5.8s)
-  ✓  6 [shots] › tests/shots/look.spec.ts:60:7 › wide light › add (5.6s)
+  ✓  2 [shots] › tests/shots/look.spec.ts:60:7 › phone dark › add (4.8s)
+  ✓  1 [shots] › tests/shots/look.spec.ts:60:7 › phone light › add (4.9s)
+  ✓  3 [shots] › tests/shots/look.spec.ts:60:7 › small light › add (4.8s)
+  ✓  4 [shots] › tests/shots/look.spec.ts:60:7 › fold light › add (5.0s)
+  ✓  5 [shots] › tests/shots/look.spec.ts:60:7 › fold dark › add (4.9s)
+  ✓  6 [shots] › tests/shots/look.spec.ts:60:7 › wide light › add (5.2s)
 
-  6 passed (36.4s)
+  6 passed (32.7s)
