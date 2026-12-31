@@ -1,11 +1,15 @@
 import {
+  aboutRecipe,
   formatQuantity,
-  gramsForIngredient,
+  ingredientText,
+  isCookingFormat,
   normalizeProtein,
   normalizeUnit,
+  scaleAmount,
   scaleIngredient,
   scaleStepSegments,
   unitLabel,
+  weightText,
   withMeasuredIngredients,
   type IngredientGroupRange,
   type IngredientItem,
@@ -66,8 +70,10 @@ export interface RenderableIngredient {
   id: string
   name: string
   amountText: string
-  grams: number | null
-  gramHint: string | null
+  /** Its weight, when the amount isn't already one: "125 g". */
+  weight: string | null
+  /** The part of the recipe that makes it. */
+  madeIn?: string
   prep?: string
   note?: string
   isOptional?: boolean
@@ -107,6 +113,13 @@ export interface RenderableRecipe {
   activeMinutes: number | null
   totalMinutes: number | null
   baseServings: number | null
+  /** What `baseServings` counts, when that isn't people: "tamales". */
+  makesOf: string | null
+  /** How many people it is for, or null when the recipe doesn't say. */
+  serves: number | null
+  isTotalWorkedOut: boolean
+  /** What the recipe itself leaves out. */
+  gaps: string[]
   scaledServings: number | null
   multiplier: number
   equipment: string[]
@@ -116,6 +129,8 @@ export interface RenderableRecipe {
   ingredientGroups: RenderableIngredientGroup[]
   stepPhases: RenderableStepPhase[]
   isNormalized: boolean
+  /** In the household's cooking format, with short steps and bold amounts. */
+  isCookingFormat: boolean
   normalizationStatus: NormalizationStatus
   normalizationError?: string
   originalTextDisplay: string
@@ -168,22 +183,24 @@ function toRenderableIngredient(
   item: IngredientItem,
   multiplier: number,
   fallbackId: string,
+  isInFormat = false,
 ): RenderableIngredient {
   const [measured] = withMeasuredIngredients([item])
   const isScaled = Math.abs(multiplier - 1) >= 1e-9
   const scaled = isScaled ? scaleIngredient(measured, multiplier) : measured
   const normalizedUnit = scaled.unit ? normalizeUnit(scaled.unit) : null
   const canonicalUnitId = normalizedUnit?.id ?? scaled.unit
-  const amountText = formatScaledAmountText(item, scaled, isScaled)
-  const grams = gramsForIngredient(scaled.name, scaled.quantity, canonicalUnitId)
-  const gramHint = grams !== null ? `(${grams}g)` : null
+  const amountText = isInFormat
+    ? scaleAmount(item.amount ?? '', multiplier)
+    : formatScaledAmountText(item, scaled, isScaled)
+  const weight = item.weight ? scaleAmount(item.weight, multiplier) : weightText(scaled.name, amountText, scaled.prep)
 
   return {
     id: item.id || fallbackId,
     name: scaled.name.trim(),
     amountText,
-    grams,
-    gramHint,
+    weight: weight ?? null,
+    ...(item.madeIn ? { madeIn: item.madeIn } : {}),
     ...(scaled.prep ? { prep: scaled.prep } : {}),
     ...(scaled.note ? { note: scaled.note } : {}),
     ...(scaled.isOptional ? { isOptional: true } : {}),
@@ -276,14 +293,6 @@ function buildLegacyStepGroupsRaw(
   return groupByInclusiveRanges(cleaned, ranges, 'Method', 'Additional Steps')
 }
 
-function formatLegacyIngredientLine(item: IngredientItem): string {
-  if (item.original?.trim()) return item.original.trim()
-  const lead = [item.amount?.trim(), item.name?.trim()].filter(Boolean).join(' ')
-  const parts = [lead]
-  if (item.prep?.trim()) parts.push(item.prep.trim())
-  return parts.filter(Boolean).join(', ')
-}
-
 /**
  * Constructs a readable plain-text snapshot from a legacy recipe's top-level
  * fields (`title`, times, `ingredients[]`, `steps[]`, and optional group ranges)
@@ -311,7 +320,7 @@ export function buildLegacySourceText(doc: RecipeDoc): string {
     for (const group of ingGroups) {
       if (showHeaders) lines.push(`${group.label}:`)
       for (const item of group.items) {
-        const line = formatLegacyIngredientLine(item)
+        const line = ingredientText(item)
         if (line) lines.push(`- ${line}`)
       }
     }
@@ -362,6 +371,9 @@ export function toRenderableRecipe(doc: RecipeDoc, multiplier = 1): RenderableRe
   const isNormalized = Boolean(
     layout && layout.ingredientGroups.length > 0 && layout.stepPhases.length > 0,
   )
+
+  const isInFormat = isNormalized && isCookingFormat(layout)
+  const { makesOf = null, isTotalWorkedOut = false, gaps = [] } = aboutRecipe(layout)
 
   const safeThumb = sanitizeImageUrl(doc.thumbUrl)
   const seenImages = new Set<string>()
@@ -425,7 +437,7 @@ export function toRenderableRecipe(doc: RecipeDoc, multiplier = 1): RenderableRe
     ? layout!.ingredientGroups.map((group, gIdx) => ({
         label: group.label?.trim() || 'Ingredients',
         items: group.items.map((item, iIdx) =>
-          toRenderableIngredient(item, safeMultiplier, `g${gIdx}-i${iIdx}`),
+          toRenderableIngredient(item, safeMultiplier, `g${gIdx}-i${iIdx}`, isInFormat),
         ),
       }))
     : buildLegacyIngredientGroupsRaw(doc.ingredients ?? [], doc.ingredientGroups).map(
@@ -486,6 +498,10 @@ export function toRenderableRecipe(doc: RecipeDoc, multiplier = 1): RenderableRe
     activeMinutes,
     totalMinutes,
     baseServings,
+    makesOf,
+    serves: makesOf ? null : baseServings,
+    isTotalWorkedOut,
+    gaps,
     scaledServings,
     multiplier: safeMultiplier,
     equipment,
@@ -495,6 +511,7 @@ export function toRenderableRecipe(doc: RecipeDoc, multiplier = 1): RenderableRe
     ingredientGroups,
     stepPhases,
     isNormalized,
+    isCookingFormat: isInFormat,
     normalizationStatus,
     ...(doc.normalizationError ? { normalizationError: doc.normalizationError } : {}),
     originalTextDisplay,

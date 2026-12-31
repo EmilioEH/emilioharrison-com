@@ -52,7 +52,7 @@
       getMealsBackend()
         .getRecipeDoc(recipeId)
         .then((doc) => {
-          servesById[recipeId] = doc ? toRenderableRecipe(doc, 1).baseServings : null
+          servesById[recipeId] = doc ? toRenderableRecipe(doc, 1).serves : null
         })
         .catch(() => askedServes.delete(recipeId))
     }

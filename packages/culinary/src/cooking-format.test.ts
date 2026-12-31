@@ -1,7 +1,8 @@
 import type { GoogleGenAI } from '@google/genai'
 import { describe, expect, it, vi } from 'vitest'
-import { addMissingPrep, checkIngredients, checkSteps, readIngredients, readSteps, weightText } from './cooking-format'
-import { formatForCooking, ingredientsPrompt, numberedSteps, stepsPrompt } from './cooking-format-core'
+import { addMissingPrep, checkIngredients, checkSteps, readIngredients, readSteps } from './cooking-format'
+import { weightText } from './ingredient-weights'
+import { formatForCooking, ingredientsPrompt, numberedSteps, readSections, stepsPrompt } from './cooking-format-core'
 
 const input = {
   title: 'Braised Beef',
@@ -41,7 +42,6 @@ const goodParts = () => ({
 })
 const goodSteps = () => ({
   tools: ['Dutch oven'],
-  guessedMinutes: 160,
   phases: [
     {
       title: 'Cook the beef',
@@ -81,7 +81,7 @@ describe('reading the ingredients', () => {
     expect(parts[0].items[2].weight).toBe('27 g')
     expect(weightText('garlic powder', '½ tsp')).toBe('2 g')
     expect(weightText('something odd', '1 cup')).toBeUndefined()
-    expect(weightText('eggs', '2')).toBeUndefined()
+    expect(weightText('eggs', '2')).toBe('about 100 g')
   })
 
   it('keeps a weight the recipe prints and drops one the AI made up', () => {
@@ -175,7 +175,7 @@ describe('asking', () => {
     const { client, generateContent } = gemini(goodParts(), goodSteps())
     const result = await formatForCooking(client, input, { timeoutMs: 1000 })
     expect(result).toMatchObject({ asks: 2, first: [], left: [] })
-    expect(result.format).toMatchObject({ makes: { amount: '6', of: 'servings' }, guessedMinutes: 160, isIncomplete: false })
+    expect(result.format).toMatchObject({ makes: { amount: '6', of: 'servings' }, aboutMinutes: 135, isIncomplete: false })
     expect(generateContent.mock.calls[1][0].contents[0].parts[0].text).toContain('i1: 3 lb beef chuck, cut into chunks [first: cut into chunks]')
   })
 
@@ -196,9 +196,31 @@ describe('asking', () => {
     expect(result.left.map((p) => p.kind).sort()).toEqual(['detail-added', 'detail-lost'])
   })
 
+  it('shows the recipe\'s own words where the second answer is wrong too', async () => {
+    const bad = goodSteps()
+    bad.phases[0].steps[3].time = '3 hours'
+    const { client } = gemini(goodParts(), bad, bad)
+    const { format } = await formatForCooking(client, input, { timeoutMs: 1000 })
+    const braise = format.phases[0].steps[3]
+    expect(braise.time).toBeUndefined()
+    expect(braise.ownWords).toBe('Cover and braise for 2 hours, until tender.')
+  })
+
   it('fails when no answer can be read', async () => {
     const { client } = gemini('nope', '{"parts":[]}')
     await expect(formatForCooking(client, input, { timeoutMs: 1000 })).rejects.toThrow(/no ingredients/)
+  })
+
+  it('checks pasted text by its own headings', async () => {
+    const sourceText = 'Soup\n\nIngredients:\nBroth\n- 1 cup rice\n- 2 cups broth\n\nDirections\n1. Boil the rice in the broth for 10 minutes.\n2. Serve it in a bowl.'
+    expect(readSections(sourceText)).toEqual({
+      ingredients: ['1 cup rice', '2 cups broth'],
+      steps: ['1. Boil the rice in the broth for 10 minutes.', '2. Serve it in a bowl.'],
+    })
+    expect(readSections('Soup\nBoil the rice.')).toBeNull()
+    const { client, generateContent } = gemini({ parts: [{ label: 'Soup', items: [item('rice', '1 cup')] }] }, 'x', 'x', 'x')
+    await formatForCooking(client, { sourceText }, { timeoutMs: 1000 }).catch(() => {})
+    expect(generateContent.mock.calls[1][0].contents.at(-1)!.parts[0].text).toContain('not in your list: 2 cups broth')
   })
 
   it('works from the text alone when a recipe has no lists', () => {

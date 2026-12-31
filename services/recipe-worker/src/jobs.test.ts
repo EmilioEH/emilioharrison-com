@@ -394,7 +394,7 @@ describe('runNormalizationForDoc', () => {
       {
         title: 'Steak Tips',
         sourceText: 'Original steak tips source text',
-        ingredients: [{ name: 'steak', amount: '1 lb' }],
+        ingredients: [{ name: 'steak', amount: '1 lb', original: '1 lb steak' }],
         steps: ['Sear it.'],
         servings: 4,
       },
@@ -444,7 +444,7 @@ describe('runNormalizationForDoc', () => {
 
     const input = (deps.normalizeRecipe as ReturnType<typeof vi.fn>).mock.calls[0][1]
     expect(input).not.toHaveProperty('sourceText')
-    expect(input.ingredients).toEqual(edited)
+    expect(input.ingredients).toEqual(edited.map((item) => ({ ...item, original: '1 cup honey' })))
   })
 
   it('skips already-claimed doc when claimRecipeNormalization returns null', async () => {

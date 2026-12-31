@@ -1,4 +1,5 @@
 import {
+  aboutRecipe,
   buildRecipeIndexEntry,
   classifyAisle,
   formatQuantity,
@@ -27,6 +28,13 @@ import {
 } from '$lib/firebase/client'
 import type { ImportedRecipe } from '$lib/server/url-importer'
 import { tipCheck } from './cooking-steps'
+import {
+  fromFormatStepInput,
+  isEmptyFormatStep,
+  toFormatStepInput,
+  type EditedItem,
+  type FormatStepInput,
+} from './format-edit'
 import { markStep } from './step-text'
 import {
   buildLegacySourceText,
@@ -42,6 +50,8 @@ export interface EditIngredientInput {
   note?: string
   aisle?: string
   isOptional?: boolean
+  /** Kept from a recipe in the cooking format, where steps point at their ingredients. */
+  saved?: Pick<IngredientItem, 'id' | 'name' | 'amount' | 'aisle' | 'weight' | 'madeIn'>
 }
 
 export interface EditIngredientGroupInput {
@@ -53,10 +63,13 @@ export interface EditStepInput {
   leadIn: string
   markup: string
   techniqueNote?: string
+  /** The same step in the cooking format. Then `leadIn` and `markup` are not used. */
+  format?: FormatStepInput
 }
 
 export interface EditStepPhaseInput {
   title: string
+  during?: string
   steps: EditStepInput[]
 }
 
@@ -169,13 +182,16 @@ function normalizeIngredientInput(raw: EditIngredientInput, index: number): Ingr
     : typeof measured.quantity !== 'number' && amount
       ? normalizeUnit(amount).id ?? undefined
       : undefined
-  const aisle = raw.aisle?.trim() || classifyAisle(measured.name)
+  const { saved } = raw
+  const isSameFood = saved?.name === name
+  const isSameLine = isSameFood && saved?.amount === amount
+  const aisle = raw.aisle?.trim() || (isSameFood && saved?.aisle) || classifyAisle(measured.name)
   const lead = [amount, measured.name].filter(Boolean).join(' ')
   const original = [lead, prep].filter(Boolean).join(', ')
 
   return {
-    id: `ing-${index + 1}`,
-    name: measured.name,
+    id: saved?.id ?? `ing-${index + 1}`,
+    name: saved ? name || amount : measured.name,
     amount,
     ...(typeof measured.quantity === 'number' ? { quantity: measured.quantity } : {}),
     ...(canonicalUnit ? { unit: canonicalUnit } : {}),
@@ -183,6 +199,8 @@ function normalizeIngredientInput(raw: EditIngredientInput, index: number): Ingr
     ...(measured.note ? { note: measured.note } : {}),
     aisle,
     ...(raw.isOptional ? { isOptional: true } : {}),
+    ...(isSameLine && saved?.weight ? { weight: saved.weight } : {}),
+    ...(isSameFood && saved?.madeIn ? { madeIn: saved.madeIn } : {}),
     original,
   }
 }
@@ -290,6 +308,42 @@ function stepToPlainText(step: CookingStep): string {
   return `${leadIn}: ${body}`
 }
 
+function toCookingStep(raw: EditStepInput, items: readonly EditedItem[]): CookingStep | null {
+  if (raw.format) {
+    if (isEmptyFormatStep(raw.format)) return null
+    const { sentence, ...step } = fromFormatStepInput(raw.format, items)
+    return { leadIn: step.action, segments: parseStepMarkup(sentence), ...step }
+  }
+  const leadIn = String(raw.leadIn ?? '').trim()
+  const markup = String(raw.markup ?? '').trim()
+  if (!leadIn && !markup) return null
+  const techniqueNote = raw.techniqueNote?.trim() || undefined
+  return {
+    leadIn,
+    segments: parseStepMarkup(markup || leadIn),
+    ...(techniqueNote ? { techniqueNote } : {}),
+  }
+}
+
+/**
+ * What the cooking format knew about the whole recipe. A total that was worked out stays marked as
+ * such until someone fills in their own, and a gap is gone once the steps have changed.
+ */
+function keepAbout(input: RecipeEditInput, existing: CookingLayout | undefined, steps: readonly string[]) {
+  const { makesOf, isTotalWorkedOut, gaps } = aboutRecipe(existing)
+  const stepsBefore = (existing?.stepPhases ?? []).flatMap((phase) => phase.steps.map(stepToPlainText))
+  const isTotalKept = Boolean(isTotalWorkedOut && existing?.totalMinutes && !input.totalMinutes)
+  const about = {
+    ...(makesOf && input.servings ? { makesOf } : {}),
+    ...(isTotalKept ? { isTotalWorkedOut: true } : {}),
+    ...(gaps?.length && stepsBefore.join('\n') === steps.join('\n') ? { gaps } : {}),
+  }
+  return {
+    about: Object.keys(about).length > 0 ? about : undefined,
+    totalMinutes: isTotalKept ? existing?.totalMinutes : undefined,
+  }
+}
+
 interface StructuredEditPayload {
   cookingLayout?: CookingLayout
   ingredients: IngredientItem[]
@@ -305,7 +359,7 @@ interface StructuredEditPayload {
 
 function buildStructuredPayload(
   input: RecipeEditInput,
-  existingAllergens: readonly string[] = [],
+  existing?: CookingLayout,
 ): StructuredEditPayload {
   const activeMinutes = clampMinutes(input.activeMinutes)
   const enteredTotal = clampMinutes(input.totalMinutes)
@@ -324,13 +378,14 @@ function buildStructuredPayload(
     MAX_METADATA_JOINED_CHARS,
   )
   const allergens = capStringList(
-    dedupeStrings(existingAllergens, MAX_METADATA_ITEMS),
+    dedupeStrings(existing?.allergens, MAX_METADATA_ITEMS),
     MAX_METADATA_ITEMS,
     MAX_METADATA_JOINED_CHARS,
   )
 
   const layoutIngredientGroups: IngredientGroupLayout[] = []
   const flatIngredients: IngredientItem[] = []
+  const editedItems: EditedItem[] = []
   const ingredientGroupRanges: IngredientGroupRange[] = []
 
   for (const rawGroup of input.ingredientGroups.slice(0, 30)) {
@@ -342,6 +397,12 @@ function buildStructuredPayload(
       if (!normalized) continue
       groupItems.push(normalized)
       flatIngredients.push(normalized)
+      editedItems.push({
+        id: normalized.id!,
+        name: normalized.name,
+        amount: normalized.amount,
+        ...(rawItem.saved ? { before: { name: rawItem.saved.name, amount: rawItem.saved.amount } } : {}),
+      })
     }
     if (groupItems.length > 0) {
       const label = rawGroup.label?.trim() || 'Ingredients'
@@ -369,16 +430,8 @@ function buildStructuredPayload(
         stepsLimitReached = true
         break
       }
-      const leadIn = String(rawStep.leadIn ?? '').trim()
-      const markup = String(rawStep.markup ?? '').trim()
-      if (!leadIn && !markup) continue
-      const segments = parseStepMarkup(markup || leadIn)
-      const techniqueNote = rawStep.techniqueNote?.trim() || undefined
-      const cookingStep: CookingStep = {
-        leadIn,
-        segments,
-        ...(techniqueNote ? { techniqueNote } : {}),
-      }
+      const cookingStep = toCookingStep(rawStep, editedItems)
+      if (!cookingStep) continue
       const plainText = stepToPlainText(cookingStep)
       const addedLength = flatSteps.length === 0 ? plainText.length : 1 + plainText.length
       if (flatStepsJoinedLength + addedLength > MAX_STEPS_JOINED_CHARS) {
@@ -394,7 +447,11 @@ function buildStructuredPayload(
     }
     if (phaseSteps.length > 0) {
       const title = rawPhase.title?.trim() || 'Method'
-      layoutStepPhases.push({ title, steps: phaseSteps })
+      layoutStepPhases.push({
+        title,
+        ...(rawPhase.during ? { during: rawPhase.during } : {}),
+        steps: phaseSteps,
+      })
       stepGroupRanges.push({
         header: title,
         startIndex,
@@ -404,10 +461,13 @@ function buildStructuredPayload(
   }
 
   const hasLayout = layoutIngredientGroups.length > 0 && layoutStepPhases.length > 0
+  const kept = keepAbout(input, existing, flatSteps)
+  if (hasLayout && kept.about) layoutIngredientGroups[0].about = kept.about
+  const shownTotal = totalMinutes ?? kept.totalMinutes
   const cookingLayout: CookingLayout | undefined = hasLayout
     ? {
         ...(activeMinutes !== undefined ? { activeMinutes } : {}),
-        ...(totalMinutes !== undefined ? { totalMinutes } : {}),
+        ...(shownTotal !== undefined ? { totalMinutes: shownTotal } : {}),
         ...(servings !== undefined ? { servings } : {}),
         equipment,
         tags,
@@ -441,23 +501,30 @@ function buildStructuredPayload(
 export function recipeDocToEditInput(doc: RecipeDoc): RecipeEditInput {
   const renderable = toRenderableRecipe(doc, 1)
   const isTipShown = tipCheck(doc)
+  const layout = renderable.isCookingFormat ? doc.cookingLayout : undefined
 
   const ingredientGroups: EditIngredientGroupInput[] =
     renderable.ingredientGroups.length > 0
-      ? renderable.ingredientGroups.map((group) => ({
+      ? renderable.ingredientGroups.map((group, groupIndex) => ({
           label: group.label,
-          items: group.items.map((item) => ({
+          items: group.items.map((item, itemIndex) => ({
             name: item.name,
             amount: item.amountText,
             prep: item.prep ?? '',
             note: item.note ?? '',
             isOptional: item.isOptional ?? false,
+            ...(layout ? { saved: layout.ingredientGroups[groupIndex].items[itemIndex] } : {}),
           })),
         }))
       : [{ label: 'Ingredients', items: [{ name: '', amount: '', prep: '' }] }]
 
-  const stepPhases: EditStepPhaseInput[] =
-    renderable.stepPhases.length > 0
+  const stepPhases: EditStepPhaseInput[] = layout
+    ? layout.stepPhases.map((phase) => ({
+        title: phase.title,
+        ...(phase.during ? { during: phase.during } : {}),
+        steps: phase.steps.map((step) => ({ leadIn: '', markup: '', format: toFormatStepInput(step) })),
+      }))
+    : renderable.stepPhases.length > 0
       ? renderable.stepPhases.map((phase) => ({
           title: phase.title,
           steps: phase.steps.map((step) => ({
@@ -475,7 +542,8 @@ export function recipeDocToEditInput(doc: RecipeDoc): RecipeEditInput {
     sourceUrl: renderable.sourceUrl ?? '',
     protein: renderable.protein,
     activeMinutes: renderable.activeMinutes,
-    totalMinutes: renderable.totalMinutes,
+    // Left empty when it was only worked out, so saving never turns it into the recipe's own.
+    totalMinutes: renderable.isTotalWorkedOut ? null : renderable.totalMinutes,
     servings: renderable.baseServings,
     equipment: [...renderable.equipment],
     tags: [...renderable.tags],
@@ -684,7 +752,7 @@ export async function saveRecipeEdits(params: {
   }
 
   const backend = params.backend ?? getMealsBackend()
-  const structured = buildStructuredPayload(edits, existing.cookingLayout?.allergens ?? [])
+  const structured = buildStructuredPayload(edits, existing.cookingLayout)
 
   const hasExistingSourceText =
     typeof existing.sourceText === 'string' && existing.sourceText.length > 0
@@ -789,6 +857,8 @@ export async function requestServerNormalization(params: {
 export async function triggerNormalization(params: {
   recipe: RecipeDoc
   familyId: string
+  /** Format it again, although it already has a format. */
+  force?: boolean
   backend?: MealsBackend
   fetchImpl?: typeof fetch
 }): Promise<RecipeDoc> {
@@ -798,6 +868,7 @@ export async function triggerNormalization(params: {
   if (!useMockBackend) {
     const result = await requestServerNormalization({
       recipeId: recipe.id,
+      force: params.force,
       fetchImpl: params.fetchImpl,
     })
     return result.recipe ?? { ...recipe, normalizationStatus: result.status }

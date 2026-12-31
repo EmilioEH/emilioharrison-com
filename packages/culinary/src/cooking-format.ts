@@ -2,8 +2,9 @@ import { amountMeasure, parseIngredientLine } from './ingredient-parse'
 import { ingredientKey } from './ingredient-names'
 import { findAddedDetails, findLostDetails, readTimes } from './recipe-fidelity'
 import type { NormalizeRecipeInput } from './normalize-recipe-core'
+import { readNames, tidyAmount, tidyFood, tidyFractions, tidyHeading } from './format-text'
 import { convert, normalizeUnit } from './units'
-import { GRAMS_PER_CUP } from './weight-table.generated'
+import { weightText } from './ingredient-weights'
 
 /**
  * The cooking format the family asked for on Dec 31, 2026: ingredients by part of the dish with
@@ -26,6 +27,12 @@ export interface FormatItem {
   prep?: string
   note?: string
   isOptional?: boolean
+  /** "½ tsp kosher salt, plus more for seasoning": later steps may ask for more of it. */
+  isPlusMore?: boolean
+  /** The part of this recipe that makes it. */
+  madeIn?: string
+  /** Where the shopping list puts it. */
+  aisle?: string
 }
 
 export interface FormatPart {
@@ -34,7 +41,8 @@ export interface FormatPart {
 }
 
 export interface FormatUse {
-  id: string
+  /** Absent for something made earlier in the recipe, like a sauce. */
+  id?: string
   name: string
   amount: string
   weight?: string
@@ -48,6 +56,8 @@ export interface FormatStep {
   when?: string
   time?: string
   detail?: string
+  /** The recipe's own sentences, shown where the answer could not be trusted. */
+  ownWords?: string
   /** Numbers of the recipe's own steps this one comes from. */
   from: number[]
 }
@@ -63,34 +73,46 @@ export interface CookingFormat {
   makes?: { amount: string; of: string }
   handsOnMinutes?: number
   totalMinutes?: number
-  /** The AI's own guess. Only ever shown as "about", and never saved as the recipe's time. */
-  guessedMinutes?: number
+  /** Worked out from the steps. Only ever shown as "about", and never saved as the recipe's time. */
+  aboutMinutes?: number
   isIncomplete: boolean
   tools: string[]
+  tags: string[]
+  allergens: string[]
+  /** What the recipe itself leaves out, said plainly instead of filled in. */
+  gaps: string[]
   parts: FormatPart[]
   phases: FormatPhase[]
 }
 
 export type FormatIngredients = Pick<
   CookingFormat,
-  'makes' | 'handsOnMinutes' | 'totalMinutes' | 'isIncomplete' | 'parts'
+  'makes' | 'handsOnMinutes' | 'totalMinutes' | 'isIncomplete' | 'parts' | 'tags' | 'allergens'
 >
-export type FormatSteps = Pick<CookingFormat, 'guessedMinutes' | 'tools' | 'phases'>
+export type FormatSteps = Pick<CookingFormat, 'tools' | 'phases'>
 
 export type FormatProblemKind =
   | 'ingredient-missing'
   | 'amount-wrong'
   | 'ingredient-unused'
   | 'used-too-much'
+  | 'used-twice'
   | 'unknown-ingredient'
   | 'step-missing'
   | 'detail-added'
   | 'detail-lost'
   | 'prep-late'
+  | 'prep-twice'
 
 export interface FormatProblem {
   kind: FormatProblemKind
   text: string
+  /** The ingredient it is about. */
+  item?: string
+  /** Positions of the steps it is about, counted through all phases. */
+  steps?: number[]
+  /** Number of the recipe's own step it is about. */
+  source?: number
 }
 
 // --- Reading what the AI sends back ---
@@ -101,44 +123,37 @@ const list = (value: unknown): Raw[] => (Array.isArray(value) ? value.filter(isR
 /** Leftover marks, like the {{ }} that once showed up in a step, never reach the page. */
 const words = (value: unknown): string =>
   typeof value === 'string' ? value.replace(/[{}*[\]]/g, '').replace(/\s+/g, ' ').trim() : ''
+const labels = (value: unknown): string[] =>
+  Array.isArray(value) ? [...new Set(value.map(words).filter(Boolean))] : []
 const minutes = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : undefined
 
-const numbersIn = (text: string) => text.match(/\d+\s+\d+\/\d+|\d+\/\d+|\d*[¼½¾⅓⅔⅛⅜⅝⅞]|\d+(?:\.\d+)?/g) ?? []
+const PLUS_MORE = /\b(?:plus (?:more|extra|additional)|more (?:to taste|as needed|for))\b/i
 
-const roundGrams = (grams: number) =>
-  `${grams < 100 ? Math.max(1, Math.round(grams)) : Math.round(grams / 5) * 5} g`
-
-/** Unlike `gramsForIngredient`, small spoons count too: the family wants a weight on every line. */
-export function weightText(name: string, amount: string): string | undefined {
-  const { quantity, unit } = amountMeasure(amount)
-  if (!quantity || !unit) return undefined
-  const family = normalizeUnit(unit).family
-  if (family === 'weight') {
-    const grams = convert(quantity, unit, 'g')
-    return grams === null ? undefined : roundGrams(grams)
-  }
-  const perCup = family === 'volume' ? GRAMS_PER_CUP[ingredientKey(name)] : undefined
-  const cups = perCup ? convert(quantity, unit, 'cup') : null
-  return perCup && cups !== null ? roundGrams(cups * perCup) : undefined
-}
+export const numbersIn = (text: string) => text.match(/\d+\s+\d+\/\d+|\d+\/\d+|\d*[¼½¾⅓⅔⅛⅜⅝⅞]|\d+(?:\.\d+)?/g) ?? []
 
 /** `source` is everything the recipe says, so a weight the AI worked out itself is dropped. */
 export function readIngredients(answer: unknown, source: string): FormatIngredients {
   const raw = isRaw(answer) ? answer : {}
+  const names = readNames(source)
+  const plusMoreLines = tidyFractions(source).toLowerCase().split('\n').filter((line) => PLUS_MORE.test(line))
+  const saysBoth = (line: string, amount: string, name: string) =>
+    line.includes(name.toLowerCase().split(' ').at(-1)!) && numbersIn(amount).every((number) => line.includes(number))
   let next = 1
   const parts = list(raw.parts)
     .map((part) => ({
-      label: words(part.label) || 'Ingredients',
+      label: tidyHeading(words(part.label), names) || 'Ingredients',
       items: list(part.items).flatMap((item): FormatItem[] => {
-        const name = words(item.name)
+        const name = tidyFood(words(item.name), names)
         if (!name) return []
-        const amount = words(item.amount)
+        const amount = tidyAmount(words(item.amount).replace(/,?\s*plus more\b.*$/i, ''))
         const printed = words(item.weight)
         const isPrinted =
           printed !== '' && numbersIn(printed).length > 0 && numbersIn(printed).every((n) => source.includes(n))
-        const weight = isPrinted ? printed : weightText(name, amount)
-        const [state, prep, note] = [words(item.state), words(item.prep), words(item.note)]
+        const weight = isPrinted ? printed : weightText(name, amount, words(item.state))
+        const [state, prep, note, aisle] = [item.state, item.prep, item.note, item.aisle].map(words)
+        const isPlusMore =
+          PLUS_MORE.test([words(item.amount), state, note].join(', ')) || plusMoreLines.some((line) => saysBoth(line, amount, name))
         return [
           {
             id: `i${next++}`,
@@ -149,6 +164,8 @@ export function readIngredients(answer: unknown, source: string): FormatIngredie
             ...(prep ? { prep } : {}),
             ...(note ? { note } : {}),
             ...(item.isOptional === true ? { isOptional: true } : {}),
+            ...(isPlusMore ? { isPlusMore } : {}),
+            ...(aisle ? { aisle } : {}),
           },
         ]
       }),
@@ -164,21 +181,50 @@ export function readIngredients(answer: unknown, source: string): FormatIngredie
     ...(handsOnMinutes ? { handsOnMinutes } : {}),
     ...(totalMinutes ? { totalMinutes } : {}),
     isIncomplete: raw.isIncomplete === true,
-    parts,
+    tags: labels(raw.tags),
+    allergens: labels(raw.allergens),
+    parts: markMadeHere(parts),
   }
 }
 
-const itemsOf = (parts: readonly FormatPart[]) => parts.flatMap((part) => part.items)
+/** Words that say what happened to something since it was made: "stale cornbread" is cornbread. */
+const SINCE_MADE = /\b(?:stale|day-old|cooled|cooked|baked|prepared|homemade|leftover|reserved|chilled|warm|cubed?|the)\b/gi
 
-export function readSteps(answer: unknown, parts: readonly FormatPart[]): FormatSteps & { unknown: string[] } {
+/**
+ * "8 cups stale cornbread", in a recipe with a part that bakes the cornbread, is made here. It
+ * points back to that part instead of saying "recipe below", and isn't something to buy.
+ */
+function markMadeHere(parts: FormatPart[]): FormatPart[] {
+  return parts.map((part) => ({
+    ...part,
+    items: part.items.map((item) => {
+      const plain = ingredientKey(item.name.replace(SINCE_MADE, ' '))
+      const maker = parts.find((other) => other !== part && plain !== '' && ingredientKey(other.label) === plain)
+      const isBuyable = maker?.items.some((other) => ingredientKey(other.name) === plain)
+      if (!maker || isBuyable) return item
+      const { note, ...rest } = item
+      const isPointer = !note || /\b(?:below|above|follows?|recipe|instructions|page)\b/i.test(note)
+      return { ...rest, ...(isPointer ? {} : { note }), madeIn: maker.label }
+    }),
+  }))
+}
+
+export const itemsOf = (parts: readonly FormatPart[]) => parts.flatMap((part) => part.items)
+
+export function readSteps(
+  answer: unknown,
+  parts: readonly FormatPart[],
+  source = '',
+): FormatSteps & { unknown: string[] } {
   const raw = isRaw(answer) ? answer : {}
+  const names = readNames(source)
   const byId = new Map(itemsOf(parts).map((item) => [item.id, item]))
   const unknown: string[] = []
   const phases = list(raw.phases)
     .map((phase): FormatPhase => {
       const during = words(phase.during)
       return {
-        title: words(phase.title) || 'Cook',
+        title: tidyHeading(words(phase.title), names) || 'Cook',
         ...(during ? { during } : {}),
         steps: list(phase.steps).flatMap((step): FormatStep[] => {
           const action = words(step.action)
@@ -193,9 +239,9 @@ export function readSteps(answer: unknown, parts: readonly FormatPart[]): Format
             }
             if (seen.has(id)) return []
             seen.add(id)
-            const part = words(use.amount)
+            const part = tidyAmount(words(use.amount))
             const amount = part || item.amount
-            const weight = part && part !== item.amount ? weightText(item.name, part) : item.weight
+            const weight = part && part !== item.amount ? weightText(item.name, part, item.state) : item.weight
             return [{ id, name: item.name, amount, ...(weight ? { weight } : {}) }]
           })
           const [when, time, detail] = [words(step.when), words(step.time), words(step.detail)]
@@ -215,10 +261,8 @@ export function readSteps(answer: unknown, parts: readonly FormatPart[]): Format
     .filter((phase) => phase.steps.length > 0)
   if (phases.length === 0) throw new Error('Format answer has no steps')
 
-  const guessedMinutes = minutes(raw.guessedMinutes)
   return {
-    ...(guessedMinutes ? { guessedMinutes } : {}),
-    tools: Array.isArray(raw.tools) ? [...new Set(raw.tools.map(words).filter(Boolean))] : [],
+    tools: labels(raw.tools),
     phases,
     unknown,
   }
@@ -270,7 +314,7 @@ function wholeMeasure(text: string, read: (part: string) => Measure): Measure {
   for (let i = measures.length - 2; i >= 0; i--) measures[i] = { ...measures[i], unit: measures[i].unit ?? measures[i + 1].unit }
   return addUp(measures)
 }
-const itemMeasure = (item: { amount: string }) => wholeMeasure(item.amount, amountMeasure)
+export const itemMeasure = (item: { amount: string }) => wholeMeasure(item.amount, amountMeasure)
 
 export const ingredientLines = (input: NormalizeRecipeInput) =>
   (input.ingredients ?? []).map((i) => i.original || `${i.amount ?? ''} ${i.name}`.trim())
@@ -301,17 +345,47 @@ export function checkIngredients(parts: readonly FormatPart[], input: NormalizeR
       })
     return isRight
       ? []
-      : [{ kind: 'amount-wrong', text: `"${line}" became "${`${found[0].amount} ${found[0].name}`.trim()}"` }]
+      : [{ kind: 'amount-wrong', item: found[0].id, text: `"${line}" became "${`${found[0].amount} ${found[0].name}`.trim()}"` }]
   })
 }
 
-const allSteps = (phases: readonly FormatPhase[]) => phases.flatMap((phase) => phase.steps)
+export const allSteps = (phases: readonly FormatPhase[]) => phases.flatMap((phase) => phase.steps)
 const stem = (word: string) => word.toLowerCase().replace(/(?:ing|ed|es|s|e)$/, '')
+const wordsIn = (text: string) => text.match(/\p{L}{3,}/gu) ?? []
+
+/** Different words for the same knife work, so bread that was cut into squares isn't cubed again. */
+const CUT = new Set(['cut', 'cube', 'dice', 'chop', 'slice', 'halve', 'quarter', 'square', 'piece', 'chunk'].map(stem))
+const sameWork = (word: string) => (CUT.has(stem(word)) ? 'cut' : stem(word))
 
 /** True when this step tells the cook to do the prep: "Finely chop the onion". */
-function doesPrep(step: FormatStep, prep: string): boolean {
-  const said = new Set((`${step.action} ${step.detail ?? ''}`.match(/\p{L}{3,}/gu) ?? []).map(stem))
-  return (prep.match(/\p{L}{3,}/gu) ?? []).filter((word) => !/ly$|^and$|^into$/.test(word)).some((w) => said.has(stem(w)))
+function doesPrep(step: FormatStep, prep: string, asIs = stem): boolean {
+  const said = new Set(wordsIn(`${step.action} ${step.detail ?? ''}`).map(asIs))
+  return wordsIn(prep).filter((word) => !/ly$|^and$|^into$/.test(word)).some((word) => said.has(asIs(word)))
+}
+
+const PREP_WORK =
+  /^(?:chop|mince|slice|dice|cut|peel|trim|grate|shred|zest|juice|rinse|wash|soak|drain|pat|measure|prep|prepare|halve|quarter|cube|crush|smash|toast|soften|melt|separate|pit|core|seed|thaw|crumble|gather)\b/i
+
+/** Getting an ingredient ready isn't using it up: its whole amount may come back in a later step. */
+const isPrepFor = (step: FormatStep, item: FormatItem) =>
+  step.from.length === 0 || (PREP_WORK.test(step.action) && names(step.action, item))
+
+/** Cooked first and handled again later, so listing the whole amount twice is no mistake. */
+const STAYS_WHOLE = /\b(?:rice|pasta|noodles?|quinoa|couscous|farro|barley|beans?|lentils?|chickpeas?|orzo)$/i
+
+/** Things measured by the spoon or cup, where the same amount twice means twice as much in the food. */
+function isMeasuredOut(item: FormatItem): boolean {
+  if (STAYS_WHOLE.test(item.name)) return false
+  const { unit } = itemMeasure(item)
+  return normalizeUnit(unit ?? '').family === 'volume' || /\b(?:butter|oil|salt|sugar|flour|cream|chocolate|cheese)$/.test(ingredientKey(item.name))
+}
+
+/** Steps that use this ingredient for cooking, not only get it ready. */
+export function cookingUses(item: FormatItem, steps: readonly FormatStep[]) {
+  return steps.flatMap((step, index) => {
+    const use = isPrepFor(step, item) ? undefined : step.uses.find(({ id }) => id === item.id)
+    return use ? [{ step, index, use }] : []
+  })
 }
 
 /** Ingredients whose prep no step mentions in time. */
@@ -320,9 +394,34 @@ export function missingPrep(parts: readonly FormatPart[], phases: readonly Forma
   return itemsOf(parts).filter((item) => {
     if (!item.prep) return false
     const firstUse = steps.findIndex((step) => step.uses.some((use) => use.id === item.id))
-    return firstUse >= 0 && !doesPrep(steps[firstUse], item.prep)
+    return firstUse >= 0 && !doesPrep(steps[firstUse], item.prep) && !isPrepDone(item, steps, firstUse)
   })
 }
+
+/** True when an earlier step already did this: "cut the cornbread into squares", then "cube". */
+function isPrepDone(item: FormatItem, steps: readonly FormatStep[], before: number): boolean {
+  return Boolean(item.madeIn && item.prep) && steps.slice(0, before).some((step) => names(step.action, item) && doesPrep(step, item.prep!, sameWork))
+}
+
+/** Prep steps that do again what an earlier step did. */
+export function repeatedPrep(parts: readonly FormatPart[], phases: readonly FormatPhase[]) {
+  const steps = allSteps(phases)
+  return itemsOf(parts).flatMap((item) => {
+    if (!item.prep || !item.madeIn) return []
+    return steps.flatMap((step, index) =>
+      step.from.length === 0 && step.uses.some((use) => use.id === item.id) && isPrepDone(item, steps, index) ? [{ item, index }] : [],
+    )
+  })
+}
+
+/** True when the text says this food by name: "scallops" for "sea scallops". */
+export function names(text: string, item: { name: string }): boolean {
+  const said = new Set(ingredientKey(text.replace(/[.,;]/g, ' ')).split(' '))
+  const name = ingredientKey(item.name).split(' ')
+  return said.has(name.at(-1)!) || (name.length > 1 && VAGUE_LAST.has(name.at(-1)!) && said.has(name.at(-2)!))
+}
+/** Last words people leave out: "Parmesan" for Parmesan cheese, "halibut" for halibut fillets. */
+const VAGUE_LAST = new Set(['cheese', 'fillet', 'filet', 'seasoning', 'breast', 'thigh', 'powder', 'extract', 'steak', 'chop', 'leave'])
 
 export function checkSteps(
   { phases, unknown = [] }: FormatSteps & { unknown?: string[] },
@@ -339,24 +438,33 @@ export function checkSteps(
       const text = ingredientKey(`${step.action} ${step.detail ?? ''}`).split(' ')
       return ingredientKey(item.name).split(' ').some((word) => word.length > 2 && text.includes(word))
     })
-    if (uses.length === 0 && (item.amount || !said)) {
-      problems.push({ kind: 'ingredient-unused', text: `${item.id} ${item.amount} ${item.name}`.replace(/\s+/g, ' ') })
+    const label = `${item.id} ${item.amount} ${item.name}`.replace(/\s+/g, ' ')
+    if (uses.length === 0 && (item.amount || !said)) problems.push({ kind: 'ingredient-unused', text: label, item: item.id })
+
+    const cooking = cookingUses(item, steps)
+    const whole = cooking.filter(({ use }) => use.amount === item.amount)
+    const has = itemMeasure(item)
+    // "Plus more" allows more later, but then as "to taste", which code fills in.
+    if (item.amount && !item.isPlusMore && isMeasuredOut(item) && whole.length > 0 && cooking.length > 1) {
+      problems.push({ kind: 'used-twice', text: label, item: item.id, steps: cooking.map(({ index }) => index) })
+      continue
     }
     // Parts that go in at different times can't be more than there is.
-    const portions = uses.filter((use) => use.amount !== item.amount).map(itemMeasure)
-    const used = addUp(portions)
-    const has = itemMeasure(item)
+    const portions = cooking.filter(({ use }) => use.amount !== item.amount)
+    const used = addUp(portions.map(({ use }) => itemMeasure(use)))
     if (used.quantity !== undefined && has.quantity !== undefined) {
       const total = isCount(used.unit) && isCount(has.unit) ? used.quantity : convert(used.quantity, used.unit ?? '', has.unit ?? '')
       if (total !== null && total > has.quantity * 1.05) {
-        problems.push({ kind: 'used-too-much', text: `${item.id} ${item.amount} ${item.name}` })
+        problems.push({ kind: 'used-too-much', text: label, item: item.id, steps: portions.map(({ index }) => index) })
       }
     }
   }
 
   const covered = new Set(steps.flatMap((step) => step.from))
   sourceSteps.forEach((text, index) => {
-    if (!covered.has(index + 1)) problems.push({ kind: 'step-missing', text: `${index + 1}. ${text.slice(0, 80)}` })
+    if (!covered.has(index + 1)) {
+      problems.push({ kind: 'step-missing', text: `${index + 1}. ${text.slice(0, 80)}`, source: index + 1 })
+    }
   })
 
   // "When the braise has 23 minutes left" may be 18 plus 5 of the recipe's own minutes.
@@ -369,29 +477,45 @@ export function checkSteps(
     )
   }
 
-  const asLayout = {
+  const asLayout = (chosen: readonly FormatStep[]) => ({
     equipment: [],
     tags: [],
     allergens: [],
     ingredientGroups: [],
-    stepPhases: phases.map((phase) => ({
-      title: phase.title,
-      steps: phase.steps.map((step) => ({
-        leadIn: '',
-        segments: [
-          {
-            type: 'text' as const,
-            value: [isWorkedOut(step.when) ? '' : step.when, step.action, step.time, step.detail].filter(Boolean).join('. '),
-          },
-        ],
-      })),
-    })),
-  }
+    stepPhases: [
+      {
+        title: '',
+        steps: chosen.map((step) => ({
+          leadIn: '',
+          segments: [
+            {
+              type: 'text' as const,
+              value: [isWorkedOut(step.when) ? '' : step.when, step.action, step.time, step.detail].filter(Boolean).join('. '),
+            },
+          ],
+        })),
+      },
+    ],
+  })
   const plain = (text: string) => text.replace(/\banother (minute|hour)\b/gi, '1 $1')
-  for (const text of findAddedDetails(asLayout, plain(source))) problems.push({ kind: 'detail-added', text })
-  for (const text of findLostDetails(asLayout, plain(sourceSteps.join('\n')))) problems.push({ kind: 'detail-lost', text })
+  steps.forEach((step, index) => {
+    for (const text of findAddedDetails(asLayout([step]), plain(source))) {
+      problems.push({ kind: 'detail-added', text, steps: [index] })
+    }
+  })
+  const seen = new Set<string>()
+  sourceSteps.forEach((step, index) => {
+    if (!covered.has(index + 1)) return
+    for (const text of findLostDetails(asLayout(steps), plain(step))) {
+      if (!seen.has(text)) problems.push({ kind: 'detail-lost', text, source: index + 1 })
+      seen.add(text)
+    }
+  })
   for (const item of missingPrep(parts, phases)) {
-    problems.push({ kind: 'prep-late', text: `${item.id}: ${item.prep} ${item.name}` })
+    problems.push({ kind: 'prep-late', text: `${item.id}: ${item.prep} ${item.name}`, item: item.id })
+  }
+  for (const { item, index } of repeatedPrep(parts, phases)) {
+    problems.push({ kind: 'prep-twice', text: `${item.id}: ${item.prep} ${item.name}`, item: item.id, steps: [index] })
   }
   return problems
 }

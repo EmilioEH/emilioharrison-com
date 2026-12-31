@@ -261,6 +261,14 @@ export class FirebaseRestService {
       .map(({ found }) => ({ data: this.mapFirestoreDoc(found) as T, updateTime: found.updateTime ?? '' }))
   }
 
+  /** Removes one document. Fine when it is already gone. */
+  async deleteDocument(collection: string, id: string): Promise<void> {
+    const token = await this.getAccessToken()
+    const url = `https://firestore.googleapis.com/v1/projects/${this.projectId}/databases/(default)/documents/${collection}/${id}`
+    const res = await this.fetchImpl(url, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
+    if (!res.ok && res.status !== 404) throw new Error(`Firestore DELETE failed: ${await res.text()}`)
+  }
+
   async setDocument(
     collection: string,
     id: string,

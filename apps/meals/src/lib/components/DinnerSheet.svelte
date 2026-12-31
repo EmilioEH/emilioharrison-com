@@ -43,7 +43,7 @@
     getMealsBackend()
       .getRecipeDoc(id)
       .then((doc) => {
-        if (!left) serves = doc ? toRenderableRecipe(doc, 1).baseServings : null
+        if (!left) serves = doc ? toRenderableRecipe(doc, 1).serves : null
       })
       .catch(() => {
         if (!left) serves = null

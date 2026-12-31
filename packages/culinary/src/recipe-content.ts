@@ -19,6 +19,23 @@ type RecipeContent = Partial<
   >
 >
 
+/** A saved ingredient as one line, always with what is done to it: "½ cup onion, chopped". */
+export function ingredientText(item: Partial<IngredientItem>): string {
+  const line = item.original?.trim() || [item.amount?.trim(), item.name?.trim()].filter(Boolean).join(' ')
+  const prep = item.prep?.trim()
+  const isSaid = !prep || line.toLowerCase().includes(prep.toLowerCase())
+  return isSaid ? line : [line, prep].filter(Boolean).join(', ')
+}
+
+/** The whole time a saved recipe already has, in minutes. */
+export function knownMinutes(recipe: Pick<RecipeDoc, 'prepTime' | 'cookTime'>): number | undefined {
+  const total = [recipe.prepTime, recipe.cookTime].reduce<number>(
+    (sum, minutes) => sum + (typeof minutes === 'number' && Number.isFinite(minutes) ? minutes : 0),
+    0,
+  )
+  return total > 0 ? total : undefined
+}
+
 function words(value: unknown): string {
   return typeof value === 'string' ? value.toLowerCase().replace(/\s+/g, ' ').trim() : ''
 }

@@ -6,6 +6,8 @@ export type {
   StepGroupRange,
   StepSegment,
   CookingStep,
+  StepUse,
+  RecipeAbout,
   StepPhase,
   IngredientGroupLayout,
   CookingLayout,
@@ -33,7 +35,7 @@ export {
 } from './units'
 export { ingredientKey } from './ingredient-names'
 export { ingredientFromLine, parseIngredientLine, withMeasuredIngredients } from './ingredient-parse'
-export { gramsForIngredient } from './ingredient-weights'
+export { gramsForIngredient, weightText } from './ingredient-weights'
 export { scaleIngredient, servingsFactor, roundQuantity } from './servings-scale'
 
 export { DEFAULT_AISLE_ORDER, classifyAisle } from './aisles'
@@ -60,6 +62,7 @@ export {
 export {
   findAddedDetails,
   findLostDetails,
+  findTimeWords,
   isTipFromRecipe,
   sharedWords,
 } from './recipe-fidelity'
@@ -90,7 +93,12 @@ export { buildRecipeIndexEntry } from './recipe-index'
 export { isLayoutWrittenByPerson, recipeContentFingerprint } from './recipe-content'
 export { assertSafeExternalUrl } from './url-safety'
 export {
-  formatForCooking,
-  type FormatResult,
-} from './cooking-format-core'
-export type { CookingFormat, FormatProblem } from './cooking-format'
+  formatRecipeCore,
+  aboutRecipe,
+  isCookingFormat,
+  stepSentence,
+} from './cooking-format-layout'
+export { ingredientText, knownMinutes } from './recipe-content'
+export { scaleAmount, tidyAmount } from './format-text'
+export { SAME_FOOD } from './food-names'
+export { baseForm, plain, splitWords, type Word } from './word-forms'

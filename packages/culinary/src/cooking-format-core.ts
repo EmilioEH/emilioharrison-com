@@ -1,6 +1,5 @@
 import { Type as SchemaType, type Content, type GoogleGenAI, type Schema } from '@google/genai'
 import {
-  addMissingPrep,
   checkIngredients,
   checkSteps,
   ingredientLines,
@@ -10,8 +9,9 @@ import {
   type FormatPart,
   type FormatProblem,
 } from './cooking-format'
+import { finishSteps, repairIngredients } from './cooking-format-finish'
 import { readGeminiCall, type GeminiCallOptions } from './gemini-call'
-import { createTimeoutSignal, GEMINI_TEXT_SETTINGS, type NormalizeRecipeInput } from './normalize-recipe-core'
+import { createTimeoutSignal, GEMINI_FORMAT_SETTINGS, type NormalizeRecipeInput } from './normalize-recipe-core'
 
 /**
  * Asks Gemini for the cooking format in two smaller questions: first sort the ingredients, then
@@ -42,7 +42,7 @@ const INGREDIENTS_SCHEMA = shape(
           label: text,
           items: many(
             shape(
-              { name: text, amount: text, weight: text, state: text, prep: text, note: text, isOptional: flag },
+              { name: text, amount: text, weight: text, state: text, prep: text, note: text, aisle: text, isOptional: flag },
               ['name', 'amount', 'state', 'prep'],
             ),
           ),
@@ -50,8 +50,10 @@ const INGREDIENTS_SCHEMA = shape(
         ['label', 'items'],
       ),
     ),
+    tags: many(text),
+    allergens: many(text),
   },
-  ['isIncomplete', 'parts'],
+  ['isIncomplete', 'parts', 'tags', 'allergens'],
 )
 
 const STEPS_SCHEMA = shape(
@@ -79,9 +81,8 @@ const STEPS_SCHEMA = shape(
       ),
     ),
     tools: many(text),
-    guessedMinutes: number,
   },
-  ['phases', 'tools', 'guessedMinutes'],
+  ['phases', 'tools'],
 )
 
 const HONESTY =
@@ -93,18 +94,21 @@ export function ingredientsPrompt(input: NormalizeRecipeInput, numbered: readonl
     HONESTY,
     '',
     'Sort the ingredients, as JSON.',
-    '- `parts`: one for each part of the dish (sauce, filling, dough, glaze, for serving), in the order they are first needed. A simple dish has one part.',
-    '- `name`: the food as you buy it, in lower case, with no amount and no preparation. Keep words that say which food it is: kosher salt, unsalted butter. For "beef or turkey", keep both in the name.',
+    '- `parts`: one for each part of the dish (sauce, filling, dough, glaze, for serving), in the order they are first needed. A simple dish has one part. Leave out "for the" in `label`.',
+    '- `name`: the food as you buy it, in lower case apart from names like Dijon, with no amount and no preparation. Keep words that say which food it is: kosher salt, unsalted butter. For "beef or turkey", keep both in the name.',
     '- When the recipe has no ingredient list, take the ingredients from its steps.',
     '- `amount`: the recipe\'s own amount, with short units: tsp, tbsp, cup, oz, lb. Keep "35 to 40" and "¼ cup plus 2 tbsp" whole. Empty when neither the list nor the steps give one.',
     '- `weight`: only a weight the recipe itself prints beside another amount, such as "113 g". Never work one out.',
     '- `state`: how it goes into the dish: "finely chopped", "melted", "at room temperature". Empty when the recipe says nothing.',
     '- `prep`: the same as a short command for the cook: "finely chop", "melt". Empty when it is bought that way, or when one of the steps already says to do it.',
-    '- `note`: package size, choices or an aside.',
+    '- `note`: package size, choices or an aside, such as "plus more for serving".',
+    '- `aisle`: Produce, Meat & Seafood, Dairy & Eggs, Bakery, Pantry, Frozen, Household or Other.',
     '- When the recipe divides an ingredient, list it in each part that uses it, with that part\'s amount. "2½ tsp salt, half for the sauce, half for the pork" is 1¼ tsp in the sauce and 1¼ tsp in the pork. The amounts must add up to the recipe\'s own.',
     '- Some recipes also print amounts for a bigger batch or a different version. Leave those out.',
     '- `makes`: what the recipe makes, as printed: {"amount":"35","of":"tamales"} or {"amount":"4 to 6","of":"servings"}.',
     '- `handsOnMinutes` and `totalMinutes`: only when the recipe prints them. Never add them up yourself.',
+    '- `tags`: one to four short words to find it by, such as Weeknight, Baking or Soup.',
+    '- `allergens`: which of these it has: Dairy, Gluten, Tree Nuts, Peanuts, Shellfish, Fish, Eggs, Soy, Pork, Red Meat.',
     '- `isIncomplete`: true when the beginning or the end of the recipe is clearly cut off.',
     ...(input.title ? ['', `Title: ${input.title}`] : []),
     ...(input.sourceText ? ['', 'The recipe:', input.sourceText] : []),
@@ -134,14 +138,13 @@ export function stepsPrompt(
     'Each step:',
     '- `from`: the numbers of the recipe\'s own steps it comes from. Every step of the recipe has to be covered. Leave it empty for prep that comes from the ingredient list.',
     '- `action`: one short command of 2 to 7 words that names the food: "Brown the pork", "Preheat the oven to 350°F". Put an oven temperature here. No other amounts.',
-    '- `uses`: the ids of the ingredients that go in, or are prepared, at this step. The page adds their names and amounts, so never write those in `action` or `detail`. Something made in an earlier step, such as a spice mix, has no id: name it in `action`, and put how much in `detail`. Give `amount` only when a part of it goes in now.',
-    '- `time`: how long it takes, only when the recipe says: "10 min", "30 to 35 min", "2½ hours". When sizes take different times, give the whole range and explain in `detail`. Never how long something keeps.',
+    '- `uses`: the ids of the ingredients that go in, or are prepared, at this step. The page adds their names and amounts, so never write those in `action` or `detail`. Something made in an earlier step, such as a spice mix, has no id: name it in `action`, and put how much in `detail`. Give `amount` only when a part of it goes in now. An ingredient that goes in twice needs an `amount` both times, and together they are never more than its own amount.',
+    '- `time`: how long it takes, only when the recipe says: "10 min", "30 to 35 min", "2½ hours". Always put it here, also when `detail` says it. When sizes take different times, give the whole range and explain in `detail`. Never how long something keeps.',
     '- `when`: only when it is done during a wait: "While the chiles steep", "Halfway through".',
     '- `detail`: the rest in one to three short, plain sentences: where, what heat, how to tell it is done, and any warning or tip about cooking it that the recipe gives. Don\'t repeat `action` or `time`.',
     '- Leave out notes on storing, freezing, reheating and other versions.',
     '',
     '- `tools`: the pans and tools the recipe names, and any it plainly needs, by their plain names.',
-    '- `guessedMinutes`: your best guess, in minutes, of the whole time from start to table for a home cook, counting work done during a wait only once. The page marks it as a guess. This is the only guess you may make.',
     ...(input.title ? ['', `Title: ${input.title}`] : []),
     '',
     'Ingredients:',
@@ -149,7 +152,7 @@ export function stepsPrompt(
       `${part.label}:`,
       ...part.items.map(
         (item) =>
-          `- ${item.id}: ${[item.amount, item.name].filter(Boolean).join(' ')}${item.state ? `, ${item.state}` : ''}${item.note ? ` (${item.note})` : ''}${item.prep ? ` [first: ${item.prep}]` : ''}`,
+          `- ${item.id}: ${[item.amount, item.name].filter(Boolean).join(' ')}${item.state ? `, ${item.state}` : ''}${item.note ? ` (${item.note})` : ''}${item.prep ? ` [first: ${item.prep}]` : ''}${item.madeIn ? ` [made in ${item.madeIn}]` : ''}`,
       ),
     ]),
     '',
@@ -164,11 +167,13 @@ const SAYS: Record<FormatProblem['kind'], (text: string) => string> = {
   'amount-wrong': (t) => `The amount does not match or add up: ${t}`,
   'ingredient-unused': (t) => `No step uses ${t}`,
   'used-too-much': (t) => `The steps use more than there is of ${t}`,
+  'used-twice': (t) => `All of ${t} goes in more than once. Give the \`amount\` for each step, or list it only where it goes in`,
   'unknown-ingredient': (t) => `There is no ingredient with the id ${t}`,
   'step-missing': (t) => `None of your steps covers this one: ${t}`,
   'detail-added': (t) => `The recipe never says ${t}`,
   'detail-lost': (t) => `You left out ${t}`,
   'prep-late': (t) => `This has to be done before it is used, in a step that lists it: ${t}`,
+  'prep-twice': (t) => `An earlier step already does this. Leave it out: ${t}`,
 }
 
 export interface FormatResult {
@@ -183,6 +188,38 @@ export interface FormatResult {
 const withoutNumber = (step: string, index: number) =>
   step.replace(/^\d+[.)]\s+/, '').replace(new RegExp(`^${index + 1}\\s+(?=[A-Z])`), '')
 
+const INGREDIENTS_HEADING = /^(?:the )?ingredients\b.{0,20}$/i
+const STEPS_HEADING = /^(?:the )?(?:directions?|instructions?|method|steps|preparation|how to make(?: it)?|make it)\b.{0,20}$/i
+
+/**
+ * Pasted text and read photos come as one text. When it has headings for its ingredients and its
+ * steps, those lines can be checked like a list. Without them, only the AI knows which is which.
+ */
+export function readSections(sourceText: string): { ingredients: string[]; steps: string[] } | null {
+  const lines = sourceText.split(/\n+/).map((line) => line.replace(/^\s*[-•*]\s*/, '').trim()).filter(Boolean)
+  const first = lines.findIndex((line) => INGREDIENTS_HEADING.test(line))
+  const second = lines.findIndex((line, index) => index > first && STEPS_HEADING.test(line))
+  if (first < 0 || second < 0) return null
+  return {
+    // A heading inside the list, like "Sauce", has no number. Neither does "salt", which the AI still reads.
+    ingredients: lines.slice(first + 1, second).filter((line) => /^[\d¼½¾⅓⅔⅛⅜⅝⅞]/.test(line)),
+    steps: lines.slice(second + 1).filter((line) => line.split(/\s+/).length >= 4),
+  }
+}
+
+/** The recipe with its ingredients and steps as lists, as far as its text shows them. */
+function withLists(input: NormalizeRecipeInput): NormalizeRecipeInput & { hasOwnSteps: boolean } {
+  const hasSteps = (input.steps ?? []).some((step) => step.trim())
+  const hasIngredients = (input.ingredients ?? []).length > 0
+  const found = input.sourceText && !(hasSteps && hasIngredients) ? readSections(input.sourceText) : null
+  return {
+    ...input,
+    ...(!hasIngredients && found ? { ingredients: found.ingredients.map((line) => ({ name: line, original: line })) } : {}),
+    ...(!hasSteps && found?.steps.length ? { steps: found.steps } : {}),
+    hasOwnSteps: hasSteps || Boolean(found?.steps.length),
+  }
+}
+
 /** The recipe's steps as separate texts. Without a list, the longer lines of the text have to do. */
 export function numberedSteps(input: NormalizeRecipeInput): string[] {
   const steps = (input.steps ?? []).map((step) => step.trim()).filter(Boolean).map(withoutNumber)
@@ -193,13 +230,18 @@ export function numberedSteps(input: NormalizeRecipeInput): string[] {
     .filter((line) => line.split(/\s+/).length >= 7)
 }
 
+/** A second try only starts while there is time left to finish the recipe. */
+const RETRY_UNTIL = 0.6
+
 export async function formatForCooking(
   gemini: GoogleGenAI,
-  input: NormalizeRecipeInput,
+  recipe: NormalizeRecipeInput,
   opts: { timeoutMs: number; externalSignal?: AbortSignal } & GeminiCallOptions,
 ): Promise<FormatResult> {
   const { signal, cleanup } = createTimeoutSignal(opts.timeoutMs, opts.externalSignal)
-  const { model, ...settings } = opts.settings ?? GEMINI_TEXT_SETTINGS
+  const { model, ...settings } = opts.settings ?? GEMINI_FORMAT_SETTINGS
+  const { hasOwnSteps, ...input } = withLists(recipe)
+  const startedAt = Date.now()
   const numbered = numberedSteps(input)
   const source = [input.title, input.sourceText, ...ingredientLines(input), ...numbered].filter(Boolean).join('\n')
   let asks = 0
@@ -238,6 +280,7 @@ export async function formatForCooking(
       // Read again below.
     }
     if (first && first.problems.length === 0) return { ...first, first: [] as FormatProblem[] }
+    if (first && Date.now() - startedAt > opts.timeoutMs * RETRY_UNTIL) return { ...first, first: first.problems }
     try {
       const second = attempt(
         await ask(
@@ -270,23 +313,27 @@ export async function formatForCooking(
       (answer) => readIngredients(answer, source),
       (value) => checkIngredients(value.parts, input),
     )
-    const { parts } = sorted.value
+    const parts = repairIngredients(sorted.value.parts, sorted.problems)
     const ordered = await askAndCheck(
       stepsPrompt(input, parts, numbered),
       STEPS_SCHEMA,
-      (answer) => readSteps(answer, parts),
+      (answer) => readSteps(answer, parts, source),
       (value) => checkSteps(value, parts, numbered, source),
     )
-    const { phases, tools, guessedMinutes } = ordered.value
+    // Loose lines of a text may be headings or notes, so none of them is put back as a lost step.
+    const left = ordered.problems.filter(({ kind }) => hasOwnSteps || kind !== 'step-missing')
+    const { phases, gaps, aboutMinutes } = finishSteps(ordered.value.phases, parts, left, numbered)
     return {
       format: {
         ...sorted.value,
-        tools,
-        ...(guessedMinutes ? { guessedMinutes } : {}),
-        phases: addMissingPrep(parts, phases),
+        parts,
+        tools: ordered.value.tools,
+        phases,
+        gaps: [...(sorted.value.isIncomplete ? ['This recipe looks cut off. Check the original.'] : []), ...gaps],
+        ...(aboutMinutes ? { aboutMinutes } : {}),
       },
       first: [...sorted.first, ...ordered.first],
-      left: [...sorted.problems, ...ordered.problems],
+      left: [...sorted.problems, ...left],
       asks,
     }
   } finally {

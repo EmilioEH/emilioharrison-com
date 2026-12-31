@@ -1,4 +1,4 @@
-import { SPECIAL_FORMS } from './kitchen-words'
+import { SPECIAL_FORMS } from './food-names'
 
 export interface Word {
   /** Small letters, no accents or apostrophes. */
@@ -25,7 +25,8 @@ export function splitWords(text: string): Word[] {
     .filter((word) => word.text !== '')
 }
 
-function singular(word: string): string {
+/** Only the plural is taken off. Other endings can change what a food weighs: whipping cream, whipped cream. */
+export function singular(word: string): string {
   if (word.length < 4 || !word.endsWith('s') || /(?:ss|us|is)$/.test(word)) return word
   if (/(?:loa|lea|hal|cal|shel)ves$/.test(word)) return `${word.slice(0, -3)}f`
   if (word.length > 4 && word.endsWith('ies')) return `${word.slice(0, -3)}y`

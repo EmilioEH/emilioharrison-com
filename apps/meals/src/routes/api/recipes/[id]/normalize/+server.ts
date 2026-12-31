@@ -3,6 +3,7 @@ import type { RequestHandler } from './$types'
 import { getEnv } from '$lib/server/env'
 import { getFirebaseDb, resolveUserFamilyId } from '$lib/server/firebase-rest'
 import { normalizeRecipeForHousehold } from '$lib/server/normalize-recipe'
+import { removeFormatTest } from '$lib/server/remove-format-test'
 
 export const POST: RequestHandler = async ({ params, request, locals, platform }) => {
   const session = locals.session
@@ -28,6 +29,8 @@ export const POST: RequestHandler = async ({ params, request, locals, platform }
       geminiApiKey,
       force,
     })
+
+    if (result.status === 200) platform?.context?.waitUntil(removeFormatTest(db).catch(() => {}))
 
     return json(result.body, { status: result.status })
   } catch (err) {

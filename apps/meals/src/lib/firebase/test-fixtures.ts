@@ -4,10 +4,13 @@ import {
   DEFAULT_AISLE_ORDER,
   DEFAULT_PANTRY_STAPLES,
   parseStepMarkup,
+  stepSentence,
   withMeasuredIngredients,
+  type CookingStep,
   type GroceryItem,
   type GroceryListDoc,
   type HouseholdDoc,
+  type IngredientItem,
   type PlannedMeal,
   type RecipeDoc,
   type RecipeIndexDoc,
@@ -171,6 +174,123 @@ function createPotPieRecipe(): RecipeDoc {
             step('Brush with the egg', 'Brush with the egg and bake until *deep golden*, 30 to 35 minutes.'),
             step('Rest for 10 minutes', 'Rest for 10 minutes before serving.'),
           ],
+        },
+      ],
+    },
+  }
+}
+
+/** A made-up recipe in the cooking format, with a wait to work through and a weight of its own. */
+function createSundayBeefRecipe(): RecipeDoc {
+  const item = (id: string, amount: string, name: string, extra: Partial<IngredientItem> = {}): IngredientItem => ({
+    ...withMeasuredIngredients([{ name, amount }])[0],
+    id,
+    name,
+    amount,
+    aisle: classifyAisle(name),
+    ...extra,
+  })
+  const groups = [
+    {
+      label: 'Beef',
+      items: [
+        item('i1', '3 lb', 'beef chuck', { prep: 'cut into 2-inch chunks' }),
+        item('i2', '2 tsp', 'kosher salt'),
+        item('i3', '2 tbsp', 'olive oil'),
+        item('i4', '4 cloves', 'garlic', { prep: 'smashed' }),
+        item('i5', '1 cup', 'red wine'),
+        item('i6', '3 cups', 'beef broth'),
+      ],
+      about: { isTotalWorkedOut: true, gaps: ['The recipe doesn’t say what size pot to use.'] },
+    },
+    {
+      label: 'Quick onions',
+      items: [
+        item('i7', '2', 'red onions', { prep: 'thinly sliced' }),
+        item('i8', '½ cup', 'red wine vinegar'),
+        item('i9', '1 tsp', 'kosher salt'),
+      ],
+    },
+    {
+      label: 'For serving',
+      items: [item('i10', '2 cups', 'long-grain rice'), item('i11', '¼ cup', 'fresh parsley', { prep: 'chopped' })],
+    },
+  ]
+  const foods = new Map(groups.flatMap((group) => group.items).map((food) => [food.id, food]))
+  const step = (action: string, uses: string[], extra: Partial<CookingStep> = {}): CookingStep => {
+    const formatted = {
+      action,
+      uses: uses.map((use) => {
+        const [id, prep] = use.split(': ')
+        const { name, amount } = foods.get(id)!
+        return { item: id, name, amount, ...(prep ? { prep } : {}) }
+      }),
+      ...extra,
+    }
+    return { leadIn: action, segments: parseStepMarkup(stepSentence(formatted)), ...formatted }
+  }
+  const sourceText = [
+    'Sunday Beef with Quick Onions',
+    'Serves 6',
+    'Ingredients:',
+    ...groups.flatMap((group) => [
+      `${group.label}:`,
+      ...group.items.map((food) => `- ${food.amount} ${food.name}${food.prep ? `, ${food.prep}` : ''}`),
+    ]),
+    'Directions:',
+    '1. Season the beef with the salt. Brown it in the oil in batches, about 8 minutes per batch.',
+    '2. Stir in the garlic for 30 seconds. Add the wine and broth, cover, and braise at 325°F for 2½ hours.',
+    '3. Toss the onions with the vinegar and salt. Let them sit for 1 hour.',
+    '4. Boil the rice for 18 minutes. Serve everything with the parsley.',
+  ].join('\n')
+  return {
+    id: 'recipe-beef',
+    familyId: TEST_FAMILY_ID,
+    createdBy: TEST_USER.id,
+    title: 'Sunday Beef with Quick Onions',
+    protein: 'Beef',
+    servings: 6,
+    ingredients: groups.flatMap((group) => group.items),
+    steps: sourceText.split('Directions:\n')[1].split('\n'),
+    sourceText,
+    normalizationStatus: 'complete',
+    createdAt: '2026-12-08T12:00:00.000Z',
+    updatedAt: '2026-12-18T12:00:00.000Z',
+    cookingLayout: {
+      totalMinutes: 195,
+      servings: 6,
+      equipment: ['Dutch Oven'],
+      tags: ['Weekend'],
+      allergens: ['Red Meat'],
+      ingredientGroups: groups,
+      stepPhases: [
+        {
+          title: 'Start the beef',
+          steps: [
+            step('Preheat the oven to 325°F', []),
+            step('Prep the beef and garlic', ['i1: cut into 2-inch chunks', 'i4: smash']),
+            step('Brown the beef in batches', ['i1', 'i2', 'i3'], {
+              time: '8 min a batch',
+              detail: 'Season it first. Use a Dutch oven over medium-high heat.',
+            }),
+            step('Braise the beef', ['i4', 'i5', 'i6'], {
+              time: '2½ hours',
+              detail: 'Stir the garlic for 30 seconds, then add the wine and broth. Cover and put it in the oven.',
+            }),
+          ],
+        },
+        {
+          title: 'While the beef braises',
+          during: '2½ hours',
+          steps: [
+            step('Slice the onions, chop the parsley', ['i7: thinly slice', 'i11: chop']),
+            step('Pickle the onions', ['i7', 'i8', 'i9'], { when: 'When the beef has 1 hour left', time: '1 hour' }),
+            step('Boil the rice', ['i10'], { when: 'When the beef has 18 minutes left', time: '18 min' }),
+          ],
+        },
+        {
+          title: 'Serve',
+          steps: [step('Serve with the onions and parsley', ['i11'], { ownWords: 'Serve everything with the parsley.' })],
         },
       ],
     },
@@ -506,6 +626,7 @@ export function createInitialTestRecipes(): RecipeDoc[] {
       },
     },
     createPotPieRecipe(),
+    createSundayBeefRecipe(),
     {
       id: 'recipe-legacy',
       familyId: TEST_FAMILY_ID,
