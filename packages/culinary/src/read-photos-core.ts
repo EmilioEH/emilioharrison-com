@@ -1,11 +1,21 @@
-import { MediaResolution, Type as SchemaType, type GoogleGenAI, type Schema } from '@google/genai'
+import {
+  MediaResolution,
+  Type as SchemaType,
+  type GoogleGenAI,
+  type Schema,
+  type ThinkingLevel,
+} from '@google/genai'
+import type { GeminiSettings } from './gemini-call'
 import { createTimeoutSignal } from './normalize-recipe-core'
 
 /**
- * Reads photos only; formatting and the shopping list have their own setting, `GEMINI_TEXT_MODEL`.
- * This model takes no temperature or thinking budget, and by default thinks as little as it can.
+ * Reads photos only; formatting and the shopping list have their own, `GEMINI_TEXT_SETTINGS`.
+ * MINIMAL is what the Check amounts page uses to copy lists from the same kind of photo.
  */
-export const GEMINI_PHOTO_MODEL = 'gemini-3.5-flash-lite'
+export const GEMINI_PHOTO_SETTINGS: GeminiSettings = {
+  model: 'gemini-3.5-flash-lite',
+  thinkingConfig: { thinkingLevel: 'MINIMAL' as ThinkingLevel },
+}
 
 /** One photographed page, as inline bytes. */
 export interface RecipePhoto {
@@ -76,9 +86,10 @@ export async function readRecipePhotosCore(
   opts: { timeoutMs: number; externalSignal?: AbortSignal },
 ): Promise<RecipePhotosResult> {
   const { signal, cleanup } = createTimeoutSignal(opts.timeoutMs, opts.externalSignal)
+  const { model, ...settings } = GEMINI_PHOTO_SETTINGS
   try {
     const response = await gemini.models.generateContent({
-      model: GEMINI_PHOTO_MODEL,
+      model,
       contents: [
         {
           role: 'user',
@@ -94,6 +105,7 @@ export async function readRecipePhotosCore(
         abortSignal: signal,
         // Small print needs every detail the AI can get.
         mediaResolution: MediaResolution.MEDIA_RESOLUTION_HIGH,
+        ...settings,
       },
     })
     return readAnswer(response.text ?? '', photos.length)
