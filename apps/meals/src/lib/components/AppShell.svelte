@@ -9,8 +9,10 @@
 
   let { children }: { children: Snippet } = $props()
 
-  // A recipe and its Edit page have their own bar and use the whole screen.
-  const isRecipe = $derived(page.url.pathname.startsWith(`${base}/recipes/`))
+  // A recipe, its Edit page and the AI test have their own bar and use the whole screen.
+  const isRecipe = $derived(
+    page.url.pathname.startsWith(`${base}/recipes/`) || page.url.pathname === `${base}/ai-test`,
+  )
   const tabs = $derived(tabsFor(page.url.pathname))
 </script>
 
