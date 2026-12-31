@@ -105,6 +105,9 @@ function amountFor(use: StepIngredientUse, item: RenderableIngredient, scale: nu
   return [formatQuantity(quantity), unitLabel(use.unit, quantity)].filter(Boolean).join(' ')
 }
 
+/** "onion, diced" is said as "onion", but "chicken, beef, or vegetable broth" is all one name. */
+const shortName = (name: string) => (/,.*\bor\b/i.test(name) ? name : name.split(',')[0])
+
 /**
  * The steps as the recipe page shows them: ingredients listed under each step, and no tips that
  * the recipe itself doesn't give. Nothing here is saved.
@@ -140,7 +143,7 @@ export function buildCookingPhases(view: RenderableRecipe, recipe: RecipeDoc): C
         ingredients: reading.uses.map((use) => ({
           id: items[use.ingredient].id,
           amount: amountFor(use, items[use.ingredient], scale),
-          name: items[use.ingredient].name.split(',')[0],
+          name: shortName(items[use.ingredient].name),
         })),
       }
     }),

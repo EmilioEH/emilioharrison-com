@@ -30,7 +30,7 @@ export async function createGeminiClient(apiKey: string): Promise<GoogleGenAI> {
   return new GoogleGenAI({ apiKey })
 }
 
-function createTimeoutSignal(
+export function createTimeoutSignal(
   timeoutMs: number,
   externalSignal?: AbortSignal,
 ): { signal: AbortSignal; cleanup: () => void } {
@@ -185,6 +185,7 @@ function buildPrompt(input: NormalizeRecipeInput): string {
     '- `amount`, `quantity` and `unit` hold the measure. Use tsp, tbsp, cup, oz, lb, g, kg, ml or l.',
     '- `prep` is what is done to it: "peeled and sliced", "divided". `note` is a package size or an aside.',
     '- Group ingredients by the part of the dish they are for, in order of use.',
+    '- Use the amounts for this recipe as it stands. Some recipes also print amounts for a bigger batch or for several recipes together. Leave those out of the list and the steps, so nothing is counted twice.',
     '- Use canonical aisles (Produce, Meat & Seafood, Dairy & Eggs, Bakery, Pantry, Frozen, Household, Other).',
     '',
     'Steps (`stepPhases`):',

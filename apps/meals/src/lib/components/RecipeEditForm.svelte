@@ -2,7 +2,6 @@
   import { goto } from '$app/navigation'
   import { base } from '$app/paths'
   import { PROTEIN_OPTIONS, type RecipeDoc } from '@emilio/culinary'
-  import { mealsApiUrl } from '$lib/firebase/client'
   import {
     recipeDocToEditInput,
     saveRecipeEdits,
@@ -10,6 +9,7 @@
     type EditIngredientGroupInput,
     type EditStepInput,
   } from '$lib/recipes/recipe-mutations'
+  import { makeThumb, uploadPhoto } from '$lib/recipes/photo-files'
   import { photos } from '$lib/recipes/photos.svelte'
   import { sanitizeImageUrl } from '$lib/recipes/recipe-view-model'
   import { stepToText, textToStep } from '$lib/recipes/step-text'
@@ -105,51 +105,6 @@
       .filter(Boolean)
   }
 
-  async function createCanvasThumbnail(file: File, maxWidth = 420): Promise<File | null> {
-    if (typeof document === 'undefined' || typeof URL === 'undefined') return null
-    return new Promise((resolve) => {
-      const objectUrl = URL.createObjectURL(file)
-      const img = new Image()
-      img.onload = () => {
-        try {
-          const scale = img.width > maxWidth ? maxWidth / img.width : 1
-          const width = Math.max(1, Math.round(img.width * scale))
-          const height = Math.max(1, Math.round(img.height * scale))
-          const canvas = document.createElement('canvas')
-          canvas.width = width
-          canvas.height = height
-          const ctx = canvas.getContext('2d')
-          if (!ctx) {
-            URL.revokeObjectURL(objectUrl)
-            resolve(null)
-            return
-          }
-          ctx.drawImage(img, 0, 0, width, height)
-          canvas.toBlob(
-            (blob) => {
-              URL.revokeObjectURL(objectUrl)
-              if (!blob) {
-                resolve(null)
-                return
-              }
-              resolve(new File([blob], 'thumb.jpg', { type: 'image/jpeg' }))
-            },
-            'image/jpeg',
-            0.82,
-          )
-        } catch {
-          URL.revokeObjectURL(objectUrl)
-          resolve(null)
-        }
-      }
-      img.onerror = () => {
-        URL.revokeObjectURL(objectUrl)
-        resolve(null)
-      }
-      img.src = objectUrl
-    })
-  }
-
   async function handlePhotoSelected(event: Event) {
     const input = event.currentTarget as HTMLInputElement
     const file = input.files?.[0]
@@ -158,33 +113,7 @@
     uploadingPhoto = true
     errorMessage = null
     try {
-      const thumb = await createCanvasThumbnail(file, 420)
-      const formData = new FormData()
-      formData.append('file', file)
-      if (thumb) {
-        formData.append('thumb', thumb)
-      }
-
-      const response = await fetch(mealsApiUrl('/api/uploads'), {
-        method: 'POST',
-        credentials: 'include',
-        body: formData,
-      })
-
-      const payload = (await response.json().catch(() => null)) as {
-        url?: string
-        thumbUrl?: string
-        error?: string
-      } | null
-
-      if (!response.ok || !payload?.url) {
-        throw new Error(payload?.error || `Photo upload failed (${response.status}).`)
-      }
-
-      stagedImage = {
-        imageUrl: payload.url,
-        ...(payload.thumbUrl ? { thumbUrl: payload.thumbUrl } : {}),
-      }
+      stagedImage = await uploadPhoto(file, await makeThumb(file))
     } catch (err) {
       errorMessage = err instanceof Error ? err.message : 'Could not upload photo.'
     } finally {

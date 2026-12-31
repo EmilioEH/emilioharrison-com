@@ -4,6 +4,37 @@ import { createInitialTestRecipes } from '$lib/firebase/test-fixtures'
 import { sanitizeHttpUrl, sanitizeImageUrl, toRenderableRecipe } from './recipe-view-model'
 
 describe('toRenderableRecipe', () => {
+  it('keeps sizes and ranges as the recipe prints them', () => {
+    const doc = {
+      id: 'r',
+      title: 'Tamales',
+      ingredients: [],
+      steps: [],
+      cookingLayout: {
+        equipment: [],
+        tags: [],
+        allergens: [],
+        ingredientGroups: [
+          {
+            label: 'Ingredients',
+            items: [
+              { name: 'corn husks', amount: '~35–40', quantity: 35, aisle: 'Pantry' },
+              { name: 'jalapeño', amount: '1 large', quantity: 1, aisle: 'Produce' },
+              { name: 'white onion', amount: '⅔ medium', quantity: 0.667, aisle: 'Produce' },
+              { name: 'broth', amount: '~5 cups', quantity: 5, unit: 'cup', aisle: 'Pantry' },
+            ],
+          },
+        ],
+        stepPhases: [{ title: 'Cook', steps: [{ leadIn: '', segments: [{ type: 'text', value: 'Cook.' }] }] }],
+      },
+    } as unknown as RecipeDoc
+    const amounts = (multiplier: number) =>
+      toRenderableRecipe(doc, multiplier).ingredientGroups[0].items.map((item) => item.amountText)
+
+    expect(amounts(1)).toEqual(['~35–40', '1 large', '⅔ medium', '5 cups'])
+    expect(amounts(2)).toEqual(['70', '2 large', '1¼ medium', '10 cups'])
+  })
+
   it('scales normalized Gather quantities, inline step amounts, and USDA gram hints at 2x', () => {
     const chicken = createInitialTestRecipes().find((r) => r.id === 'recipe-chicken')!
     const view = toRenderableRecipe(chicken, 2)

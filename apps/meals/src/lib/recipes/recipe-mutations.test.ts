@@ -174,6 +174,27 @@ describe('recipe-mutations', () => {
     expect(updated.title).toBe('Crispy Skillet Lemon Chicken')
   })
 
+  it('keeps the photos a recipe was read from, all pages in order', async () => {
+    const backend = createMockBackend()
+    const created = await createRecipeFromText({
+      backend,
+      familyId: TEST_FAMILY_ID,
+      createdBy: TEST_USER.id,
+      title: 'Butter Rolls',
+      sourceText: 'Butter Rolls\n3 cups flour',
+      pagePhotos: {
+        urls: ['/protected/meals/api/uploads/a.jpg', '/protected/meals/api/uploads/b.jpg'],
+        thumbUrl: '/protected/meals/api/uploads/a-thumb.jpg',
+      },
+    })
+    expect(created).toMatchObject({
+      images: ['/protected/meals/api/uploads/a.jpg', '/protected/meals/api/uploads/b.jpg'],
+      sourceImage: '/protected/meals/api/uploads/a.jpg',
+      thumbUrl: '/protected/meals/api/uploads/a-thumb.jpg',
+      normalizationStatus: 'pending',
+    })
+  })
+
   it('creates a pasted-text recipe with pending normalization and updates meta/recipeIndex', async () => {
     const backend = createMockBackend()
     const rawText = 'Grandma’s Braised Short Ribs\n\n3 lbs short ribs\n1 bottle red wine\nBraise 3 hours.'

@@ -72,6 +72,13 @@ export {
   type GeneratedStoreRow,
 } from './smart-grocery-core'
 export { GEMINI_TEXT_MODEL, createGeminiClient, normalizeRecipeCore } from './normalize-recipe-core'
+export {
+  UNREADABLE_MARK,
+  readRecipePhotosCore,
+  type PhotoPageProblem,
+  type RecipePhoto,
+  type RecipePhotosResult,
+} from './read-photos-core'
 export { buildRecipeIndexEntry } from './recipe-index'
 export { isLayoutWrittenByPerson, recipeContentFingerprint } from './recipe-content'
 export { assertSafeExternalUrl } from './url-safety'

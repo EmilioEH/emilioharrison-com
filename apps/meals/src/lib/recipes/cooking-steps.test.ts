@@ -37,6 +37,29 @@ describe('buildCookingPhases', () => {
     expect(phases[0].steps[2].opening).toBe('Stir in the garlic')
   })
 
+  it('keeps a name with a choice in it whole', () => {
+    const doc = recipe('recipe-chicken')
+    const [group] = doc.cookingLayout!.ingredientGroups
+    const broth = { name: 'chicken, beef, or vegetable broth', amount: '5 cups', quantity: 5, unit: 'cup', aisle: 'Pantry' }
+    const phases = read({
+      ...doc,
+      cookingLayout: {
+        ...doc.cookingLayout!,
+        ingredientGroups: [{ ...group, items: [broth] }],
+        stepPhases: [
+          {
+            title: 'Make the masa',
+            steps: [
+              { leadIn: '', segments: [{ type: 'text', value: 'Mix in the chicken, beef, or vegetable broth.' }] },
+            ],
+          },
+        ],
+      },
+    })
+    // "5 cups chicken" would be another recipe.
+    expect(pills(phases[0].steps[0])).toEqual(['5 cups chicken, beef, or vegetable broth'])
+  })
+
   it('scales the amounts under a step with the number of people', () => {
     const phases = read(recipe('recipe-chicken'), 2)
     expect(pills(phases[0].steps[0])).toEqual([
