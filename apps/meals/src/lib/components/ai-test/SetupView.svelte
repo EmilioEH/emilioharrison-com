@@ -66,7 +66,7 @@
 </section>
 
 <details class="mt-5 border-y border-gold py-1">
-  <summary class="flex min-h-[44px] cursor-pointer items-center text-[17px] font-bold text-heading">
+  <summary class="min-h-[44px] cursor-pointer py-2 text-[17px] font-bold text-heading">
     What a new AI has to do to pass
   </summary>
   <ul class="list-disc space-y-1.5 pb-3 pl-5 text-[17px] leading-snug">

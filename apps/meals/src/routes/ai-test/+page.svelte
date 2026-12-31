@@ -24,7 +24,7 @@
     { value: 'b', label: 'B' },
     { value: 'c', label: 'C' },
   ] as const
-  const ANSWERS = [...VERSIONS, { value: 'same', label: 'No difference' }] as const
+  const ANSWERS = [...VERSIONS, { value: 'same', label: 'Same' }] as const
 
   const judged = $derived((test.view?.items ?? []).filter((item) => item.kind !== 'known'))
   let chosen = $state<number | null>(null)
@@ -81,7 +81,7 @@
       <p role="status" class="py-10 text-center text-[18px] text-muted">Looking through your recipes…</p>
     {/if}
   {:else if test.view.phase === 'setup'}
-    <SetupView view={test.view} busy={test.busy} onstart={(picks) => test.start(picks)} />
+    <SetupView view={test.view} busy={test.busy} onstart={(picks) => void test.start(picks).then(() => show(null))} />
   {:else if test.view.results}
     <ResultsView results={test.view.results} items={test.view.items} />
   {:else if item}
@@ -134,7 +134,7 @@
           <button type="button" class="btn-second !min-h-[54px]" onclick={() => show(index - 1)}>Previous</button>
         {/if}
         <button type="button" class="btn-main flex-1" disabled={!answer.best || !isItemReady || test.busy} onclick={save}>
-          {isLast ? 'Finish and see the names' : 'Next'}
+          {isLast ? 'Finish' : 'Next'}
         </button>
       </div>
       {#if test.making}
