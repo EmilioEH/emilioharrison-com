@@ -285,6 +285,7 @@ export const GOLDEN: Record<string, GoldenSearch[]> = {
   ],
   'small typos': [
     { type: 'meatlof', finds: ['Mini Meatloaves', 'Classic Meatloaf'] },
+    { type: 'meatloves', finds: ['Mini Meatloaves', 'Classic Meatloaf'] },
     { type: 'brocoli', finds: ['Broccoli Cheddar Soup', 'Beef and Broccoli'] },
     { type: 'brocol', finds: ['Broccoli Cheddar Soup'] },
     { type: 'chiken parmesean', first: 'Chicken Parmesan' },
