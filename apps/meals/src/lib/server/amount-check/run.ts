@@ -1,11 +1,13 @@
 import { isLayoutWrittenByPerson, type HouseholdDoc } from '@emilio/culinary'
-import { CHECK_AT_ONCE, type CheckedRecipe, type Choice, type Fix, type FixResult, type Overview } from '$lib/amount-check/types'
+import { CHECK_AT_ONCE, type CheckedRecipe, type Choice, type Fix, type FixResult, type Overview, type ReadResult } from '$lib/amount-check/types'
 import { FirestoreVersionConflictError, type FirebaseRestService } from '../firebase-rest'
 import { updateIndexEntryNonFatal } from '../normalize-recipe'
 import { importRecipeFromUrl } from '../url-importer'
 import { CORRECTED_FIELDS, correctRecipe, type CorrectedFields } from './correct'
 import type { SavedRecipe } from './evidence'
 import { checkRecipe } from './find'
+import { openPhoto, pagePhotos, type OpenedPhoto } from './photos'
+import { loadReadings, readRecipePhotos } from './readings'
 
 /**
  * The check of amounts that lost their first number. Looking changes nothing. A correction only
@@ -20,10 +22,10 @@ const ANSWERS_AT_ONCE = 60
 
 const CHECK_FIELDS = [
   'title', 'familyId', 'createdBy', 'createdAt', 'ingredients', 'steps', 'structuredIngredients',
-  'sourceUrl', 'sourceImage', 'previousVersion', 'originalVersion',
+  'sourceUrl', 'sourceImage', 'sourcePages', 'images', 'finishedImage', 'previousVersion', 'originalVersion',
 ] as const
 
-type Status = 400 | 404 | 409 | 422
+type Status = 400 | 404 | 409 | 422 | 503
 type Answer<T> = { status: 200; body: T } | { status: Status; body: { error: string } }
 
 export interface Context {
@@ -67,12 +69,13 @@ export async function viewOverview(context: Context): Promise<Answer<Overview>> 
   const { db, familyId } = context
   const members = await membersOf(context)
   const select = { select: ['title', 'familyId', 'createdBy'] }
-  const [byFamily, byMember, byNobody, answers, fixes] = await Promise.all([
+  const [byFamily, byMember, byNobody, answers, fixes, { store }] = await Promise.all([
     db.runQuery<SavedRecipe>('recipes', { field: 'familyId', op: 'EQUAL', value: familyId }, select),
     db.runQuery<SavedRecipe>('recipes', { field: 'createdBy', op: 'IN', value: members.slice(0, 30) }, select),
     db.runQuery<SavedRecipe>('recipes', { field: 'createdBy', op: 'EQUAL', value: null }, select),
     db.getDocument<{ answers?: Record<string, Choice> }>(ANSWERS, familyId),
     db.runQuery<StoredFix & { id: string }>(FIXES, { field: 'familyId', op: 'EQUAL', value: familyId }),
+    loadReadings(db, familyId),
   ])
   const recipes = new Map(
     [...byFamily, ...byMember, ...byNobody]
@@ -86,6 +89,8 @@ export async function viewOverview(context: Context): Promise<Answer<Overview>> 
       .filter((fix) => !fix.undoneAt)
       .map(viewFix)
       .sort((a, b) => b.fixedAt.localeCompare(a.fixedAt)),
+    readings: store.readings,
+    spentUsd: store.spentUsd,
   })
 }
 
@@ -140,6 +145,25 @@ export async function checkWithWebPage(
     }
   }
   return ok({ recipe: checkRecipe(data, updateTime, lines).view, isRead: lines.length > 0 })
+}
+
+/** Has Google's AI read the photos of one recipe's page. It costs money, so only a press starts it. */
+export async function readPhotos(
+  context: Context,
+  request: { id: string; keys: readonly string[] },
+  opts: Parameters<typeof readRecipePhotos>[3],
+): Promise<Answer<ReadResult>> {
+  if (!opts.apiKey) return refuse(503, 'Reading photos is not set up on the server.')
+  const found = await readOurs(context, request.id)
+  if (!found) return refuse(404, 'This recipe is gone.')
+  return ok(await readRecipePhotos(context, found, request.keys, opts))
+}
+
+/** A photo that is kept inside the recipe itself. */
+export async function readInlinePhoto(context: Context, id: string, page: number): Promise<OpenedPhoto | null> {
+  const found = await readOurs(context, id)
+  const photo = found && pagePhotos(found.data)[page]
+  return photo?.trim().startsWith('data:') ? openPhoto(context.db, '', photo) : null
 }
 
 // --- Answers ---

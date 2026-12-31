@@ -316,7 +316,7 @@ export class FirebaseRestService {
   /**
    * Updates the given fields only when the document is still the version that
    * `getDocumentWithVersion` returned, and throws `FirestoreVersionConflictError` when somebody
-   * saved in between. `null` removes a field.
+   * saved in between. `null` removes a field. Without a version, the document must not exist yet.
    *
    * `alsoSave` documents are written in the same go: either everything is saved or nothing is.
    */
@@ -324,7 +324,7 @@ export class FirebaseRestService {
     collection: string,
     id: string,
     data: Record<string, unknown>,
-    updateTime: string,
+    updateTime: string | null,
     alsoSave: ReadonlyArray<{ collection: string; id: string; data: Record<string, unknown> }> = [],
   ): Promise<void> {
     const token = await this.getAccessToken()
@@ -342,7 +342,7 @@ export class FirebaseRestService {
           {
             update: { name: `${root}/${collection}/${id}`, fields: this.toFirestoreFields(present) },
             updateMask: { fieldPaths: Object.keys(data) },
-            currentDocument: { updateTime },
+            currentDocument: updateTime === null ? { exists: false } : { updateTime },
           },
           ...alsoSave.map((other) => ({
             update: {
@@ -356,7 +356,7 @@ export class FirebaseRestService {
     if (res.ok) return
 
     const message = await res.text()
-    if (/FAILED_PRECONDITION|ABORTED/.test(message)) throw new FirestoreVersionConflictError()
+    if (/FAILED_PRECONDITION|ABORTED|ALREADY_EXISTS/.test(message)) throw new FirestoreVersionConflictError()
     throw new Error(`Firestore COMMIT failed: ${message}`)
   }
 

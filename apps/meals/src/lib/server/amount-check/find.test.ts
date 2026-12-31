@@ -86,14 +86,23 @@ describe('a lost first number', () => {
     expect(only(recipe, ['2 cups water'])).toMatchObject({ level: 'unclear', askWeb: false })
   })
 
-  it('says it can’t tell when two sources disagree', () => {
+  it('is likely when a step says so and the shopping details don’t', () => {
     const finding = only({
       lines: ['1 1/2 tsp salt'],
       shopping: [[0.5, 'tsp', 'salt']],
       steps: ['Add 1 1/2 tsp salt.'],
     })
-    expect(finding.level).toBe('unclear')
+    expect(finding.level).toBe('likely')
     expect(finding.reasons).toHaveLength(2)
+  })
+
+  it('believes a step that uses more than the list has over the shopping details', () => {
+    const finding = only({
+      lines: ['1 1/2 teaspoons table salt, divided', '1 tablespoon chili powder'].map((line) => line.replace('teaspoons', 'teaspoon')),
+      shopping: [[0.5, 'tsp', 'table salt']],
+      steps: ['Combine chili powder and remaining 1 teaspoon salt in bowl.'],
+    })
+    expect(finding).toMatchObject({ level: 'likely', now: '½ tsp', was: '1½ tsp' })
   })
 
   it('does not mix up two lines of the same food', () => {

@@ -46,6 +46,38 @@ test.describe('checking amounts that lost a number', () => {
     await expect(page.getByRole('button', { name: 'Nothing to put right yet' })).toBeDisabled()
   })
 
+  test('shows the photo of the page, and has it read only after a press', async ({ page }) => {
+    const { requests } = await mockAmounts(page)
+    await authenticateTestMember(page.context())
+    await page.goto(`${MEALS_BASE}/amounts`)
+    const button = page.getByRole('button', { name: /^Read 3 photos, about \d cents$/ })
+    await expect(button).toBeVisible()
+
+    await page.getByRole('button', { name: 'Photo of Creamy Corn Chowder, make it bigger' }).click()
+    const viewer = page.getByRole('dialog', { name: 'heavy cream' })
+    const photo = viewer.getByRole('img', { name: 'Page 1 of Creamy Corn Chowder' })
+    await expect(photo).toBeVisible()
+    const width = (await photo.boundingBox())!.width
+    await viewer.getByRole('button', { name: 'Bigger' }).click()
+    expect((await photo.boundingBox())!.width).toBeGreaterThan(width * 1.5)
+    await viewer.getByRole('button', { name: 'Close' }).click()
+
+    await page.getByRole('group', { name: /heavy cream/ }).getByRole('button', { name: 'Leave it' }).click()
+    expect(requests.filter(({ action }) => action === 'read')).toEqual([])
+    await button.click()
+
+    await expect(page.getByText('All photos are read.')).toBeVisible()
+    await expect(page.getByText('One of your answers is not what the photo shows.')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'These lost a number (4)' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Right on the photo (1)' })).toBeVisible()
+    await expect(page.getByText('Its photo says “1½ cups heavy cream”, so the number was lost.')).toBeVisible()
+    // It only suggests: the answer that was given stays.
+    await expect(
+      page.getByRole('group', { name: /heavy cream/ }).getByRole('button', { name: 'Leave it' }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(requests.filter(({ action }) => action === 'fix')).toEqual([])
+  })
+
   test('says so when a recipe was changed in between, or could not be checked', async ({ page }) => {
     await mockAmounts(page, { changed: 'm1', failFirst: true })
     await authenticateTestMember(page.context())

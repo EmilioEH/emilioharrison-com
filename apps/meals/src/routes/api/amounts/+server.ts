@@ -6,12 +6,14 @@ import {
   fixRecipe,
   isChoice,
   isId,
+  readPhotos,
   saveAnswer,
   undoFix,
   viewOverview,
   type Context,
 } from '$lib/server/amount-check/run'
-import { getFirebaseDb, resolveUserFamilyId } from '$lib/server/firebase-rest'
+import { getEnv } from '$lib/server/env'
+import { getFirebaseDb, getStorageBucketName, resolveUserFamilyId } from '$lib/server/firebase-rest'
 
 async function forFamily(
   { locals, platform }: RequestEvent,
@@ -44,6 +46,15 @@ export const POST: RequestHandler = (event) =>
 
     if (action === 'check' && Array.isArray(ids) && ids.every(isId)) return checkRecipes(context, ids)
     if (action === 'web' && isId(id)) return checkWithWebPage(context, id)
+    if (action === 'read' && isId(id) && isKeys(keys)) {
+      const reading = readPhotos(context, { id, keys }, {
+        apiKey: getEnv(event.platform, 'GEMINI_API_KEY'),
+        bucketName: getStorageBucketName(context.db.projectId, event.platform),
+      })
+      // Locking the phone drops the connection. This gives an answer that was paid for time to land.
+      event.platform?.context?.waitUntil(reading.catch(() => {}))
+      return reading
+    }
     if (action === 'answer' && isKeys(keys) && (choice === null || isChoice(choice))) return saveAnswer(context, keys, choice)
     if (action === 'fix' && isId(id) && isKeys(keys) && typeof version === 'string') {
       return fixRecipe(context, { id, version, keys })

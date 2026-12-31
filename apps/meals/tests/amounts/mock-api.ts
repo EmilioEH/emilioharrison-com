@@ -32,6 +32,20 @@ const TITLES: Record<string, string> = {
   m4: 'Lemon Chicken Soup', m5: 'Blueberry Hand Pies',
 }
 const ALL = 473
+/** A printed page, drawn here so that no real one is needed. */
+const PAGE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 760"><rect width="600" height="760" fill="#f6efdf"/>
+<g fill="#2b2620" font-family="Georgia, serif"><text x="50" y="90" font-size="40">Made-up page</text>
+<g font-size="26"><text x="50" y="170">1½ cups heavy cream</text><text x="50" y="215">2 tablespoons butter</text>
+<text x="50" y="260">½ teaspoon salt</text><text x="50" y="305">¼ cup sugar</text><text x="50" y="350">4 ears of corn</text></g>
+<g font-size="20"><text x="50" y="430">1. Melt the butter in a large pot.</text><text x="50" y="465">2. Add the corn, the cream and the salt.</text>
+<text x="50" y="500">3. Simmer for 20 minutes, then serve.</text></g></g></svg>`
+const PHOTO = '/protected/recipes/api/uploads/made-up-page.jpg'
+const PHOTOS: Record<string, string[]> = { m3: [PHOTO], m5: [PHOTO, `${PHOTO}?2`] }
+const READINGS: Record<string, { says: string; lines: string[]; second?: string[] }> = {
+  m3_heavycream: { says: 'was', lines: ['1½ cups heavy cream'] },
+  m5_granulatedsugar: { says: 'now', lines: ['¼ cup granulated sugar'] },
+  m5_unsaltedbutter: { says: 'unsure', lines: ['1¼ cups unsalted butter'], second: ['¼ cup unsalted butter'] },
+}
 
 export async function mockAmounts(page: Page, opts: { changed?: string; failFirst?: boolean } = {}) {
   const recipes = Array.from({ length: ALL }, (_, i) => ({ id: `m${i + 1}`, title: TITLES[`m${i + 1}`] ?? `Recipe ${i + 1}` }))
@@ -40,6 +54,8 @@ export async function mockAmounts(page: Page, opts: { changed?: string; failFirs
   let left = [...FINDINGS]
   let fixes: Array<Record<string, unknown>> = []
   let changed = opts.changed
+  let readings: typeof READINGS = {}
+  await page.route(`**${PHOTO}*`, (route) => route.fulfill({ contentType: 'image/svg+xml', body: PAGE }))
   let failures = opts.failFirst ? 3 : 0
 
   const view = (id: string, isWebRead = false) => ({
@@ -50,17 +66,23 @@ export async function mockAmounts(page: Page, opts: { changed?: string; failFirs
     right: Number(id.slice(1)) % 3 === 0 ? 3 : 1,
     rare: id === 'm7' ? 4 : 0,
     unread: id === 'm8' ? ['1⁄2 cups oat milk'] : [],
+    photos: PHOTOS[id] ?? [],
     ...(id === 'm4' ? { sourceUrl: 'https://example.com/lemon-soup' } : {}),
   })
 
   await page.route('**/api/amounts', async (route) => {
     const request = route.request()
-    if (request.method() === 'GET') return route.fulfill({ json: { recipes, answers, fixes } })
+    if (request.method() === 'GET') return route.fulfill({ json: { recipes, answers, fixes, readings, spentUsd: Object.keys(readings).length * 0.008 } })
     const body = request.postDataJSON() as { action: string; id: string; ids: string[]; keys: string[]; choice: string | null }
     requests.push(body)
     if (body.action === 'check') {
       if (body.ids.includes('m1') && failures-- > 0) return route.fulfill({ status: 500, json: { error: 'That did not work.' } })
       return route.fulfill({ json: { recipes: body.ids.map((id) => view(id)) } })
+    }
+    if (body.action === 'read') {
+      const read = Object.fromEntries(body.keys.map((key) => [key, READINGS[key]]))
+      readings = { ...readings, ...read }
+      return route.fulfill({ json: { status: 'read', readings: read, spentUsd: Object.keys(readings).length * 0.008 } })
     }
     if (body.action === 'web') return route.fulfill({ json: { isRead: true, recipe: view(body.id, true) } })
     if (body.action === 'answer') {

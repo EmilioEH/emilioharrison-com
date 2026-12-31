@@ -45,12 +45,12 @@ function store(recipes: SavedRecipe[]) {
     }),
     updateDocument: async () => ({}),
     updateDocumentIfUnchanged: async (
-      c: string, id: string, data: Record<string, unknown>, version: string,
+      c: string, id: string, data: Record<string, unknown>, version: string | null,
       also: Array<{ collection: string; id: string; data: Record<string, unknown> }> = [],
     ) => {
       const doc = get(`${c}/${id}`)
-      if (doc?.updateTime !== version) throw new FirestoreVersionConflictError()
-      const next = Object.fromEntries(Object.entries({ ...doc.data, ...data }).filter(([, value]) => value !== null))
+      if ((doc?.updateTime ?? null) !== version) throw new FirestoreVersionConflictError()
+      const next = Object.fromEntries(Object.entries({ ...doc?.data, ...data }).filter(([, value]) => value !== null))
       write(`${c}/${id}`, next)
       also.forEach((other) => write(`${other.collection}/${other.id}`, other.data))
     },
