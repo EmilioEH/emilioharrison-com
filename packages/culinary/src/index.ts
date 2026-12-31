@@ -63,6 +63,8 @@ export {
   isTipFromRecipe,
   sharedWords,
 } from './recipe-fidelity'
+export type { NormalizeRecipeInput } from './normalize-recipe-core'
+export type { GeminiCallReport, GeminiSettings } from './gemini-call'
 export { usableGroceryItems } from './grocery-items'
 export { consolidateGroceryList, mergeGroceryItemsByKey } from './consolidate-grocery'
 export {
@@ -76,13 +78,7 @@ export {
   tidyGeneratedStoreRows,
   type GeneratedStoreRow,
 } from './smart-grocery-core'
-export {
-  GEMINI_TEXT_MODEL,
-  createGeminiClient,
-  normalizeRecipeCore,
-  type NormalizeRecipeInput,
-} from './normalize-recipe-core'
-export { type GeminiCallReport, type GeminiSettings } from './gemini-call'
+export { GEMINI_TEXT_MODEL, createGeminiClient, normalizeRecipeCore } from './normalize-recipe-core'
 export { buildRecipeIndexEntry } from './recipe-index'
 export { isLayoutWrittenByPerson, recipeContentFingerprint } from './recipe-content'
 export { assertSafeExternalUrl } from './url-safety'
