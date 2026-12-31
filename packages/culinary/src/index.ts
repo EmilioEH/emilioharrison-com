@@ -32,7 +32,7 @@ export {
   canCombine,
 } from './units'
 export { ingredientKey } from './ingredient-names'
-export { parseIngredientLine, withMeasuredIngredients } from './ingredient-parse'
+export { ingredientFromLine, parseIngredientLine, withMeasuredIngredients } from './ingredient-parse'
 export { gramsForIngredient } from './ingredient-weights'
 export { scaleIngredient, servingsFactor, roundQuantity } from './servings-scale'
 

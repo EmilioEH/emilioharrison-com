@@ -206,7 +206,7 @@ function toUserErrorMessage(err: unknown): string {
   return `Could not format this recipe: ${clean}`
 }
 
-async function updateIndexEntryNonFatal(
+export async function updateIndexEntryNonFatal(
   db: FirebaseRestService,
   familyId: string,
   recipeId: string,

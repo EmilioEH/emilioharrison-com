@@ -59,13 +59,32 @@ const HEDGES =
   /^(about|approx\.?|approximately|around|roughly|a?\s*scant|heaping|generous|a little more than a?|a little less than a?|slightly more than a?|up to)\s+/i
 
 /**
+ * Reads "1-1/2", "1 and 1/2" and "1-½": a whole number joined to a fraction.
+ *
+ * These look like the start of a range ("1-2 cups"), and were read as one: the fraction was dropped
+ * and 1½ pounds became 1 pound. A range never runs down to less than one, so a proper fraction
+ * after the joiner always belongs to the number before it.
+ */
+function readJoinedFraction(text: string): { value: number; rest: string } | null {
+  const m = new RegExp(
+    `^(\\d+)(?:\\s*[-–—&]\\s*|\\s+and\\s+)(?:(\\d+)\\s*/\\s*(\\d+)|([${VULGAR_CLASS}]))`,
+    'i',
+  ).exec(text)
+  if (!m) return null
+  const fraction = m[4] ? VULGAR[m[4]] : Number(m[2]) / Number(m[3])
+  if (!(fraction > 0 && fraction < 1) || Number(m[1]) < 1) return null
+  return { value: Number(m[1]) + fraction, rest: text.slice(m[0].length) }
+}
+
+/**
  * Reads a leading quantity.
  *
  * Ranges ("3 to 4", "12- to 14-ounce") collapse to the low end, which is what a shopping list
  * should assume; the printed range survives in `original`, so nothing is lost.
  */
 function readQuantity(input: string): { value: number; rest: string; hedge?: string } | null {
-  let text = input.trim()
+  // "1 1⁄2" with the typographic slash some websites print.
+  let text = input.replace(/[⁄∕]/g, '/').trim()
   const hedgeMatch = HEDGES.exec(text)
   const hedge = hedgeMatch ? hedgeMatch[0].trim() : undefined
   if (hedgeMatch) text = text.slice(hedgeMatch[0].length).trim()
@@ -83,7 +102,14 @@ function readQuantity(input: string): { value: number; rest: string; hedge?: str
   let value: number | null = null
   let rest = text
 
+  const joined = readJoinedFraction(text)
+  if (joined) {
+    value = joined.value
+    rest = joined.rest
+  }
+
   for (const [index, form] of forms.entries()) {
+    if (joined) break
     const m = form.exec(text)
     if (!m) continue
     if (index === 0) value = Number(m[1]) + Number(m[2]) / Number(m[3])
@@ -113,7 +139,7 @@ function readQuantity(input: string): { value: number; rest: string; hedge?: str
   // The mixed form ("2¼ to 2½ pounds") has to be tried first, or the bare-integer branch matches
   // the "2" and strands the "½" at the front of the ingredient name.
   const range =
-    /^\s*(?:-|–|—|to|or)\s*(?:\d+\s+\d+\s*\/\s*\d+|\d+\s*[¼½¾⅓⅔⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]|\d+\s*\/\s*\d+|\d+(?:\.\d+)?|[¼½¾⅓⅔⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])\s*/i.exec(
+    /^\s*(?:-|–|—|to|or)\s*(?:\d+(?:\s+|\s*-\s*|\s+and\s+)\d+\s*\/\s*\d+|\d+\s*[¼½¾⅓⅔⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]|\d+\s*\/\s*\d+|\d+(?:\.\d+)?|[¼½¾⅓⅔⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])\s*/i.exec(
       rest,
     )
   if (range) {
@@ -590,89 +616,6 @@ function stripParentheticals(text: string, notes: string[], preps: string[]): st
     .replace(/\s+/g, ' ')
     .replace(/\s+([,.])/g, '$1')
     .trim()
-}
-
-/**
- * Rebuilds the printed line a stored ingredient came from.
- *
- * Stored records disagree about where the measurement lives. Most keep it in `amount`, but ~240
- * repeat it at the front of `name`, and ~728 have an empty `amount` with the whole line — sometimes
- * with the measurement written twice ("¼ cup ¼ cup extra-virgin olive oil") — inside `name`.
- * Concatenating blindly would produce the measurement two or three times over.
- */
-export function reconstructIngredientLine(stored: {
-  amount?: string
-  name?: string
-  prep?: string
-  original?: string
-}): string {
-  // Once a record has been normalised, the printed line is stored verbatim — use it rather than
-  // reassembling from the split fields. That makes re-running the migration idempotent, and means
-  // a parser fix can be applied to already-migrated records instead of being stuck with whatever
-  // the first pass produced.
-  const original = String(stored.original ?? '')
-    .replace(/\s+/g, ' ')
-    .trim()
-  if (original) return original
-
-  const amount = String(stored.amount ?? '')
-    .replace(/\s+/g, ' ')
-    .trim()
-  const name = String(stored.name ?? '')
-    .replace(/\s+/g, ' ')
-    .trim()
-
-  if (!name) return amount
-  if (!amount) return dedupeRepeatedPrefix(name)
-
-  // The name already opens with the amount — it is the whole line, not a fragment.
-  if (name.toLowerCase().startsWith(amount.toLowerCase())) return dedupeRepeatedPrefix(name)
-
-  return dedupeRepeatedPrefix(`${amount} ${name}`)
-}
-
-/**
- * Removes an opening phrase that the line immediately repeats.
- *
- * "¼ cup ¼ cup extra-virgin olive oil" → "¼ cup extra-virgin olive oil".
- * "1 fennel bulb 1 fennel bulb, stalks discarded" → "1 fennel bulb, stalks discarded".
- * "4 (12-ounce) chops 4 (12-ounce) bone-in pork rib" → "4 (12-ounce) bone-in pork rib".
- *
- * Only an exact repeat is removed, and the repeated phrase must contain a digit. Without that
- * condition "2 eggs, 2 yolks" looks like a duplicate of "2" and loses the eggs.
- */
-function dedupeRepeatedPrefix(line: string): string {
-  const hasDigit = /\d|[¼½¾⅓⅔⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]/
-
-  // The whole opening phrase repeats verbatim.
-  for (let cut = Math.floor(line.length / 2); cut >= 2; cut--) {
-    const head = line.slice(0, cut).trim()
-    if (!head || !hasDigit.test(head)) continue
-    const rest = line.slice(cut).trim()
-    if (rest.toLowerCase().startsWith(head.toLowerCase())) return rest
-  }
-
-  // The first copy picked up a trailing word the second doesn't have ("… chops 4 (12-ounce) …").
-  //
-  // This pass needs at least two words in the repeated phrase. A single repeated token is not
-  // evidence of duplication — "2 eggs, 2 yolks" repeats the 2 and means two different things.
-  const words = line.split(/\s+/)
-  for (let take = Math.min(6, Math.floor(words.length / 2)); take >= 2; take--) {
-    const head = words.slice(0, take).join(' ')
-    if (!hasDigit.test(head)) continue
-    for (let at = take + 1; at <= take + 3 && at + take <= words.length; at++) {
-      if (
-        words
-          .slice(at, at + take)
-          .join(' ')
-          .toLowerCase() === head.toLowerCase()
-      ) {
-        return words.slice(at).join(' ')
-      }
-    }
-  }
-
-  return line
 }
 
 /** Renders the measure a row shows — "1½ cups" — from a parsed quantity and unit. */
