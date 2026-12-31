@@ -12,6 +12,8 @@ jobs:
       matrix:
         include:
           - { id: shots, cmd: 'npx playwright test -c playwright.shots.config.ts', browser: chromium }
+          - { id: chromium, cmd: 'npx playwright test --project=desktop-chromium', browser: chromium }
+          - { id: webkit, cmd: 'npx playwright test --project=mobile-webkit', browser: webkit }
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
