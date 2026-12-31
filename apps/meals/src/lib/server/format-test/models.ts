@@ -1,63 +1,66 @@
 import type { ThinkingLevel } from '@google/genai'
-import type { GeminiCallReport, GeminiSettings } from '@emilio/culinary'
+import type { GeminiSettings } from '@emilio/culinary'
+import type { ClaudeSettings } from './claude'
 
-/** Three ways to run the same questions, cheapest first. */
-export const WAYS = ['lite', 'lite-thinking', 'strong'] as const
+/**
+ * The second round: two Claudes against the Gemini that did best in the first one.
+ * `strong` keeps its name from the first round, so its saved answers still fit.
+ */
+export const WAYS = ['haiku', 'haiku-more', 'sonnet', 'strong'] as const
 export type Way = (typeof WAYS)[number]
 
-/** One answer can't be longer than this, thinking included, so its cost has a ceiling. */
-const MAX_OUTPUT_TOKENS = 9_000
-/** Two questions, and each can be sent back once. */
-const MAX_ASKS = 4
-
-interface TestedWay {
-  /** Dollars per million tokens, from Google's pricing page on Dec 31, 2026. */
+type TestedWay = {
+  /** Dollars per million tokens, from each company's pricing page on Dec 31, 2026. */
   price: { input: number; output: number }
-  settings: GeminiSettings & { maxOutputTokens: number }
-}
+} & (
+  | { company: 'anthropic'; settings: ClaudeSettings }
+  | { company: 'google'; settings: GeminiSettings & { maxOutputTokens: number } }
+)
+
+/** Thinking counts as output, and Claude counts the same text as more tokens than Gemini does. */
+const CLAUDE_MAX_TOKENS = 16_000
 
 export const TESTED: Record<Way, TestedWay> = {
-  /** What the app uses today. */
-  lite: {
-    price: { input: 0.3, output: 2.5 },
-    settings: {
-      model: 'gemini-3.5-flash-lite',
-      thinkingConfig: { thinkingLevel: 'MINIMAL' as ThinkingLevel },
-      maxOutputTokens: MAX_OUTPUT_TOKENS,
-    },
+  haiku: {
+    company: 'anthropic',
+    price: { input: 0.1, output: 0.5 },
+    settings: { model: 'claude-haiku-5-5', effort: 'medium', maxTokens: CLAUDE_MAX_TOKENS },
   },
-  /** The same AI, given time to think first. */
-  'lite-thinking': {
-    price: { input: 0.3, output: 2.5 },
-    settings: {
-      model: 'gemini-3.5-flash-lite',
-      thinkingConfig: { thinkingLevel: 'MEDIUM' as ThinkingLevel },
-      maxOutputTokens: MAX_OUTPUT_TOKENS,
-    },
+  /** So cheap that extra thinking still costs less than the others. */
+  'haiku-more': {
+    company: 'anthropic',
+    price: { input: 0.1, output: 0.5 },
+    settings: { model: 'claude-haiku-5-5', effort: 'high', maxTokens: CLAUDE_MAX_TOKENS },
   },
+  /** Low, like the Gemini it is compared with. */
+  sonnet: {
+    company: 'anthropic',
+    price: { input: 2, output: 10 },
+    settings: { model: 'claude-sonnet-5-6', effort: 'low', maxTokens: CLAUDE_MAX_TOKENS },
+  },
+  /** Exactly as in the first round. */
   strong: {
+    company: 'google',
     price: { input: 1.5, output: 7.5 },
     settings: {
       model: 'gemini-helium',
       thinkingConfig: { thinkingLevel: 'LOW' as ThinkingLevel },
-      maxOutputTokens: MAX_OUTPUT_TOKENS,
+      maxOutputTokens: 9_000,
     },
   },
 }
 
-/** The whole test can never spend more than this. */
-export const LIMIT_USD = 0.9
+/** This round, both companies together, can never spend more than this. */
+export const LIMIT_USD = 0.95
 /** A guess to show before starting. */
-export const EXPECTED_USD = 0.5
+export const EXPECTED_USD = 0.6
 
-const usd = (way: Way, input: number, output: number) =>
-  (input * TESTED[way].price.input + output * TESTED[way].price.output) / 1_000_000
+export const costOf = (way: Way, inputTokens: number, outputTokens: number) =>
+  (inputTokens * TESTED[way].price.input + outputTokens * TESTED[way].price.output) / 1_000_000
 
-export const costOf = (way: Way, calls: readonly GeminiCallReport[]) =>
-  calls.reduce((sum, call) => sum + usd(way, call.inputTokens, call.outputTokens), 0)
-
-/** The most one run can cost. Set aside before Google is asked, and swapped for the real cost after. */
+/** The most one question can cost. Set aside before it is asked, and swapped for the real cost after. */
 export function mostItCanCost(way: Way, inputCharacters: number): number {
-  const read = Math.ceil(inputCharacters / 2) + 5_000 + MAX_OUTPUT_TOKENS
-  return usd(way, read * MAX_ASKS, MAX_OUTPUT_TOKENS * MAX_ASKS)
+  const tested = TESTED[way]
+  const longest = tested.company === 'google' ? tested.settings.maxOutputTokens : tested.settings.maxTokens
+  return costOf(way, Math.ceil(inputCharacters / 2) + 2_000, longest)
 }

@@ -15,6 +15,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@emilio/culinary": "*",
     "@fontsource/dm-sans": "^5.3.1",
     "@fontsource/newsreader": "^5.3.1",

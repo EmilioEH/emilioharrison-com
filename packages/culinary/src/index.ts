@@ -90,7 +90,10 @@ export { buildRecipeIndexEntry } from './recipe-index'
 export { isLayoutWrittenByPerson, recipeContentFingerprint } from './recipe-content'
 export { assertSafeExternalUrl } from './url-safety'
 export {
+  askGemini,
   formatForCooking,
+  type AskAi,
   type FormatResult,
+  type FormatSchema,
 } from './cooking-format-core'
 export type { CookingFormat, FormatProblem } from './cooking-format'

@@ -1,4 +1,4 @@
-import { Type as SchemaType, type Content, type GoogleGenAI, type Schema } from '@google/genai'
+import { Type as SchemaType, type GoogleGenAI, type Schema } from '@google/genai'
 import {
   addMissingPrep,
   checkIngredients,
@@ -10,11 +10,11 @@ import {
   type FormatPart,
   type FormatProblem,
 } from './cooking-format'
-import { readGeminiCall, type GeminiCallOptions } from './gemini-call'
-import { createTimeoutSignal, GEMINI_TEXT_SETTINGS, type NormalizeRecipeInput } from './normalize-recipe-core'
+import { readGeminiCall, type GeminiCallReport, type GeminiSettings } from './gemini-call'
+import { createTimeoutSignal, type NormalizeRecipeInput } from './normalize-recipe-core'
 
 /**
- * Asks Gemini for the cooking format in two smaller questions: first sort the ingredients, then
+ * Asks an AI for the cooking format in two smaller questions: first sort the ingredients, then
  * order the steps. Code checks each answer against the recipe and sends it back once when
  * something is off.
  */
@@ -171,6 +171,31 @@ const SAYS: Record<FormatProblem['kind'], (text: string) => string> = {
   'prep-late': (t) => `This has to be done before it is used, in a step that lists it: ${t}`,
 }
 
+export interface FormatTurn {
+  role: 'user' | 'model'
+  text: string
+}
+/** Sends the questions and answers so far, and gives back the next answer: JSON in this shape. */
+export type AskAi = (turns: readonly FormatTurn[], schema: Schema, signal: AbortSignal) => Promise<string>
+export type { Schema as FormatSchema }
+
+export function askGemini(
+  gemini: GoogleGenAI,
+  { model, ...settings }: GeminiSettings,
+  onCall?: (report: GeminiCallReport) => void,
+): AskAi {
+  return async (turns, responseSchema, abortSignal) => {
+    const response = await gemini.models.generateContent({
+      model,
+      contents: turns.map(({ role, text }) => ({ role, parts: [{ text }] })),
+      config: { responseMimeType: 'application/json', responseSchema, abortSignal, ...settings },
+    })
+    onCall?.(readGeminiCall(response))
+    if (!response.text) throw new Error('Format answer was empty')
+    return response.text
+  }
+}
+
 export interface FormatResult {
   format: CookingFormat
   /** What the checks found in the first answers, and what was still wrong at the end. */
@@ -194,26 +219,18 @@ export function numberedSteps(input: NormalizeRecipeInput): string[] {
 }
 
 export async function formatForCooking(
-  gemini: GoogleGenAI,
+  askAi: AskAi,
   input: NormalizeRecipeInput,
-  opts: { timeoutMs: number; externalSignal?: AbortSignal } & GeminiCallOptions,
+  opts: { timeoutMs: number; externalSignal?: AbortSignal },
 ): Promise<FormatResult> {
   const { signal, cleanup } = createTimeoutSignal(opts.timeoutMs, opts.externalSignal)
-  const { model, ...settings } = opts.settings ?? GEMINI_TEXT_SETTINGS
   const numbered = numberedSteps(input)
   const source = [input.title, input.sourceText, ...ingredientLines(input), ...numbered].filter(Boolean).join('\n')
   let asks = 0
 
-  const ask = async (contents: Content[], responseSchema: Schema): Promise<string> => {
+  const ask = (turns: FormatTurn[], schema: Schema) => {
     asks++
-    const response = await gemini.models.generateContent({
-      model,
-      contents,
-      config: { responseMimeType: 'application/json', responseSchema, abortSignal: signal, ...settings },
-    })
-    opts.onCall?.(readGeminiCall(response))
-    if (!response.text) throw new Error('Format answer was empty')
-    return response.text
+    return askAi(turns, schema, signal)
   }
 
   /** Asks, checks, and asks once more with a list of what was wrong. Keeps the better answer. */
@@ -223,7 +240,7 @@ export async function formatForCooking(
     read: (answer: unknown) => T,
     check: (value: T) => FormatProblem[],
   ) => {
-    const question: Content = { role: 'user', parts: [{ text: prompt }] }
+    const question: FormatTurn = { role: 'user', text: prompt }
     const attempt = (answer: string) => {
       const value = read(JSON.parse(answer))
       return { value, problems: check(value) }
@@ -243,12 +260,10 @@ export async function formatForCooking(
         await ask(
           [
             question,
-            { role: 'model', parts: [{ text: firstAnswer }] },
+            { role: 'model', text: firstAnswer },
             {
               role: 'user',
-              parts: [
-                { text: `Compare with the recipe again. These look wrong:\n${complaint}\nFix what is wrong, change nothing else, and return the whole JSON.` },
-              ],
+              text: `Compare with the recipe again. These look wrong:\n${complaint}\nFix what is wrong, change nothing else, and return the whole JSON.`,
             },
           ],
           schema,

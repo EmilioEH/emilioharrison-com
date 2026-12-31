@@ -6,9 +6,9 @@
   import { keepScreenOn } from '$lib/keep-screen-on'
 
   const API = `${base}/api/format-test`
-  const FILE = 'our-table-format-test.txt'
+  const FILE = 'our-table-format-test-2.txt'
   const AT_ONCE = 3
-  const MAX_ROUNDS = 8
+  const MAX_ROUNDS = 12
   const PAUSE_MS = 4000
 
   let view = $state<FormatTestView | null>(null)
@@ -112,10 +112,10 @@
 </TopBar>
 
 <main class="mx-auto max-w-xl px-4 pb-12 pt-5 sm:px-6">
-  <h1 class="text-[31px] font-semibold leading-[1.1] min-[680px]:text-[38px]">Can the app’s AI do the new format?</h1>
+  <h1 class="text-[31px] font-semibold leading-[1.1] min-[680px]:text-[38px]">Which AI writes the format best?</h1>
   <p class="mt-3 text-[18px] leading-snug">
-    Two Google AIs put a few of your recipes in the new format. You don’t have to compare anything: you get
-    one file to send to Claude.
+    Claude Haiku, Claude Sonnet and Google’s Gemini Helium put the same recipes in the new format, your
+    tamales included. You don’t have to compare anything: you get one file to send to Claude.
   </p>
   <p class="mt-2 text-[18px] leading-snug">Your recipes stay as they are.</p>
 
@@ -133,6 +133,10 @@
     <p class="mt-3 text-[17px] leading-snug">
       <strong class="text-heading">{FILE}</strong> goes to Downloads on your phone. Attach it in your chat with Claude.
     </p>
+  {:else if !view.isReady}
+    <p role="status" class="alert-box mt-6">
+      The test can’t start yet. The Anthropic key isn’t in place on the server.
+    </p>
   {:else}
     {#if working}
       <p role="status" class="mt-6 text-[18px] font-bold leading-snug text-heading">
@@ -145,7 +149,7 @@
         {view.phase === 'started' ? 'Go on with the test' : 'Start the test'}
       </button>
       <p class="mt-3 text-[17px] leading-snug text-muted">
-        It uses about {view.expectedCents} cents of your Gemini credit, and always stops before $1. It runs once.
+        It uses about {view.expectedCents} cents, most of it from your Anthropic credit, and always stops before $1. It runs once.
       </p>
     {/if}
   {/if}

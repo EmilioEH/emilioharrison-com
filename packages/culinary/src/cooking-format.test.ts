@@ -1,7 +1,8 @@
 import type { GoogleGenAI } from '@google/genai'
 import { describe, expect, it, vi } from 'vitest'
 import { addMissingPrep, checkIngredients, checkSteps, readIngredients, readSteps, weightText } from './cooking-format'
-import { formatForCooking, ingredientsPrompt, numberedSteps, stepsPrompt } from './cooking-format-core'
+import { askGemini, formatForCooking, ingredientsPrompt, numberedSteps, stepsPrompt } from './cooking-format-core'
+import { GEMINI_TEXT_SETTINGS } from './normalize-recipe-core'
 
 const input = {
   title: 'Braised Beef',
@@ -173,7 +174,7 @@ describe('checking the steps', () => {
 describe('asking', () => {
   it('needs two questions when both answers are good', async () => {
     const { client, generateContent } = gemini(goodParts(), goodSteps())
-    const result = await formatForCooking(client, input, { timeoutMs: 1000 })
+    const result = await formatForCooking(askGemini(client, GEMINI_TEXT_SETTINGS), input, { timeoutMs: 1000 })
     expect(result).toMatchObject({ asks: 2, first: [], left: [] })
     expect(result.format).toMatchObject({ makes: { amount: '6', of: 'servings' }, guessedMinutes: 160, isIncomplete: false })
     expect(generateContent.mock.calls[1][0].contents[0].parts[0].text).toContain('i1: 3 lb beef chuck, cut into chunks [first: cut into chunks]')
@@ -183,7 +184,7 @@ describe('asking', () => {
     const bad = goodParts()
     bad.parts[0].items.splice(2, 1)
     const { client, generateContent } = gemini(bad, goodParts(), goodSteps())
-    const result = await formatForCooking(client, input, { timeoutMs: 1000 })
+    const result = await formatForCooking(askGemini(client, GEMINI_TEXT_SETTINGS), input, { timeoutMs: 1000 })
     expect(generateContent.mock.calls[1][0].contents.at(-1)!.parts[0].text).toContain('not in your list: 2 tbsp olive oil')
     expect(result).toMatchObject({ asks: 3, first: [{ kind: 'ingredient-missing' }], left: [] })
   })
@@ -192,13 +193,13 @@ describe('asking', () => {
     const bad = goodSteps()
     bad.phases[0].steps[3].time = '3 hours'
     const { client } = gemini(goodParts(), bad, 'not json')
-    const result = await formatForCooking(client, input, { timeoutMs: 1000 })
+    const result = await formatForCooking(askGemini(client, GEMINI_TEXT_SETTINGS), input, { timeoutMs: 1000 })
     expect(result.left.map((p) => p.kind).sort()).toEqual(['detail-added', 'detail-lost'])
   })
 
   it('fails when no answer can be read', async () => {
     const { client } = gemini('nope', '{"parts":[]}')
-    await expect(formatForCooking(client, input, { timeoutMs: 1000 })).rejects.toThrow(/no ingredients/)
+    await expect(formatForCooking(askGemini(client, GEMINI_TEXT_SETTINGS), input, { timeoutMs: 1000 })).rejects.toThrow(/no ingredients/)
   })
 
   it('works from the text alone when a recipe has no lists', () => {
