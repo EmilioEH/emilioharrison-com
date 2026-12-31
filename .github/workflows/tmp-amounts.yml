@@ -12,8 +12,8 @@ jobs:
       matrix:
         include:
           - { id: shots, cmd: 'npx playwright test -c playwright.shots.config.ts', browser: chromium }
-          - { id: chromium, cmd: 'npx playwright test --project=desktop-chromium amounts recipes-cook-flow plan-and-shop', browser: chromium }
-          - { id: webkit, cmd: 'npx playwright test --project=mobile-webkit amounts recipes-cook-flow plan-and-shop', browser: webkit }
+          - { id: chromium, cmd: 'npx playwright test --project=desktop-chromium amounts recipes-cook-flow plan-and-shop ai-test', browser: chromium }
+          - { id: webkit, cmd: 'npx playwright test --project=mobile-webkit amounts recipes-cook-flow plan-and-shop ai-test', browser: webkit }
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
