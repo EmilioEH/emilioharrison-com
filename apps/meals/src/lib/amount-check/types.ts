@@ -36,7 +36,28 @@ export interface CheckedRecipe {
   /** Added after the clean-up, so it never ran on this one. */
   isNewer: boolean
   sourceUrl?: string
-  photoUrl?: string
+  /** Photos of the page it was copied from. */
+  photos: string[]
+}
+
+/** What the photos of the printed page say about one amount. */
+export interface PhotoReading {
+  /**
+   * `was`: the number was lost. `now`: the saved amount is right. `other`: the page has a third
+   * amount. `unsure`: the two readers differ, or can't make it out. `missing`: it isn't on the photos.
+   */
+  says: 'was' | 'now' | 'other' | 'unsure' | 'missing'
+  /** The lines as they were read. */
+  lines: string[]
+  /** What the other reader made of it, when they differ. */
+  second?: string[]
+}
+
+export interface ReadResult {
+  readings: Record<string, PhotoReading>
+  spentUsd: number
+  /** `failed`: worth another try. `limit`: the money for reading is used up. `changed`: check again first. */
+  status: 'read' | 'failed' | 'limit' | 'changed'
 }
 
 export interface FixedAmount {
@@ -59,6 +80,9 @@ export interface Overview {
   recipes: Array<{ id: string; title: string }>
   answers: Record<string, Choice>
   fixes: Fix[]
+  readings: Record<string, PhotoReading>
+  /** What reading photos has cost so far. */
+  spentUsd: number
 }
 
 export type FixResult =

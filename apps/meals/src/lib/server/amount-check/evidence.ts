@@ -24,6 +24,8 @@ interface Snapshot {
 export type SavedRecipe = RecipeDoc & {
   previousVersion?: Snapshot | null
   originalVersion?: Snapshot | null
+  /** Every photographed page, when there is more than one. */
+  sourcePages?: string[]
 }
 
 export interface Measure {

@@ -406,6 +406,23 @@ function extractReadableFallback($: CheerioAPI, finalUrl: string): Omit<Imported
   }
 }
 
+/** A picture from an outside address, or null when it can't be had. */
+export async function fetchSafeImage(url: string, fetchImpl: typeof fetch = (...args) => fetch(...args)): Promise<Uint8Array | null> {
+  try {
+    const { response } = await fetchSafeWithRedirects(url, {
+      fetchImpl,
+      maxRedirects: MAX_IMAGE_REDIRECTS,
+      timeoutMs: IMAGE_TIMEOUT_MS,
+      headers: { Accept: 'image/*,*/*;q=0.8' },
+    })
+    if (response.ok) return await readBodyWithLimit(response, MAX_IMAGE_BYTES)
+    void response.body?.cancel().catch(() => {})
+  } catch {
+    // The same as a picture that is gone.
+  }
+  return null
+}
+
 async function tryRehostImage(
   candidateUrl: string | undefined,
   fetchImpl: typeof fetch,
