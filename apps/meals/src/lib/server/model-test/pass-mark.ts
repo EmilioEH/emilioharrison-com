@@ -115,7 +115,9 @@ function report(role: ModelRole, runs: ScoredRun[], votes: ScoredVote[]): ModelR
     {
       label: 'Matches the answer key',
       passed: mine.serious('known') === 0 && !recipeRuns.some((r) => r.kind === 'known' && r.failure),
-      detail: count(mine.serious('known'), 'mistake'),
+      detail: recipeRuns.some((r) => r.kind === 'known' && r.failure)
+        ? 'one did not come out'
+        : count(mine.serious('known'), 'mistake'),
     },
     {
       label: 'Your own recipes',
@@ -167,7 +169,7 @@ export function judge(
     return {
       models,
       headline: 'The test is not complete',
-      explanation: `Google did not answer some of the calls to ${names.join(' and ')}, so this can't pick a winner.`,
+      explanation: `Some versions from ${names.join(' and ')} never came in, so this can't pick a winner fairly. Google did not answer, or the test reached its spending limit.`,
     }
   }
 

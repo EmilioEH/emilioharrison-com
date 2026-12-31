@@ -2,7 +2,7 @@ import type { GoogleGenAI } from '@google/genai'
 import { describe, expect, it, vi } from 'vitest'
 import { parseStepMarkup } from './cooking-layout'
 import { normalizeRecipeCore } from './normalize-recipe-core'
-import { findAddedDetails, isTipFromRecipe } from './recipe-fidelity'
+import { findAddedDetails, findLostDetails, isTipFromRecipe, sharedWords } from './recipe-fidelity'
 import type { CookingLayout } from './types'
 
 const layout = (...steps: string[]): CookingLayout => ({
@@ -93,5 +93,24 @@ describe('normalizeRecipeCore', () => {
     const { gemini, generateContent } = ai(answer('Bake the chicken for 40 minutes.'))
     await normalizeRecipeCore(gemini, input, { timeoutMs: 1000 })
     expect(generateContent).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('what a formatted recipe lost', () => {
+  it('lists times and heat the steps give and the format leaves out', () => {
+    const steps = 'Bake at 400°F for 25 minutes. Rest for half an hour.'
+    expect(findLostDetails(layout('Bake at 400°F for 25 minutes.', 'Rest 30 minutes.'), steps)).toEqual([])
+    expect(findLostDetails(layout('Bake until golden.', 'Rest.'), steps)).toEqual(['25 minutes', '30 minutes', '400°F'])
+  })
+
+  it('accepts one of two printed temperature scales', () => {
+    expect(findLostDetails(layout('Bake at 400°F.'), 'Bake at 400°F (200°C).')).toEqual([])
+  })
+
+  it('measures how much of a sentence comes from the recipe', () => {
+    const recipe = 'Whisk the cornstarch into the milk and simmer until thick.'
+    expect(sharedWords('Whisk cornstarch into milk, then simmer.', recipe)).toBe(1)
+    expect(sharedWords('Garnish generously with toasted hazelnuts.', recipe)).toBe(0)
+    expect(sharedWords('Serve.', recipe)).toBeNull()
   })
 })

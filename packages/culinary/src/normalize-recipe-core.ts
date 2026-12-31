@@ -5,6 +5,7 @@ import {
   formatAmountSegmentValue,
   parseStepMarkup,
 } from './cooking-layout'
+import { readGeminiCall, type GeminiCallOptions } from './gemini-call'
 import { amountMeasure } from './ingredient-parse'
 import { findAddedDetails, isTipFromRecipe } from './recipe-fidelity'
 import { normalizeUnit } from './units'
@@ -163,7 +164,7 @@ function normalizeStepMarkup(markup: string): CookingStep['segments'] {
   })
 }
 
-interface NormalizeRecipeInput {
+export interface NormalizeRecipeInput {
   title?: string
   sourceText?: string
   ingredients?: Array<{ name: string; amount?: string; original?: string }>
@@ -322,22 +323,24 @@ function readLayout(
 export async function normalizeRecipeCore(
   gemini: GoogleGenAI,
   input: NormalizeRecipeInput,
-  opts: { timeoutMs: number; externalSignal?: AbortSignal },
+  opts: { timeoutMs: number; externalSignal?: AbortSignal } & GeminiCallOptions,
 ): Promise<{ cookingLayout: CookingLayout; suggestedTitle?: string }> {
   const { signal, cleanup } = createTimeoutSignal(opts.timeoutMs, opts.externalSignal)
   const source = recipeText(input)
   const prompt = buildPrompt(input)
   const ask = async (contents: Content[]) => {
     const response = await gemini.models.generateContent({
-      model: GEMINI_TEXT_MODEL,
+      model: opts.settings?.model ?? GEMINI_TEXT_MODEL,
       contents,
       config: {
         responseMimeType: 'application/json',
         responseSchema: COOKING_LAYOUT_SCHEMA,
         abortSignal: signal,
-        thinkingConfig: { thinkingBudget: 0 },
+        thinkingConfig: opts.settings?.thinkingConfig ?? { thinkingBudget: 0 },
+        ...(opts.settings ? { maxOutputTokens: opts.settings.maxOutputTokens } : {}),
       },
     })
+    opts.onCall?.(readGeminiCall(response))
     return typeof response.text === 'string' ? response.text.trim() : ''
   }
 
