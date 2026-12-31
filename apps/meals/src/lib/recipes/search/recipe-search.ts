@@ -563,6 +563,20 @@ export const everything = (entries: readonly RecipeIndexEntry[]): SearchResult =
   foods: 0,
 })
 
+/**
+ * The matches that the name doesn't show. Once an ingredient is shown for one word, the other
+ * words in it are marked too: all of "ground turkey", also when the name already says turkey.
+ */
+function notInName(
+  index: SearchIndex,
+  found: readonly Found[],
+  recipe: number,
+  at: Match['at'],
+): Hit[] {
+  const parts = new Set(at.flatMap((hit) => (hit && !inName(index, hit) ? [hit.part] : [])))
+  return found.flatMap((places) => (places.get(recipe) ?? []).filter((hit) => parts.has(hit.part)))
+}
+
 export function searchRecipes(index: SearchIndex, text: string): SearchResult {
   const typed = text
     .split(/[,;\n]/)
@@ -593,10 +607,7 @@ export function searchRecipes(index: SearchIndex, text: string): SearchResult {
     close: close && matches.length > 0,
     hits: matches.map(({ recipe, at }) => ({
       entry: index.entries[recipe],
-      why: explain(
-        index,
-        at.filter((hit): hit is Hit => hit !== null && !inName(index, hit)),
-      ),
+      why: explain(index, notInName(index, group.found, recipe, at)),
       foods: 0,
     })),
   }

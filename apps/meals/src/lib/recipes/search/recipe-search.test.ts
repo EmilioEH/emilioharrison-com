@@ -74,6 +74,7 @@ describe('what the screen says', () => {
 
   it('shows the ingredient that matched', () => {
     expect(why('ground beef', 'Lasagna')).toBe('has [ground beef]')
+    expect(why('ground turkey', 'Turkey Chili with Pumpkin')).toBe('has [ground turkey]')
     expect(why('scallions', 'Fried Rice')).toBe('has [green onions]')
     expect(why('garlic', 'Hummus')).toBe('has [garlic]')
     expect(why('pasta', 'Slow Beef Ragu')).toBe('has [pappardelle]')
