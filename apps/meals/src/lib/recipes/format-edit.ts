@@ -84,7 +84,7 @@ export function fromFormatStepInput(input: FormatStepInput, items: readonly Edit
   const text = (value = '') => value.trim()
   const [when, time, detail, ownWords] = [input.when, input.time, input.detail, input.ownWords].map(text)
   const step = {
-    action: text(input.action) || detail.split(/(?<=[.!?])\s/)[0] || 'Next',
+    action: text(input.action).replace(/\s+/g, ' ') || detail.split(/(?<=[.!?])\s/)[0] || 'Next',
     uses,
     ...(when ? { when } : {}),
     ...(time ? { time } : {}),
