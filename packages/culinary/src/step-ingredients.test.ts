@@ -205,4 +205,21 @@ describe('listStepIngredients', () => {
     })
     expect(listStepIngredients([{ name: '' }], [[]])).toEqual([{ segments: [], uses: [] }])
   })
+
+  it('does not take the vegetables or the chicken for the broth they flavor', () => {
+    const broth: StepIngredientSource[] = [
+      { name: 'white onion', quantity: 1, unit: 'piece' },
+      { name: 'vegetable or chicken broth', quantity: 4.75, unit: 'cup' },
+    ]
+    const steps = read(broth, [
+      'Add the diced vegetables and the white onion.',
+      'Shred the chicken.',
+      'Pour in the chicken broth.',
+    ])
+    expect(steps.map((step) => step.uses)).toEqual([
+      ['white onion / all'],
+      [],
+      ['vegetable or chicken broth / all'],
+    ])
+  })
 })
