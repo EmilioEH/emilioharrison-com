@@ -1,4 +1,4 @@
-[WebServer] [33m7:50:26 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] [33m7:54:53 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
 [WebServer] https://svelte.dev/e/const_tag_deprecated[39m
 [WebServer] 46: 
 [WebServer] 47: {#if constructors[1]}
@@ -6,7 +6,7 @@
 [WebServer]                                           ^
 [WebServer] 49:               <!-- svelte-ignore binding_property_non_reactive -->
 [WebServer] 50:               <Pyramid_0 bind:this={components[0]} data={data_0} {form} params={page.params}>
-[WebServer] [33m7:50:26 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] [33m7:54:53 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
 [WebServer] https://svelte.dev/e/const_tag_deprecated[39m
 [WebServer] 54: 
 [WebServer] 55: {:else}
@@ -17,7 +17,7 @@
 [WebServer] Browserslist: browsers data (caniuse-lite) is 12 months old. Please run:
 [WebServer]   npx update-browserslist-db@latest
 [WebServer]   Why you should do it regularly: https://github.com/browserslist/update-db#readme
-[WebServer] [33m7:50:35 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] [33m7:55:00 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
 [WebServer] https://svelte.dev/e/const_tag_deprecated[39m
 [WebServer] 46: 
 [WebServer] 47: {#if constructors[1]}
@@ -25,7 +25,7 @@
 [WebServer]                                           ^
 [WebServer] 49:               <!-- svelte-ignore binding_property_non_reactive -->
 [WebServer] 50:               <Pyramid_0 bind:this={components[0]} data={data_0} {form} params={page.params}>
-[WebServer] [33m7:50:35 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] [33m7:55:00 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
 [WebServer] https://svelte.dev/e/const_tag_deprecated[39m
 [WebServer] 54: 
 [WebServer] 55: {:else}
@@ -47,8 +47,8 @@
 Running 4 tests using 2 workers
 
   ✓  2 [shots] › tests/shots/format.spec.ts:5:3 › small (1.8s)
-  ✓  3 [shots] › tests/shots/format.spec.ts:5:3 › dark (1.7s)
-  ✓  1 [shots] › tests/shots/format.spec.ts:5:3 › phone (4.0s)
-  ✓  4 [shots] › tests/shots/format.spec.ts:5:3 › fold (1.8s)
+  ✓  3 [shots] › tests/shots/format.spec.ts:5:3 › dark (1.6s)
+  ✓  1 [shots] › tests/shots/format.spec.ts:5:3 › phone (3.8s)
+  ✓  4 [shots] › tests/shots/format.spec.ts:5:3 › fold (1.6s)
 
-  4 passed (29.9s)
+  4 passed (25.4s)
