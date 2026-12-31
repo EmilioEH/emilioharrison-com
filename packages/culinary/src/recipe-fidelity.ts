@@ -55,7 +55,7 @@ const TEMPERATURE = new RegExp(
   'gi',
 )
 
-function plainNumbers(text: string): string {
+export function plainNumbers(text: string): string {
   return text
     .replace(/\b(?:half|1\/2|½) an? hour\b/gi, '30 minutes')
     .replace(/\b(?:an?|one) hour and a half\b/gi, '90 minutes')
@@ -101,6 +101,20 @@ export function readTimes(text: string): Found[] {
     })
   }
   return found
+}
+
+const SPELLED = 'one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|forty|forty-five'
+const TIME_WORDS = new RegExp(
+  String.raw`\b(?:half an hour|an? hour and a half|(?:an?|${SPELLED})\s+(?:more\s+)?(?:second|minute|hour|day)s?)\b|(?<![\d.])${HOUR_AND_MINUTES.source}|(?<![\d.])${TIME.source}`,
+  'gi',
+)
+
+/** Where a sentence says how long, so the page can put it in bold: positions in `text`. */
+export function findTimeWords(text: string): Array<{ start: number; end: number }> {
+  return [...text.matchAll(TIME_WORDS)].map((match) => ({
+    start: match.index,
+    end: match.index + match[0].length,
+  }))
 }
 
 function readTemperatures(text: string): Found[] {

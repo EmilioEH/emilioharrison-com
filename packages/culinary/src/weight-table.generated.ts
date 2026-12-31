@@ -430,4 +430,22 @@ export const GRAMS_PER_CUP: Readonly<Record<string, number>> = {
   "marsala wine": 235.4, // 1× · Alcoholic beverage, wine, dessert, sweet
   "dry white wine such as pinot grigio": 235.2, // 1× · Alcoholic beverage, wine, table, white, Pinot Gris (Grigio)
   "sherry wine": 235.4, // 1× · Alcoholic beverage, wine, dessert, sweet
+  // Added by hand on Dec 31, 2026: everyday foods the first build missed. Same USDA source
+  // (SR Legacy). Not listed because USDA has no figure: kosher salt (brands differ by almost
+  // half), Old Bay, Greek yogurt, almond flour.
+  "unsalted butter": 227, // Butter, without salt
+  "heavy cream": 238, // Cream, fluid, heavy whipping (liquid)
+  "heavy whipping cream": 238, // Cream, fluid, heavy whipping (liquid)
+  "milk": 244, // Milk, whole, 3.25% milkfat
+  "whole milk": 244, // Milk, whole, 3.25% milkfat
+  "parmesan cheese": 100, // Cheese, parmesan, grated
+  "yellow onion": 160, // Onions, raw
+  "red onion": 160, // Onions, raw
+  "sweet onion": 160, // Onions, raw
+  "arborio rice": 200, // Rice, white, short-grain, enriched, uncooked
+  "extra virgin olive oil": 216, // Oil, olive, salad or cooking
+  "confectioner sugar": 100, // Sugars, powdered
+  "masa harina": 114, // Corn flour, masa, enriched, white
+  "bourbon": 222, // Alcoholic beverage, distilled, whiskey, 86 proof (27.8 g a fluid ounce)
+  "whiskey": 222, // Alcoholic beverage, distilled, whiskey, 86 proof (27.8 g a fluid ounce)
 }

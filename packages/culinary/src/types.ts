@@ -22,6 +22,10 @@ export interface IngredientItem {
   group?: string
   aisle?: string
   isOptional?: boolean
+  /** The recipe's own weight, when it isn't the one from the USDA table. Shown, never bought by. */
+  weight?: string
+  /** The part of this same recipe that makes it. It isn't something to buy. */
+  madeIn?: string
 }
 
 export interface StructuredIngredient {
@@ -56,20 +60,56 @@ export type StepSegment =
     }
   | { type: 'cue'; value: string }
 
+/** One bold line under a step: "2 tbsp olive oil". */
+export interface StepUse {
+  /** `id` of the ingredient. Absent for something made earlier in the recipe. */
+  item?: string
+  name: string
+  amount?: string
+  /** Only on prep steps: "finely chop". */
+  prep?: string
+}
+
 export interface CookingStep {
   leadIn: string
+  /** The whole step as plain text, also when it is saved in the cooking format below. */
   segments: StepSegment[]
   techniqueNote?: string
+  /** The cooking format: a short command, what goes in, for how long, and the rest in small text. */
+  action?: string
+  uses?: StepUse[]
+  when?: string
+  time?: string
+  detail?: string
+  /** The recipe's own sentences, shown where the AI's version could not be trusted. */
+  ownWords?: string
 }
 
 export interface StepPhase {
   title: string
+  /** Set when these steps are done during a wait: "2½ hours". */
+  during?: string
   steps: CookingStep[]
+}
+
+/** What the cooking format knows about the recipe as a whole. */
+export interface RecipeAbout {
+  /** What it makes, when that isn't a number of people: "tamales". */
+  makesOf?: string
+  /** `totalMinutes` was worked out from the steps. It is shown as "about". */
+  isTotalWorkedOut?: boolean
+  /** Things the recipe itself leaves out: "The recipe doesn't say when to cook the bacon." */
+  gaps?: string[]
 }
 
 export interface IngredientGroupLayout {
   label: string
   items: IngredientItem[]
+  /**
+   * Only on the first group. The database rules allow no new fields on the layout itself, and
+   * check nothing inside the groups.
+   */
+  about?: RecipeAbout
 }
 
 export interface CookingLayout {

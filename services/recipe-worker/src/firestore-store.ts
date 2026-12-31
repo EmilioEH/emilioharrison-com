@@ -1,6 +1,6 @@
 import { initializeApp, cert, getApps } from 'firebase-admin/app'
 import { getFirestore, type Firestore, FieldValue, FieldPath } from 'firebase-admin/firestore'
-import { buildRecipeIndexEntry, recipeContentFingerprint, type RecipeDoc } from '@emilio/culinary'
+import { aboutRecipe, buildRecipeIndexEntry, recipeContentFingerprint, type RecipeDoc } from '@emilio/culinary'
 import { isStale } from './reaper'
 import type { WorkerConfig } from './config'
 import { mergeGroceryIngredients } from '../../../apps/recipes/src/lib/grocery-signature'
@@ -370,6 +370,7 @@ export function createFirestoreStore(db: Firestore): WorkerStore {
         let backfilledCookTime: number | undefined
         if (
           !hasCookTime &&
+          !aboutRecipe(result.cookingLayout).isTotalWorkedOut &&
           typeof result.cookingLayout.totalMinutes === 'number' &&
           Number.isFinite(result.cookingLayout.totalMinutes) &&
           result.cookingLayout.totalMinutes >= 0

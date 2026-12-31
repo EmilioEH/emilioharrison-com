@@ -12,7 +12,8 @@
   import { keepScreenOn } from '$lib/keep-screen-on'
   import { loadProgress, saveProgress } from '$lib/recipes/cooking-progress'
   import { buildCookingPhases } from '$lib/recipes/cooking-steps'
-  import { canStepPeople, peopleText, stepPeople } from '$lib/recipes/people'
+  import { buildFormatPhases } from '$lib/recipes/format-steps'
+  import { canStepPeople, peopleText, stepPeople, yieldText } from '$lib/recipes/people'
   import { createPeopleSaver } from '$lib/recipes/people-saver.svelte'
   import { togglePlanned } from '$lib/recipes/plan-actions'
   import { requestServerNormalization, triggerNormalization } from '$lib/recipes/recipe-mutations'
@@ -25,6 +26,7 @@
   import DietNote from './DietNote.svelte'
   import FamilyNote from './FamilyNote.svelte'
   import FamilyVerdict from './FamilyVerdict.svelte'
+  import FormatSteps from './FormatSteps.svelte'
   import OriginalTextDrawer from './OriginalTextDrawer.svelte'
   import PhotoLightbox from './PhotoLightbox.svelte'
   import ServingsStepper from './ServingsStepper.svelte'
@@ -85,7 +87,8 @@
   })
 
   const view = $derived(toRenderableRecipe(recipe, multiplier))
-  const phases = $derived(buildCookingPhases(view, recipe))
+  const formatPhases = $derived(view.isCookingFormat ? buildFormatPhases(recipe, multiplier) : [])
+  const phases = $derived(view.isCookingFormat ? [] : buildCookingPhases(view, recipe))
   const shownPhotos = $derived(photos.working(view.galleryImages))
 
   // The viewer goes away with its last photo; it must not open by itself if one comes back.
@@ -156,7 +159,7 @@
   const ingredientMark = (item: { id: string; name: string }) => `${item.id}:${item.name}`
 
   const allIngredients = $derived(view.ingredientGroups.flatMap((group) => group.items))
-  const allSteps = $derived(phases.flatMap((phase) => phase.steps))
+  const allSteps = $derived([...phases, ...formatPhases].flatMap((phase): Array<{ id: string }> => phase.steps))
   const readyCount = $derived(
     allIngredients.filter((item) => crossedIngredients.has(ingredientMark(item))).length,
   )
@@ -217,7 +220,7 @@
 
   function formatRecipe() {
     const familyId = authStore.familyId
-    if (familyId) void runFormatting(() => triggerNormalization({ recipe, familyId }))
+    if (familyId) void runFormatting(() => triggerNormalization({ recipe, familyId, force: view.isNormalized }))
   }
 
   // --- Plan ---
@@ -240,6 +243,10 @@
   function minutes(value: number | null): { short: string; full: string } | null {
     if (value === null || value <= 0) return null
     const total = Math.round(value)
+    if (total >= 24 * 60) {
+      const days = Math.round(total / (24 * 60))
+      return { short: `${days} ${days === 1 ? 'day' : 'days'}`, full: `${days} ${days === 1 ? 'day' : 'days'}` }
+    }
     const hours = Math.floor(total / 60)
     const rest = total % 60
     if (hours === 0) return { short: `${rest} min`, full: `${rest} minutes` }
@@ -333,35 +340,45 @@
         <button type="button" class="text-link" onclick={() => (originalOpen = true)}>
           Original recipe
         </button>
-        {#if !view.isNormalized && !isFormatting && !formatFailed}
-          <button type="button" class="text-link" onclick={formatRecipe}>Format this recipe</button>
+        {#if !view.isCookingFormat && !isFormatting && !formatFailed}
+          <button type="button" class="text-link" onclick={formatRecipe}>
+            {view.isNormalized ? 'Try the new format' : 'Format this recipe'}
+          </button>
         {/if}
       </div>
 
       <section
         aria-label="Time and servings"
-        class="mt-2 grid grid-cols-[minmax(0,1fr)_9.25rem_minmax(0,1fr)] border-y border-gold py-[11px] text-center min-[680px]:max-w-md"
+        class="mt-2 grid border-y border-gold py-[11px] text-center min-[680px]:max-w-md {handsOn
+          ? 'grid-cols-[minmax(0,1fr)_9.25rem_minmax(0,1fr)]'
+          : 'grid-cols-2'}"
       >
-        <div>
-          <p class="text-[15px] leading-snug text-muted">Hands-on</p>
-          <p class="text-[18px] font-bold leading-[44px] text-heading">
-            <span aria-hidden="true">{handsOn?.short ?? '–'}</span>
-            <span class="sr-only">{handsOn?.full ?? 'not known'}</span>
+        {#if handsOn}
+          <div class="border-r border-gold">
+            <p class="text-[15px] leading-snug text-muted">Hands-on</p>
+            <p class="text-[18px] font-bold leading-[44px] text-heading">
+              <span aria-hidden="true">{handsOn.short}</span>
+              <span class="sr-only">{handsOn.full}</span>
+            </p>
+          </div>
+        {/if}
+        <div class="border-r border-gold px-1">
+          <p class="text-[15px] leading-snug text-muted">
+            {view.makesOf ? `Makes, ${view.makesOf}` : view.serves === null ? 'Amounts' : 'Serves'}
           </p>
-        </div>
-        <div class="border-x border-gold">
-          <p class="text-[15px] leading-snug text-muted">{view.baseServings === null ? 'Amounts' : 'Serves'}</p>
           <ServingsStepper
-            value={peopleText(multiplier, view.baseServings)}
-            canLess={canStepPeople(multiplier, view.baseServings, -1)}
-            canMore={canStepPeople(multiplier, view.baseServings, 1)}
-            onless={() => setMultiplier(stepPeople(multiplier, view.baseServings, -1))}
-            onmore={() => setMultiplier(stepPeople(multiplier, view.baseServings, 1))}
-            {...view.baseServings === null ? { lessLabel: 'Make less', moreLabel: 'Make more' } : {}}
+            value={view.makesOf && view.baseServings !== null
+              ? yieldText(multiplier, view.baseServings)
+              : peopleText(multiplier, view.serves)}
+            canLess={canStepPeople(multiplier, view.serves, -1)}
+            canMore={canStepPeople(multiplier, view.serves, 1)}
+            onless={() => setMultiplier(stepPeople(multiplier, view.serves, -1))}
+            onmore={() => setMultiplier(stepPeople(multiplier, view.serves, 1))}
+            {...view.serves === null ? { lessLabel: 'Make less', moreLabel: 'Make more' } : {}}
           />
         </div>
         <div>
-          <p class="text-[15px] leading-snug text-muted">Total</p>
+          <p class="text-[15px] leading-snug text-muted">{view.isTotalWorkedOut ? 'Total, about' : 'Total'}</p>
           <p class="text-[18px] font-bold leading-[44px] text-heading">
             <span aria-hidden="true">{total?.short ?? '–'}</span>
             <span class="sr-only">{total?.full ?? 'not known'}</span>
@@ -401,6 +418,13 @@
           <DietNote class="!text-[15px]" />
         {/if}
 
+        {#if view.gaps.length > 0}
+          <div class="border-l-4 border-edge bg-soft px-3.5 py-2.5 text-[17px] leading-snug">
+            <p class="font-bold text-heading">Before you start</p>
+            {#each view.gaps as gap (gap)}<p>{gap}</p>{/each}
+          </div>
+        {/if}
+
         <FamilyVerdict recipeId={recipe.id} reviews={recipeData?.reviews} />
         {#if noteOnTop}
           <FamilyNote recipeId={recipe.id} {note} />
@@ -437,12 +461,13 @@
                 <button
                   type="button"
                   aria-pressed={crossedIngredients.has(ingredientMark(item))}
-                  class="row grid-cols-[84px_minmax(0,1fr)] gap-3 py-[10.5px] text-[18px] leading-[1.35]"
+                  class="row grid-cols-[86px_62px_minmax(0,1fr)] gap-x-2.5 py-[10.5px] text-[18px] leading-[1.35] max-[379px]:grid-cols-[78px_56px_minmax(0,1fr)] max-[379px]:gap-x-2"
                   onclick={() => toggle(crossedIngredients, ingredientMark(item))}
                 >
-                  <span class="text-right">{item.amountText}</span>
+                  <span class="min-w-0 break-words font-bold text-heading">{item.amountText}</span>
+                  <span class="aside leading-[1.52]">{item.weight ?? ''}</span>
                   <span class="min-w-0 break-words">
-                    <strong>{item.name}</strong>{#if item.prep}<span class="aside">, {item.prep}</span>{/if}{#if item.note}<span class="aside">{' '}({item.note})</span>{/if}{#if item.isOptional}<span class="aside">{' '}(optional)</span>{/if}{#if item.grams !== null}{' '}<span class="aside">{item.grams}&nbsp;g</span>{/if}
+                    <strong>{item.name}</strong>{#if item.prep}, {item.prep}{/if}{#if item.note}<span class="aside">{' '}({item.note})</span>{/if}{#if item.isOptional}<span class="aside">{' '}(optional)</span>{/if}{#if item.madeIn}<span class="aside block">You make this in the {item.madeIn} part</span>{/if}
                   </span>
                 </button>
               </li>
@@ -472,6 +497,11 @@
             Amounts written inside these steps are still the recipe’s own. Go by the ingredients.
           </p>
         {/if}
+        <FormatSteps
+          phases={formatPhases}
+          isDone={(id) => doneSteps.has(id)}
+          ontoggle={(id) => toggle(doneSteps, id)}
+        />
         {#each phases as phase, phaseIndex (`${phaseIndex}-${phase.title}`)}
           {#if phase.title}
             <h3 class="part-heading">{phase.title}</h3>

@@ -1,6 +1,6 @@
 import { GoogleGenAI } from '@google/genai'
 import OpenAI from 'openai'
-import { normalizeRecipeCore } from '@emilio/culinary'
+import { formatRecipeCore } from '@emilio/culinary'
 import { computeGroceryList } from '../../../apps/recipes/src/lib/services/grocery-core'
 import { parsePhotosToRecipe } from '../../../apps/recipes/src/lib/services/parse-photo-core'
 import { loadConfig } from './config'
@@ -99,7 +99,7 @@ function main() {
     store,
     gemini,
     jobTimeoutMs: config.jobTimeoutMs,
-    normalizeRecipe: normalizeRecipeCore,
+    normalizeRecipe: formatRecipeCore,
     logAiError,
   }
   const normalizationLimiter = createLimiter(config.importConcurrency)

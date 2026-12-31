@@ -1,6 +1,8 @@
 import {
   buildRecipeIndexEntry,
+  ingredientText,
   isLayoutWrittenByPerson,
+  knownMinutes,
   recipeContentFingerprint,
 } from '@emilio/culinary'
 import type {
@@ -190,9 +192,14 @@ export async function runNormalizationForDoc(
         ...(job.sourceText !== undefined && !isLayoutWrittenByPerson(job)
           ? { sourceText: job.sourceText }
           : {}),
-        ...(job.ingredients !== undefined ? { ingredients: job.ingredients } : {}),
+        ...(job.ingredients !== undefined
+          ? { ingredients: job.ingredients.map((item) =>
+                typeof item === 'string' ? { name: item } : { ...item, original: ingredientText(item) },
+              ) }
+          : {}),
         ...(job.steps !== undefined ? { steps: job.steps } : {}),
         ...(job.servings !== undefined ? { servings: job.servings } : {}),
+        ...(knownMinutes(job) !== undefined ? { knownMinutes: knownMinutes(job) } : {}),
       },
       { timeoutMs: deps.jobTimeoutMs },
     )

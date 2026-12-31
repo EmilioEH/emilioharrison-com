@@ -9,9 +9,10 @@
     type EditIngredientGroupInput,
     type EditStepInput,
   } from '$lib/recipes/recipe-mutations'
+  import { emptyFormatStep, type FormatStepInput } from '$lib/recipes/format-edit'
   import { makeThumb, uploadPhoto } from '$lib/recipes/photo-files'
   import { photos } from '$lib/recipes/photos.svelte'
-  import { sanitizeImageUrl } from '$lib/recipes/recipe-view-model'
+  import { sanitizeImageUrl, toRenderableRecipe } from '$lib/recipes/recipe-view-model'
   import { stepToText, textToStep } from '$lib/recipes/step-text'
   import { authStore } from '$lib/stores/auth.svelte'
   import Icon from './Icon.svelte'
@@ -26,6 +27,8 @@
     text: string
     tip: string
     before: EditStepInput
+    /** Set for a recipe in the cooking format, whose steps have a field for each part. */
+    format?: FormatStepInput
   }
 
   let { recipe }: Props = $props()
@@ -39,7 +42,7 @@
   let equipmentText = $state('')
   let tagsText = $state('')
   let ingredientGroups = $state<EditIngredientGroupInput[]>([])
-  let stepPhases = $state<Array<{ title: string; steps: EditableStep[] }>>([])
+  let stepPhases = $state<Array<{ title: string; during?: string; steps: EditableStep[] }>>([])
   let openPart = $state<'about' | 'ingredients' | 'steps' | null>('about')
 
   // Photo state: undefined = unchanged, null = removed, object = newly uploaded
@@ -73,7 +76,9 @@
     ingredientGroups = draft.ingredientGroups
     stepPhases = draft.stepPhases.map((phase) => ({
       title: phase.title,
+      during: phase.during,
       steps: phase.steps.map((step) => ({
+        ...(step.format ? { format: step.format } : {}),
         text: stepToText(step),
         tip: step.techniqueNote ?? '',
         before: step,
@@ -82,6 +87,8 @@
     stagedImage = undefined
     errorMessage = null
   })
+
+  const view = $derived(toRenderableRecipe(recipe))
 
   const currentPhotoPreview = $derived.by(() => {
     if (stagedImage === null) return null
@@ -135,7 +142,7 @@
     ingredientGroups.flatMap((group) => group.items).filter((item) => item.name.trim()).length,
   )
   const stepCount = $derived(
-    stepPhases.flatMap((phase) => phase.steps).filter((step) => step.text.trim()).length,
+    stepPhases.flatMap((phase) => phase.steps).filter((step) => (step.format?.action ?? step.text).trim()).length,
   )
   const firstNumbers = $derived(
     stepPhases.map((_, index) =>
@@ -144,7 +151,12 @@
   )
 
   const newItem = () => ({ name: '', amount: '', prep: '' })
-  const newStep = (): EditableStep => ({ text: '', tip: '', before: { leadIn: '', markup: '' } })
+  const newStep = (): EditableStep => ({
+    text: '',
+    tip: '',
+    before: { leadIn: '', markup: '' },
+    ...(view.isCookingFormat ? { format: emptyFormatStep() } : {}),
+  })
 
   async function handleSubmit(event: SubmitEvent) {
     event.preventDefault()
@@ -178,10 +190,12 @@
           ingredientGroups: $state.snapshot(ingredientGroups),
           stepPhases: $state.snapshot(stepPhases).map((phase) => ({
             title: phase.title,
-            steps: phase.steps.map((step) => ({
-              ...textToStep(step.text, step.before),
-              techniqueNote: step.tip,
-            })),
+            during: phase.during,
+            steps: phase.steps.map((step) =>
+              step.format
+                ? { leadIn: '', markup: '', format: $state.snapshot(step.format) }
+                : { ...textToStep(step.text, step.before), techniqueNote: step.tip },
+            ),
           })),
         },
       })
@@ -225,6 +239,45 @@
   </button>
 {/snippet}
 
+{#snippet formatFields(step: FormatStepInput, number: number)}
+  <div class="grid grid-cols-[minmax(0,1fr)_96px] gap-2">
+    <input
+      type="text"
+      bind:value={step.action}
+      aria-label="Step {number}"
+      placeholder="Brown the beef"
+      class="field text-[18px] font-bold"
+    />
+    <input type="text" bind:value={step.time} aria-label="How long, step {number}" placeholder="10 min" class="field !px-2.5" />
+  </div>
+  {#if step.when !== undefined}
+    <input type="text" bind:value={step.when} aria-label="When, step {number}" placeholder="While it simmers" class="field" />
+  {/if}
+  <textarea
+    bind:value={step.goesIn}
+    rows="2"
+    aria-label="What goes in, step {number}. One to a line"
+    placeholder="What goes in, one to a line"
+    class="field text-[17px] [field-sizing:content]"
+  ></textarea>
+  <textarea
+    bind:value={step.detail}
+    rows="2"
+    aria-label="The rest of step {number}"
+    placeholder="The rest: where, what heat, how to tell it's done"
+    class="field text-[17px] [field-sizing:content]"
+  ></textarea>
+  {#if step.ownWords !== undefined}
+    <textarea
+      bind:value={step.ownWords}
+      rows="2"
+      aria-label="The recipe's own words, step {number}"
+      placeholder="The recipe's own words"
+      class="field text-[17px] [field-sizing:content]"
+    ></textarea>
+  {/if}
+{/snippet}
+
 <TopBar title="Edit recipe">
   {#snippet left()}<a href="{base}/recipes/{recipe.id}">Cancel</a>{/snippet}
 </TopBar>
@@ -245,7 +298,7 @@
         </div>
         <div class="grid grid-cols-3 gap-2.5">
           <div>
-            <label for="edit-servings" class="field-label">Serves</label>
+            <label for="edit-servings" class="field-label">{view.makesOf ? 'Makes' : 'Serves'}</label>
             <input
               id="edit-servings"
               type="text"
@@ -274,7 +327,7 @@
               type="text"
               inputmode="numeric"
               autocomplete="off"
-              placeholder="min"
+              placeholder={view.isTotalWorkedOut ? `about ${view.totalMinutes}` : 'min'}
               bind:value={totalMinutesText}
               class="field"
             />
@@ -468,12 +521,16 @@
                     {firstNumbers[phaseIndex] + stepIndex}
                   </span>
                   <div class="min-w-0 flex-1 space-y-2">
+                    {#if step.format}
+                      {@render formatFields(step.format, firstNumbers[phaseIndex] + stepIndex)}
+                    {:else}
                     <textarea
                       bind:value={step.text}
                       rows="3"
                       aria-label="Step {firstNumbers[phaseIndex] + stepIndex}"
                       class="field text-[18px] [field-sizing:content]"
                     ></textarea>
+                    {/if}
                     {#if step.before.techniqueNote}
                       <input
                         type="text"

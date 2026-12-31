@@ -118,7 +118,7 @@ export interface NormalizeRecipeResult {
   contentBefore?: string
 }
 
-/** Matches `normalizeRecipeCore` in `@emilio/culinary`. */
+/** Matches `formatRecipeCore` in `@emilio/culinary`. */
 export type NormalizeRecipe = (
   gemini: GoogleGenAI,
   input: {
@@ -127,6 +127,7 @@ export type NormalizeRecipe = (
     ingredients?: Array<{ name: string; amount?: string; original?: string }>
     steps?: string[]
     servings?: number
+    knownMinutes?: number
   },
   opts: { timeoutMs: number; externalSignal?: AbortSignal },
 ) => Promise<{ cookingLayout: CookingLayout; suggestedTitle?: string }>

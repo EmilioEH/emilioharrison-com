@@ -139,7 +139,7 @@ test.describe('Recipes library & cook flow', () => {
     await expect(page.getByText(/Contains Gluten/i)).toHaveCount(3)
     await page.getByRole('button', { name: 'Filters', exact: true }).click()
     await filters.getByRole('button', { name: 'Hide recipes with them' }).click()
-    await filters.getByRole('button', { name: 'Show 1 recipe' }).click()
+    await filters.getByRole('button', { name: 'Show 2 recipes' }).click()
     await expect(sausage).toBeVisible()
     await expect(chicken).toHaveCount(0)
   })

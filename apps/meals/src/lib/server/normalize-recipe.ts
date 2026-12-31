@@ -1,9 +1,12 @@
 import type { GoogleGenAI } from '@google/genai'
 import {
+  aboutRecipe,
   buildRecipeIndexEntry,
   createGeminiClient,
+  formatRecipeCore,
+  ingredientText,
   isLayoutWrittenByPerson,
-  normalizeRecipeCore,
+  knownMinutes,
   recipeContentFingerprint,
   type CookingLayout,
   type NormalizeRecipeInput,
@@ -12,7 +15,8 @@ import {
 import { buildLegacySourceText } from '$lib/recipes/recipe-view-model'
 import { FirestoreVersionConflictError, type FirebaseRestService } from './firebase-rest'
 
-export const NORMALIZE_TIMEOUT_MS = 25_000
+/** Two questions, and each can be sent back once. Has to end before another try may start. */
+export const NORMALIZE_TIMEOUT_MS = 75_000
 export const STALE_CLAIM_MS = 90_000
 
 const SAFE_RECIPE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/
@@ -118,10 +122,11 @@ function sanitizeIngredients(
       continue
     }
     if (!item || typeof item !== 'object') continue
-    const record = item as { name?: unknown; amount?: unknown; original?: unknown }
+    const record = item as Partial<Record<'name' | 'amount' | 'original' | 'prep', unknown>>
     const name = typeof record.name === 'string' ? record.name.trim() : ''
     const amount = typeof record.amount === 'string' ? record.amount.trim() : ''
-    const original = typeof record.original === 'string' ? record.original.trim() : ''
+    const [line, prep] = [record.original, record.prep].map((value) => (typeof value === 'string' ? value : ''))
+    const original = line || prep ? ingredientText({ name, amount, original: line, prep }) : ''
     if (!name && !original) continue
     out.push({
       name: name || original,
@@ -144,7 +149,7 @@ function sanitizeSteps(raw: unknown): string[] {
  * `input` is null when there is nothing written to format.
  */
 export function buildFormattingInput(recipe: RecipeDoc): {
-  input: NormalizeRecipeInput | null
+  input: (NormalizeRecipeInput & { knownMinutes?: number }) | null
   sourceText: string
   hasExistingSourceText: boolean
 } {
@@ -163,7 +168,8 @@ export function buildFormattingInput(recipe: RecipeDoc): {
     : sourceText
 
   const hasRecipeBody = hasExistingSourceText || ingredients.length > 0 || steps.length > 0
-  const input: NormalizeRecipeInput | null = hasRecipeBody
+  const minutes = knownMinutes(recipe)
+  const input: (NormalizeRecipeInput & { knownMinutes?: number }) | null = hasRecipeBody
     ? {
         ...(recipe.title?.trim() ? { title: recipe.title.trim() } : {}),
         ...(aiSourceText ? { sourceText: aiSourceText } : {}),
@@ -172,6 +178,7 @@ export function buildFormattingInput(recipe: RecipeDoc): {
         ...(typeof recipe.servings === 'number' && Number.isFinite(recipe.servings)
           ? { servings: recipe.servings }
           : {}),
+        ...(minutes !== undefined ? { knownMinutes: minutes } : {}),
       }
     : null
   return { input, sourceText, hasExistingSourceText }
@@ -193,11 +200,8 @@ function toUserErrorMessage(err: unknown): string {
   if (!raw) {
     return 'Could not format this recipe right now. Please tap Retry.'
   }
-  if (/empty normalization|ingredientGroups|stepPhases/i.test(raw)) {
+  if (/^Format answer/i.test(raw)) {
     return 'The AI could not organize this recipe cleanly. Please tap Retry.'
-  }
-  if (/added details/i.test(raw)) {
-    return "The AI kept adding times or temperatures this recipe doesn't have, so nothing was changed. Tap Retry to try again."
   }
   if (/JSON/i.test(raw)) {
     return 'The AI sent an incomplete response. Please tap Retry.'
@@ -288,7 +292,7 @@ export async function normalizeRecipeForHousehold(params: {
   geminiApiKey?: string
   force?: boolean
   createGemini?: (apiKey: string) => Promise<GoogleGenAI>
-  normalizeCore?: typeof normalizeRecipeCore
+  normalizeCore?: typeof formatRecipeCore
   timeoutMs?: number
   now?: () => Date
 }): Promise<NormalizeRecipeResult> {
@@ -391,7 +395,7 @@ export async function normalizeRecipeForHousehold(params: {
 
   try {
     const gemini = await (params.createGemini ?? createGeminiClient)(apiKey)
-    const result = await (params.normalizeCore ?? normalizeRecipeCore)(
+    const result = await (params.normalizeCore ?? formatRecipeCore)(
       gemini,
       input,
       { timeoutMs },
@@ -406,9 +410,6 @@ export async function normalizeRecipeForHousehold(params: {
 
       // Non-destructive backfills: fill missing top-level metadata only.
       const backfills: Partial<RecipeDoc> = {}
-      if (!latest.title?.trim() && result.suggestedTitle?.trim()) {
-        backfills.title = result.suggestedTitle.trim().slice(0, 300)
-      }
       if (
         (!Array.isArray(latest.equipment) || latest.equipment.length === 0) &&
         cookingLayout.equipment.length > 0
@@ -423,7 +424,9 @@ export async function normalizeRecipeForHousehold(params: {
       }
       if (
         (typeof latest.cookTime !== 'number' || !Number.isFinite(latest.cookTime)) &&
-        cookingLayout.totalMinutes !== undefined
+        cookingLayout.totalMinutes !== undefined &&
+        // "About 3 hours" is not something the recipe says.
+        !aboutRecipe(cookingLayout).isTotalWorkedOut
       ) {
         backfills.cookTime =
           cookingLayout.activeMinutes !== undefined

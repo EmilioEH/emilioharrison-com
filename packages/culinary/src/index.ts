@@ -6,6 +6,8 @@ export type {
   StepGroupRange,
   StepSegment,
   CookingStep,
+  StepUse,
+  RecipeAbout,
   StepPhase,
   IngredientGroupLayout,
   CookingLayout,
@@ -60,6 +62,7 @@ export {
 export {
   findAddedDetails,
   findLostDetails,
+  findTimeWords,
   isTipFromRecipe,
   sharedWords,
 } from './recipe-fidelity'
@@ -90,7 +93,11 @@ export { buildRecipeIndexEntry } from './recipe-index'
 export { isLayoutWrittenByPerson, recipeContentFingerprint } from './recipe-content'
 export { assertSafeExternalUrl } from './url-safety'
 export {
-  formatForCooking,
-  type FormatResult,
-} from './cooking-format-core'
-export type { CookingFormat, FormatProblem } from './cooking-format'
+  formatRecipeCore,
+  aboutRecipe,
+  isCookingFormat,
+  stepSentence,
+} from './cooking-format-layout'
+export { weightText } from './cooking-format'
+export { ingredientText, knownMinutes } from './recipe-content'
+export { scaleAmount, tidyAmount } from './format-text'

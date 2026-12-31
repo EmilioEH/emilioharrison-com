@@ -153,7 +153,6 @@ describe('normalizeRecipeForHousehold', () => {
         activeMinutes: 20,
         totalMinutes: 65,
       }),
-      suggestedTitle: 'Should Not Overwrite Existing Title',
     }))
 
     const result = await normalizeRecipeForHousehold({

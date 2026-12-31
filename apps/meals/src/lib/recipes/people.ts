@@ -26,6 +26,12 @@ export function canStepPeople(
   return change > 0 ? people < MAX_PEOPLE : people > 1
 }
 
+/** "35" tamales, or "52½" for half as many again. */
+export function yieldText(multiplier: number, makes: number): string {
+  const total = makes * multiplier
+  return formatQuantity(total >= 10 ? Math.round(total) : Math.round(total * 4) / 4)
+}
+
 /** The multiplier after one tap on + or −. From 4½ people, + goes to 5 and − to 4. */
 export function stepPeople(multiplier: number, serves: number | null, change: 1 | -1): number {
   if (serves === null) return Math.min(Math.max(multiplier + change * 0.5, 0.5), MAX_MULTIPLIER)

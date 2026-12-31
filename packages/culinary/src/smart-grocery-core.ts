@@ -1,5 +1,6 @@
 import type { GoogleGenAI, Schema } from '@google/genai'
 import { DEFAULT_AISLE_ORDER, classifyAisle } from './aisles'
+import { extractItemsForRecipe } from './consolidate-grocery'
 import { addMissingIngredients } from './grocery-coverage'
 import { readGeminiCall, type GeminiCallOptions } from './gemini-call'
 import { usableGroceryItems } from './grocery-items'
@@ -321,31 +322,6 @@ function stripPrepFromStoreName(raw: string): string {
     .replace(LEADING_PREP_RE, '')
     .replace(/\s+/g, ' ')
     .trim()
-}
-
-function legacyCategoryLookup(recipe: RecipeDoc): Map<string, string> {
-  const byKey = new Map<string, string>()
-  for (const s of recipe.structuredIngredients ?? []) {
-    const key = ingredientKey(s.name)
-    const category = String(s.category ?? '').trim()
-    if (key && category && !byKey.has(key)) byKey.set(key, category)
-  }
-  return byKey
-}
-
-function extractItemsForRecipe(
-  recipe: RecipeDoc,
-): Array<{ item: IngredientItem; legacyCategory?: string }> {
-  if (recipe.cookingLayout && recipe.cookingLayout.ingredientGroups.length > 0) {
-    return recipe.cookingLayout.ingredientGroups.flatMap((group) =>
-      group.items.map((item) => ({ item })),
-    )
-  }
-  const categories = legacyCategoryLookup(recipe)
-  return (recipe.ingredients ?? []).map((item) => ({
-    item,
-    legacyCategory: categories.get(ingredientKey(item.name)),
-  }))
 }
 
 function formatScaledIngredientAmount(item: IngredientItem, multiplier: number): string {

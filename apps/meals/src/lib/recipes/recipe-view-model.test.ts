@@ -57,16 +57,14 @@ describe('toRenderableRecipe', () => {
     const salt = items.find((i) => i.name === 'kosher salt')!
 
     expect(thighs.amountText).toBe('2 lbs')
-    expect(thighs.grams).toBeNull()
-    expect(thighs.gramHint).toBeNull()
+    expect(thighs.weight).toBe('905 g')
 
     expect(flour.amountText).toBe('2 cups')
-    expect(flour.grams).toBe(250)
-    expect(flour.gramHint).toBe('(250g)')
+    expect(flour.weight).toBe('250 g')
 
     expect(onion.amountText).toBe('2')
     expect(onion.prep).toBe('thinly sliced')
-    expect(onion.grams).toBeNull()
+    expect(onion.weight).toBeNull()
 
     expect(salt.amountText).toBe('1 tsp')
 
@@ -126,7 +124,7 @@ describe('toRenderableRecipe', () => {
 
     expect(view.ingredientGroups.map((g) => g.label)).toEqual(['Base', 'Sauce'])
     expect(view.ingredientGroups[0].items[0].amountText).toBe('2 cups')
-    expect(view.ingredientGroups[0].items[0].gramHint).toBe('(250g)')
+    expect(view.ingredientGroups[0].items[0].weight).toBe('250 g')
     expect(view.ingredientGroups[1].items[1].amountText).toBe('to taste')
 
     expect(view.stepPhases.map((p) => p.title)).toEqual(['Build Base', 'Simmer & Finish'])

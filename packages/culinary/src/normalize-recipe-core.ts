@@ -34,6 +34,17 @@ export const GEMINI_TEXT_SETTINGS: GeminiSettings = {
 }
 
 /**
+ * Puts a recipe in the cooking format, and only that: reading photos and making the shopping list
+ * stay on the model above. Picked in the family's test of Dec 31, 2026, where the smaller model got
+ * step amounts wrong in most recipes. About 3.5 cents a recipe.
+ */
+export const GEMINI_FORMAT_SETTINGS: GeminiSettings = {
+  model: 'gemini-helium',
+  thinkingConfig: { thinkingLevel: 'LOW' as ThinkingLevel },
+  maxOutputTokens: 16_000,
+}
+
+/**
  * Lazily creates a `@google/genai` client on the server without pulling the SDK into browser bundles.
  */
 export async function createGeminiClient(apiKey: string): Promise<GoogleGenAI> {
