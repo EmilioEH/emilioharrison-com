@@ -156,7 +156,14 @@ function readIngredient(source: StepIngredientSource): Ingredient {
     if (!known || known.rank < rank) patterns.set(id, { words, rank })
   }
 
-  const choices = spoken.split(/\s+(?:or|and\/or)\s+/i)
+  // In "chicken or vegetable broth" both are broth, so "the vegetables" are something else.
+  const liquid = /\b(broth|stock)\s*$/i.exec(spoken)?.[1]
+  const choices = spoken
+    .split(/\s+(?:or|and\/or)\s+/i)
+    .map((choice) => {
+      const word = wordsOf(choice).map(singularize).join(' ')
+      return liquid && (word === 'vegetable' || MEATS.has(word)) ? `${choice} ${liquid}` : choice
+    })
   for (const choice of choices) {
     const raw = wordsOf(choice)
     const name = raw.map(singularize)
