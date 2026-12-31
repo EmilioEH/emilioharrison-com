@@ -4,6 +4,7 @@
   import { listFormatStatus } from '$lib/recipes/format-status'
   import { photos } from '$lib/recipes/photos.svelte'
   import { formatMinutesLabel } from '$lib/recipes/recipe-view-model'
+  import type { WhyPart } from '$lib/recipes/search/recipe-search'
   import Icon from './Icon.svelte'
 
   interface Props {
@@ -15,7 +16,10 @@
     avoided?: string[]
     /** This family avoids some foods, but the recipe has no ingredients to look at. */
     dietNotChecked?: boolean
+    /** What a search found in it, when the name doesn't show it. */
+    why?: WhyPart[]
     ontoggle: (recipeId: string) => void
+    onopen?: () => void
   }
 
   let {
@@ -25,7 +29,9 @@
     busy = false,
     avoided = [],
     dietNotChecked = false,
+    why = [],
     ontoggle,
+    onopen,
   }: Props = $props()
 
   const photo = $derived(photos.pick(entry.thumbUrl, entry.imageUrl))
@@ -41,6 +47,7 @@
 <article class="flex items-center gap-3 border-b border-gold py-[11px]">
   <a
     href="{base}/recipes/{entry.id}"
+    onclick={onopen}
     class="flex min-h-[48px] min-w-0 flex-1 items-center gap-3 rounded-lg focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-edge"
   >
     {#if photo}
@@ -62,6 +69,13 @@
           >{time || (entry.protein ? '' : 'No time saved')}</span
         >
       </p>
+      {#if why.length > 0}
+        <p class="break-words text-[15.5px] leading-snug text-muted">
+          {#each why as { text, strong }, index (index)}{#if strong}<strong class="font-bold text-heading"
+                >{text}</strong
+              >{:else}{text}{/if}{/each}
+        </p>
+      {/if}
       {#if formatStatus}
         <p class="text-[15.5px] leading-snug text-muted">
           {formatStatus === 'formatting' ? 'Being put in your format…' : 'Not in your format yet'}
