@@ -263,7 +263,7 @@ const longest = (text = '') =>
   readTimes(tidyTime(plainNumbers(text))).reduce((sum, { values }) => sum + Math.max(...values), 0) / 60
 /** The minutes a step says it takes. */
 export const minutesIn = (step: FormatStep): number =>
-  longest(step.time) || longest(withoutKeeping(step.detail)) || longest(withoutKeeping(step.ownWords))
+  longest(withoutKeeping(step.time)) || longest(withoutKeeping(step.detail)) || longest(withoutKeeping(step.ownWords))
 
 /** Work without a printed time still takes a moment. */
 const HANDS_ON = { step: 3, prepLine: 2 }
