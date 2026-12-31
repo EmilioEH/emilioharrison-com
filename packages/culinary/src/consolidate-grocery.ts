@@ -5,7 +5,7 @@ import { amountMeasure } from './ingredient-parse'
 import { isPantryStapleItem } from './pantry-staples'
 import { roundQuantity } from './servings-scale'
 import { bestDisplayUnit, convert, formatQuantity, normalizeUnit, unitLabel } from './units'
-import { GRAMS_PER_CUP } from './weight-table.generated'
+import { gramsPerCup as findGramsPerCup } from './ingredient-weights'
 import type {
   GroceryItem,
   GrocerySourceBreakdown,
@@ -166,7 +166,7 @@ function finalizeBucket(bucket: IngredientBucket, householdStaples: readonly str
   const hasCount = countEntries.length > 0
   const hasOthers = bucket.others.length > 0
 
-  const gramsPerCup = GRAMS_PER_CUP[bucket.key]
+  const gramsPerCup = findGramsPerCup(bucket.displayName) ?? findGramsPerCup(bucket.key)
 
   if (hasVolume && hasWeight && gramsPerCup && !hasCount && !hasOthers) {
     let totalGrams = 0
@@ -411,7 +411,7 @@ function quantityDelta(prev: GroceryItem, next: GroceryItem): { increased: boole
       }
     }
 
-    const gramsPerCup = GRAMS_PER_CUP[next.key] ?? GRAMS_PER_CUP[prev.key]
+    const gramsPerCup = findGramsPerCup(next.displayName ?? next.key) ?? findGramsPerCup(next.key)
     if (
       gramsPerCup &&
       prev.unit &&

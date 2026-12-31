@@ -66,7 +66,7 @@ export function buildFormatPhases(recipe: RecipeDoc, multiplier: number): Format
         const isAll = item !== undefined && use.amount === item.amount
         return {
           amount,
-          weight: (isAll && item.weight ? scaleAmount(item.weight, multiplier) : weightText(use.name, amount)) ?? '',
+          weight: (isAll && item.weight ? scaleAmount(item.weight, multiplier) : weightText(use.name, amount, item?.prep ?? use.prep)) ?? '',
           name: use.name,
           ...(use.prep ? { prep: use.prep } : {}),
         }

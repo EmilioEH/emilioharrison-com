@@ -193,7 +193,7 @@ function toRenderableIngredient(
   const amountText = isInFormat
     ? scaleAmount(item.amount ?? '', multiplier)
     : formatScaledAmountText(item, scaled, isScaled)
-  const weight = item.weight ? scaleAmount(item.weight, multiplier) : weightText(scaled.name, amountText)
+  const weight = item.weight ? scaleAmount(item.weight, multiplier) : weightText(scaled.name, amountText, scaled.prep)
 
   return {
     id: item.id || fallbackId,

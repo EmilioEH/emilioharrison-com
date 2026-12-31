@@ -1,6 +1,7 @@
 import { classifyAisle } from './aisles'
 import { parseStepMarkup } from './cooking-layout'
-import { itemMeasure, weightText, type CookingFormat, type FormatItem, type FormatStep } from './cooking-format'
+import { itemMeasure, type CookingFormat, type FormatItem, type FormatStep } from './cooking-format'
+import { weightText } from './ingredient-weights'
 import { minutesIn } from './cooking-format-finish'
 import { formatForCooking } from './cooking-format-core'
 import type { GeminiCallOptions } from './gemini-call'
@@ -32,7 +33,7 @@ export const aboutRecipe = (layout: CookingLayout | null | undefined): RecipeAbo
 function toItem(item: FormatItem): IngredientItem {
   const { quantity, unit } = itemMeasure(item)
   const canonical = unit ? (normalizeUnit(unit).id ?? unit) : undefined
-  const isOwnWeight = item.weight && item.weight !== weightText(item.name, item.amount)
+  const isOwnWeight = item.weight && item.weight !== weightText(item.name, item.amount, item.state)
   return {
     id: item.id,
     name: item.name,

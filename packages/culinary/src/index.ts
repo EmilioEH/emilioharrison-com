@@ -35,7 +35,7 @@ export {
 } from './units'
 export { ingredientKey } from './ingredient-names'
 export { ingredientFromLine, parseIngredientLine, withMeasuredIngredients } from './ingredient-parse'
-export { gramsForIngredient } from './ingredient-weights'
+export { gramsForIngredient, weightText } from './ingredient-weights'
 export { scaleIngredient, servingsFactor, roundQuantity } from './servings-scale'
 
 export { DEFAULT_AISLE_ORDER, classifyAisle } from './aisles'
@@ -98,6 +98,7 @@ export {
   isCookingFormat,
   stepSentence,
 } from './cooking-format-layout'
-export { weightText } from './cooking-format'
 export { ingredientText, knownMinutes } from './recipe-content'
 export { scaleAmount, tidyAmount } from './format-text'
+export { SAME_FOOD } from './food-names'
+export { baseForm, plain, splitWords, type Word } from './word-forms'

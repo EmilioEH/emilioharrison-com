@@ -14,8 +14,8 @@ describe('a recipe in the cooking format', () => {
     const items = view.ingredientGroups.flatMap((group) => group.items)
     expect(items.find((item) => item.name === 'beef chuck')).toMatchObject({ amountText: '6 lb', weight: '2720 g' })
     expect(items.find((item) => item.name === 'red wine vinegar')).toMatchObject({ amountText: '1 cup', weight: '240 g' })
-    // Brands of kosher salt differ too much for one weight.
-    expect(items.find((item) => item.name === 'kosher salt')?.weight).toBeNull()
+    // Diamond Crystal, the brand the family buys.
+    expect(items.find((item) => item.name === 'kosher salt')?.weight).toBe('11 g')
     expect(view).toMatchObject({ isCookingFormat: true, isTotalWorkedOut: true, serves: 6, gaps: [expect.any(String)] })
   })
 
@@ -25,7 +25,7 @@ describe('a recipe in the cooking format', () => {
     expect(phases[0].steps[2]).toMatchObject({ number: 3, action: 'Brown the beef in batches', time: '8 min a batch' })
     expect(phases[0].steps[2].uses).toEqual([
       { amount: '6 lb', weight: '2720 g', name: 'beef chuck' },
-      { amount: '4 tsp', weight: '', name: 'kosher salt' },
+      { amount: '4 tsp', weight: '11 g', name: 'kosher salt' },
       { amount: '¼ cup', weight: '54 g', name: 'olive oil' },
     ])
     expect(phases[2].steps[0].number).toBe(8)

@@ -4,7 +4,7 @@ import { findAddedDetails, findLostDetails, readTimes } from './recipe-fidelity'
 import type { NormalizeRecipeInput } from './normalize-recipe-core'
 import { readNames, tidyAmount, tidyFood, tidyFractions, tidyHeading } from './format-text'
 import { convert, normalizeUnit } from './units'
-import { GRAMS_PER_CUP } from './weight-table.generated'
+import { weightText } from './ingredient-weights'
 
 /**
  * The cooking format the family asked for on Dec 31, 2026: ingredients by part of the dish with
@@ -132,24 +132,6 @@ const PLUS_MORE = /\b(?:plus (?:more|extra|additional)|more (?:to taste|as neede
 
 export const numbersIn = (text: string) => text.match(/\d+\s+\d+\/\d+|\d+\/\d+|\d*[¼½¾⅓⅔⅛⅜⅝⅞]|\d+(?:\.\d+)?/g) ?? []
 
-const roundGrams = (grams: number) =>
-  `${grams < 100 ? Math.max(1, Math.round(grams)) : Math.round(grams / 5) * 5} g`
-
-/** Unlike `gramsForIngredient`, small spoons count too: the family wants a weight on every line. */
-export function weightText(name: string, amount: string): string | undefined {
-  const { quantity, unit } = amountMeasure(amount)
-  if (!quantity || !unit) return undefined
-  const { id, family } = normalizeUnit(unit)
-  if (id === 'g' || id === 'kg') return undefined
-  if (family === 'weight') {
-    const grams = convert(quantity, unit, 'g')
-    return grams === null ? undefined : roundGrams(grams)
-  }
-  const perCup = family === 'volume' ? GRAMS_PER_CUP[ingredientKey(name)] : undefined
-  const cups = perCup ? convert(quantity, unit, 'cup') : null
-  return perCup && cups !== null ? roundGrams(cups * perCup) : undefined
-}
-
 /** `source` is everything the recipe says, so a weight the AI worked out itself is dropped. */
 export function readIngredients(answer: unknown, source: string): FormatIngredients {
   const raw = isRaw(answer) ? answer : {}
@@ -168,7 +150,7 @@ export function readIngredients(answer: unknown, source: string): FormatIngredie
         const printed = words(item.weight)
         const isPrinted =
           printed !== '' && numbersIn(printed).length > 0 && numbersIn(printed).every((n) => source.includes(n))
-        const weight = isPrinted ? printed : weightText(name, amount)
+        const weight = isPrinted ? printed : weightText(name, amount, words(item.state))
         const [state, prep, note, aisle] = [item.state, item.prep, item.note, item.aisle].map(words)
         const isPlusMore =
           PLUS_MORE.test([words(item.amount), state, note].join(', ')) || plusMoreLines.some((line) => saysBoth(line, amount, name))
@@ -259,7 +241,7 @@ export function readSteps(
             seen.add(id)
             const part = tidyAmount(words(use.amount))
             const amount = part || item.amount
-            const weight = part && part !== item.amount ? weightText(item.name, part) : item.weight
+            const weight = part && part !== item.amount ? weightText(item.name, part, item.state) : item.weight
             return [{ id, name: item.name, amount, ...(weight ? { weight } : {}) }]
           })
           const [when, time, detail] = [words(step.when), words(step.time), words(step.detail)]

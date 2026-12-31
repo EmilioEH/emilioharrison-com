@@ -121,7 +121,7 @@ describe('prep and parts', () => {
     expect(parts[1].items[0]).toMatchObject({ madeIn: 'Cornbread' })
     expect(parts[1].items[0].note).toBeUndefined()
     expect(problems).toMatchObject([{ kind: 'prep-twice', item: 'i2' }])
-    expect(steps[2]).toEqual({ action: 'Prep', from: [], uses: [{ id: 'i3', name: 'bacon', amount: '3 slices', prep: 'crumble' }] })
+    expect(steps[2]).toEqual({ action: 'Prep', from: [], uses: [{ id: 'i3', name: 'bacon', amount: '3 slices', prep: 'crumble', weight: 'about 84 g' }] })
   })
   it('says what the recipe leaves out', () => expect(gaps).toEqual(['The recipe doesn’t say when to cook the bacon.']))
 })

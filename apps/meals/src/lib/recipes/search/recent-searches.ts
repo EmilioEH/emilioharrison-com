@@ -1,4 +1,4 @@
-import { plain } from './word-forms'
+import { plain } from '@emilio/culinary'
 
 export const MOST_RECENT = 5
 

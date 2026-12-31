@@ -371,3 +371,20 @@ describe('mergeGroceryItemsByKey', () => {
     expect(result.changedKeys).toEqual(expect.arrayContaining(['all purpose flour', 'mystery powder']))
   })
 })
+
+it('adds cups and pounds of the same food together, by the weights the recipes show', () => {
+  const buy = (name: string, amounts: string[]) =>
+    consolidateGroceryList(
+      amounts.map((amount, i) => ({
+        recipe: { id: `r${i}`, title: `R${i}`, servings: 4, ingredients: [{ name, amount }], steps: ['Cook.'] } as RecipeDoc,
+        servingsMultiplier: 1,
+        isCooked: false,
+      })),
+      { householdStaples: [] },
+    ).map((item) => item.amountText)
+  expect(buy('sharp cheddar', ['1 cup', '8 oz'])).toEqual(['340 g'])
+  expect(buy('peanuts', ['1 cup', '8 oz'])).toEqual(['375 g'])
+  // An average onion is for the recipe page. Shopping still counts them.
+  expect(buy('yellow onion', ['1', '2'])).toEqual(['3'])
+  expect(buy('garlic powder', ['1 tsp', '1 tsp'])).toEqual(['2 tsp'])
+})
