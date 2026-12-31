@@ -136,6 +136,25 @@ function judge(evidence: readonly Evidence[]): Level | 'right' | 'fits' {
   return count('now', false) ? 'fits' : 'unclear'
 }
 
+/** Words that say how a food is, and are in steps about other foods too. */
+const LOOSE_WORDS = new Set([
+  'ground', 'fresh', 'freshly', 'large', 'small', 'medium', 'white', 'black', 'red', 'green', 'whole', 'plain', 'dried', 'fine', 'for',
+  'and', 'the', 'with', 'plus', 'more', 'chopped', 'sliced', 'store', 'bought', 'leaves', 'free', 'pack', 'amount', 'topping', 'rolling',
+])
+
+/** Every step that has a word of this food in it. Rather one too many: a person reads them. */
+function stepsWith(food: string, steps: unknown): string[] {
+  const stem = (word: string) => word.replace(/(?<=[^s])s$/, '')
+  const wordsOf = (text: string) => text.toLowerCase().match(/[a-zà-ÿ]{3,}/g)?.map(stem) ?? []
+  const all = wordsOf(food)
+  const telling = all.filter((word) => !LOOSE_WORDS.has(word))
+  const wanted = new Set(telling.length > 0 ? telling : all)
+  return (Array.isArray(steps) ? steps : []).flatMap((step, index) => {
+    const text = tidy(step)
+    return wordsOf(text).some((word) => wanted.has(word)) ? [`Step ${index + 1}: ${text.slice(0, 600)}`] : []
+  })
+}
+
 function shortHash(text: string): string {
   let hash = 0x811c9dc5
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193)
@@ -215,6 +234,8 @@ export function checkRecipe(recipe: SavedRecipe, version: string, webLines?: rea
       level,
       fits: judged === 'fits',
       reasons: entries.map(({ text }) => text),
+      line: suspect.saved,
+      steps: stepsWith(suspect.food, recipe.steps),
       askWeb: level !== 'sure' && Boolean(sourceUrl) && !webLines,
     }
     view.findings.push(finding)

@@ -3,13 +3,13 @@ import type { Page } from '@playwright/test'
 /** Stands in for the amount check's server in browser tests. Every recipe here is made up. */
 interface Finding {
   key: string; recipeId: string; food: string; now: string; was: string
-  level: 'sure' | 'likely' | 'unclear'; reasons: string[]; askWeb: boolean; fits: boolean
+  level: 'sure' | 'likely' | 'unclear'; reasons: string[]; askWeb: boolean; fits: boolean; line: string; steps: string[]
 }
 
 const finding = (
   recipeId: string, food: string, now: string, was: string,
   level: Finding['level'], reasons: string[] = [], askWeb = false, fits = false,
-): Finding => ({ key: `${recipeId}_${food.replace(/\W/g, '')}`, recipeId, food, now, was, level, reasons, askWeb, fits })
+): Finding => ({ key: `${recipeId}_${food.replace(/\W/g, '')}`, recipeId, food, now, was, level, reasons, askWeb, fits, line: `${now} ${food}`, steps: [`Step 1: Add the ${food}.`] })
 
 const FINDINGS: Finding[] = [
   finding('m1', 'Brussels sprouts', '½ lb', '1½ lbs', 'sure', [
