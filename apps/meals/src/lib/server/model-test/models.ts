@@ -1,11 +1,11 @@
 import type { ThinkingLevel } from '@google/genai'
-import { GEMINI_TEXT_MODEL, type GeminiCallReport, type GeminiSettings } from '@emilio/culinary'
+import type { GeminiCallReport, GeminiSettings } from '@emilio/culinary'
 import type { ModelRole } from '$lib/model-test/types'
 
 interface TestedModel {
   /** Dollars per million tokens, from https://ai.google.dev/gemini-api/docs/pricing (Dec 28, 2026). */
   price: { input: number; output: number }
-  settings: GeminiSettings
+  settings: GeminiSettings & { maxOutputTokens: number }
 }
 
 /**
@@ -15,10 +15,11 @@ interface TestedModel {
 const MAX_OUTPUT_TOKENS = 12_000
 
 export const TESTED_MODELS: Record<ModelRole, TestedModel> = {
+  /** What the app used when the test was made. Written out, so a switch can't rename the results. */
   today: {
     price: { input: 0.25, output: 1.5 },
     settings: {
-      model: GEMINI_TEXT_MODEL,
+      model: 'gemini-3.1-flash-lite',
       thinkingConfig: { thinkingBudget: 0 },
       maxOutputTokens: MAX_OUTPUT_TOKENS,
     },

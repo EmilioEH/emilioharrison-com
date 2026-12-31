@@ -5,7 +5,7 @@ import { readGeminiCall, type GeminiCallOptions } from './gemini-call'
 import { usableGroceryItems } from './grocery-items'
 import { ingredientKey, singularize } from './ingredient-names'
 import { amountMeasure, parseIngredientLine } from './ingredient-parse'
-import { GEMINI_TEXT_MODEL } from './normalize-recipe-core'
+import { GEMINI_TEXT_SETTINGS } from './normalize-recipe-core'
 import { isPantryStapleItem } from './pantry-staples'
 import { roundQuantity } from './servings-scale'
 import { formatQuantity, normalizeUnit, unitLabel } from './units'
@@ -824,9 +824,10 @@ async function runSingleAttempt(
   opts: { timeoutMs: number; externalSignal?: AbortSignal } & GeminiCallOptions,
 ): Promise<unknown[]> {
   const { signal, cleanup } = createTimeoutSignal(opts.timeoutMs, opts.externalSignal)
+  const { model, ...settings } = opts.settings ?? GEMINI_TEXT_SETTINGS
   try {
     const response = await gemini.models.generateContent({
-      model: opts.settings?.model ?? GEMINI_TEXT_MODEL,
+      model,
       contents: [
         {
           role: 'user',
@@ -837,8 +838,7 @@ async function runSingleAttempt(
         responseMimeType: 'application/json',
         responseSchema: SMART_GROCERY_SCHEMA,
         abortSignal: signal,
-        thinkingConfig: opts.settings?.thinkingConfig ?? { thinkingBudget: 0 },
-        ...(opts.settings ? { maxOutputTokens: opts.settings.maxOutputTokens } : {}),
+        ...settings,
       },
     })
     opts.onCall?.(readGeminiCall(response))
