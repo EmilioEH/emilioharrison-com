@@ -32,7 +32,7 @@ export {
   canCombine,
 } from './units'
 export { ingredientKey } from './ingredient-names'
-export { parseIngredientLine, withMeasuredIngredients } from './ingredient-parse'
+export { ingredientFromLine, parseIngredientLine, withMeasuredIngredients } from './ingredient-parse'
 export { gramsForIngredient } from './ingredient-weights'
 export { scaleIngredient, servingsFactor, roundQuantity } from './servings-scale'
 
@@ -57,7 +57,14 @@ export {
   type StepIngredientUse,
   type StepWithIngredients,
 } from './step-ingredients'
-export { isTipFromRecipe } from './recipe-fidelity'
+export {
+  findAddedDetails,
+  findLostDetails,
+  isTipFromRecipe,
+  sharedWords,
+} from './recipe-fidelity'
+export type { NormalizeRecipeInput } from './normalize-recipe-core'
+export { readGeminiCall, type GeminiCallReport, type GeminiSettings } from './gemini-call'
 export { usableGroceryItems } from './grocery-items'
 export { consolidateGroceryList, mergeGroceryItemsByKey } from './consolidate-grocery'
 export {

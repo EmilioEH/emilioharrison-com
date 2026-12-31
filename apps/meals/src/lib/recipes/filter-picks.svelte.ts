@@ -29,5 +29,7 @@ export const filterPicks = {
   toggle: (filter: Filter) => set(togglePick(picks, filter)),
   setSearch: (search: string) => set({ ...picks, search }),
   setHideAvoided: (hideAvoided: boolean) => set({ ...picks, hideAvoided }),
+  /** Keeps what was typed. */
+  clearFilters: () => set({ ...NO_PICKS, search: picks.search }),
   clear: () => set(NO_PICKS),
 }

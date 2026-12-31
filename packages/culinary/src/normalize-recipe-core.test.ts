@@ -10,8 +10,56 @@ function mockGemini(response: unknown, impl?: (...args: unknown[]) => Promise<un
 }
 
 describe('normalizeRecipeCore', () => {
-  it('uses GEMINI_TEXT_MODEL matching apps/recipes verbatim', () => {
-    expect(GEMINI_TEXT_MODEL).toBe('gemini-3.1-flash-lite')
+  it('uses the model and settings picked in the blind test', async () => {
+    expect(GEMINI_TEXT_MODEL).toBe('gemini-3.5-flash-lite')
+
+    const gemini = mockGemini(null, async () => ({ text: '' }))
+    await expect(
+      normalizeRecipeCore(gemini, { sourceText: 'Salt.' }, { timeoutMs: 5000 }),
+    ).rejects.toThrow(/empty/i)
+
+    const [request] = vi.mocked(gemini.models.generateContent).mock.calls[0]
+    expect(request.model).toBe(GEMINI_TEXT_MODEL)
+    expect(request.config?.thinkingConfig).toEqual({ thinkingLevel: 'MINIMAL' })
+    expect(request.config).not.toHaveProperty('maxOutputTokens')
+  })
+
+  it('keeps a tip the recipe prints after its last step, and drops one it never gives', async () => {
+    const step = (techniqueNote: string) => ({
+      leadIn: 'Take it off',
+      markup: 'Take it off the heat and beat in the butter.',
+      techniqueNote,
+    })
+    const gemini = mockGemini({
+      ingredientGroups: [{ items: [{ name: 'coarse polenta', amount: '1¼ cups' }] }],
+      stepPhases: [
+        {
+          title: 'Make the polenta',
+          steps: [
+            step('If the polenta gets stiff while it waits, whisk in a splash of hot water.'),
+            step('Use a heavy pan so nothing scorches on the bottom.'),
+          ],
+        },
+      ],
+    })
+
+    const { cookingLayout } = await normalizeRecipeCore(
+      gemini,
+      {
+        sourceText: `1¼ cups coarse polenta
+Take it off the heat and beat in the butter.
+Tip: If the polenta gets stiff while it waits, whisk in a splash of hot water.
+Leftovers keep 4 days in the refrigerator.`,
+      },
+      { timeoutMs: 5000 },
+    )
+
+    expect(cookingLayout.stepPhases[0].steps.map((s) => s.techniqueNote)).toEqual([
+      'If the polenta gets stiff while it waits, whisk in a splash of hot water.',
+      undefined,
+    ])
+    const [request] = vi.mocked(gemini.models.generateContent).mock.calls[0]
+    expect(JSON.stringify(request.contents)).toContain('even when the recipe prints it after the last step')
   })
 
   it('normalizes returned ingredient units, aisles, and inline step amount segments', async () => {
