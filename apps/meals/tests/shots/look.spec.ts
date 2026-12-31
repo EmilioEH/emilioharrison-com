@@ -55,7 +55,7 @@ for (const [size, [width, height]] of Object.entries(SIZES)) {
         await box.fill('chicken, spinach, feta'); await shot('3-foods'); await box.press('Enter')
         await box.fill('chiken parmesean'); await shot('4-typo')
         await box.fill('salmon quinoa'); await shot('5-close')
-        await box.fill(''); await box.click(); await shot('6-recent')
+        await box.fill(''); await box.click(); await shot('6-recent'); await box.press('Escape')
         await page.getByRole('group', { name: 'Quick filters' }).getByRole('button', { name: /^Fish/ }).click()
         await box.fill('meatloaf'); await shot('7-filters')
         await box.fill('tacos'); await shot('8-more')
