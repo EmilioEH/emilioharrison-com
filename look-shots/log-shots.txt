@@ -1,0 +1,62 @@
+[WebServer] ▲ [WARNING] Cannot find base config file "./.svelte-kit/tsconfig.json" [tsconfig.json]
+[WebServer] 
+[WebServer]     tsconfig.json:2:13:
+[WebServer]       2 │   "extends": "./.svelte-kit/tsconfig.json",
+[WebServer]         ╵              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[WebServer] 
+[WebServer] [33m1:53:42 AM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] https://svelte.dev/e/const_tag_deprecated[39m
+[WebServer] 46: 
+[WebServer] 47: {#if constructors[1]}
+[WebServer] 48:   {@const Pyramid_0 = constructors[0]}
+[WebServer]                                           ^
+[WebServer] 49:               <!-- svelte-ignore binding_property_non_reactive -->
+[WebServer] 50:               <Pyramid_0 bind:this={components[0]} data={data_0} {form} params={page.params}>
+[WebServer] [33m1:53:42 AM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] https://svelte.dev/e/const_tag_deprecated[39m
+[WebServer] 54: 
+[WebServer] 55: {:else}
+[WebServer] 56:   {@const Pyramid_0 = constructors[0]}
+[WebServer]                                           ^
+[WebServer] 57:   <!-- svelte-ignore binding_property_non_reactive -->
+[WebServer] 58:   <Pyramid_0 bind:this={components[0]} data={data_0} {form} params={page.params} />
+[WebServer] Browserslist: browsers data (caniuse-lite) is 12 months old. Please run:
+[WebServer]   npx update-browserslist-db@latest
+[WebServer]   Why you should do it regularly: https://github.com/browserslist/update-db#readme
+[WebServer] [33m1:53:48 AM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] https://svelte.dev/e/const_tag_deprecated[39m
+[WebServer] 46: 
+[WebServer] 47: {#if constructors[1]}
+[WebServer] 48:   {@const Pyramid_0 = constructors[0]}
+[WebServer]                                           ^
+[WebServer] 49:               <!-- svelte-ignore binding_property_non_reactive -->
+[WebServer] 50:               <Pyramid_0 bind:this={components[0]} data={data_0} {form} params={page.params}>
+[WebServer] [33m1:53:48 AM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] https://svelte.dev/e/const_tag_deprecated[39m
+[WebServer] 54: 
+[WebServer] 55: {:else}
+[WebServer] 56:   {@const Pyramid_0 = constructors[0]}
+[WebServer]                                           ^
+[WebServer] 57:   <!-- svelte-ignore binding_property_non_reactive -->
+[WebServer] 58:   <Pyramid_0 bind:this={components[0]} data={data_0} {form} params={page.params} />
+[WebServer] [33msrc/lib/stores/weekly-plan.svelte.ts (135:23): A comment
+[WebServer] 
+[WebServer] "/* @__PURE__ */"
+[WebServer] 
+[WebServer] in "src/lib/stores/weekly-plan.svelte.ts" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.[39m
+[WebServer] [33m
+[WebServer] (!) Some chunks are larger than 500 kB after minification. Consider:
+[WebServer] - Using dynamic import() to code-split the application
+[WebServer] - Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+[WebServer] - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m
+
+Running 6 tests using 2 workers
+
+  ✓  1 [shots] › tests/shots/look.spec.ts:47:7 › phone dark › ai test (4.1s)
+  ✓  2 [shots] › tests/shots/look.spec.ts:47:7 › phone light › ai test (4.1s)
+  ✓  3 [shots] › tests/shots/look.spec.ts:47:7 › small light › ai test (3.8s)
+  ✓  4 [shots] › tests/shots/look.spec.ts:47:7 › fold light › ai test (4.2s)
+  ✓  5 [shots] › tests/shots/look.spec.ts:47:7 › fold dark › ai test (4.1s)
+  ✓  6 [shots] › tests/shots/look.spec.ts:47:7 › wide light › ai test (4.3s)
+
+  6 passed (28.5s)
