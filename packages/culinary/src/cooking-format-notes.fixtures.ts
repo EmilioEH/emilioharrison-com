@@ -1,7 +1,7 @@
 /** Made-up lines, worded the many ways recipes word them. Only for the tests. */
 
 export const NOTES = [
-  'Cook the filling up to 2 days ahead and refrigerate. Bring it to room temperature before assembling.',
+  "Cook the filling up to 2 days ahead and refrigerate. Bring it to room temperature before assembling.",
   "Leftovers will keep in the fridge for 3 to 4 days.",
   "Leftovers keep well for up to 4 days in the refrigerator.",
   "Store any leftovers in an airtight container in the fridge for 3 days.",
