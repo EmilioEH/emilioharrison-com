@@ -1,11 +1,11 @@
-import type { Content, GoogleGenAI } from '@google/genai'
+import type { Content, GoogleGenAI, ThinkingLevel } from '@google/genai'
 import { classifyAisle } from './aisles'
 import {
   COOKING_LAYOUT_SCHEMA,
   formatAmountSegmentValue,
   parseStepMarkup,
 } from './cooking-layout'
-import { readGeminiCall, type GeminiCallOptions } from './gemini-call'
+import { readGeminiCall, type GeminiCallOptions, type GeminiSettings } from './gemini-call'
 import { amountMeasure } from './ingredient-parse'
 import { findAddedDetails, isTipFromRecipe } from './recipe-fidelity'
 import { normalizeUnit } from './units'
@@ -18,10 +18,20 @@ import type {
 } from './types'
 
 /**
- * Single source of truth for the Gemini text model used across `@emilio/culinary`, `apps/meals`,
- * and `services/recipe-worker`. Matches `apps/recipes/src/lib/services/ai-model-config.ts`.
+ * The model that formats recipes and makes the shopping list in Our Table, and that formats recipes
+ * in `services/recipe-worker`. Picked in the family's blind test of Dec 30, 2026 (PR #139).
+ * Chefboard has its own setting, in `apps/recipes/src/lib/services/ai-model-config.ts`.
  */
-export const GEMINI_TEXT_MODEL = 'gemini-3.1-flash-lite'
+export const GEMINI_TEXT_MODEL = 'gemini-3.5-flash-lite'
+
+/**
+ * Gemini 3.5 takes a thinking level where older models took a budget. MINIMAL is the least it can
+ * do, and is what was tested.
+ */
+export const GEMINI_TEXT_SETTINGS: GeminiSettings = {
+  model: GEMINI_TEXT_MODEL,
+  thinkingConfig: { thinkingLevel: 'MINIMAL' as ThinkingLevel },
+}
 
 /**
  * Lazily creates a `@google/genai` client on the server without pulling the SDK into browser bundles.
@@ -178,7 +188,7 @@ function buildPrompt(input: NormalizeRecipeInput): string {
     'You are reformatting it, not improving it.',
     '',
     'What to keep:',
-    '- Keep every ingredient, amount, temperature, time, sign of doneness and warning the recipe gives, in its order.',
+    '- Keep every ingredient, amount, temperature, time, sign of doneness, warning and cooking tip the recipe gives, in its order.',
     '- Say only what the recipe says. Never add an ingredient, tip, reason, time, temperature, pan size, substitution or sign of doneness that it does not mention. If it leaves something out, leave it out too.',
     '',
     'Ingredients (`ingredientGroups`), written the same way in every recipe:',
@@ -194,7 +204,7 @@ function buildPrompt(input: NormalizeRecipeInput): string {
     '- `markup` is the whole step. Call each ingredient by its `name` from the list. Write an amount right before its ingredient, in double braces: `Melt {{2 tbsp}} unsalted butter`.',
     '- Put single asterisks around signs of doneness that the recipe itself gives, e.g. `*golden brown*`.',
     '- `leadIn` is the first 2 to 5 words of `markup`, copied exactly, without braces.',
-    '- Leave `techniqueNote` out, unless the recipe itself prints a tip or a warning for that step. Then use its own words.',
+    '- `techniqueNote` is only for a tip or warning about cooking or serving that the recipe itself prints. Put it on the step it is about, in the recipe\'s own words, even when the recipe prints it after the last step. Otherwise leave `techniqueNote` out. Notes on storing, freezing or other versions stay out too.',
     '',
     '- Tag common household allergens/dietary categories accurately in `allergens` (Dairy, Gluten, Tree Nuts, Peanuts, Shellfish, Fish, Eggs, Soy, Pork, Red Meat).',
   ]
@@ -328,16 +338,16 @@ export async function normalizeRecipeCore(
   const { signal, cleanup } = createTimeoutSignal(opts.timeoutMs, opts.externalSignal)
   const source = recipeText(input)
   const prompt = buildPrompt(input)
+  const { model, ...settings } = opts.settings ?? GEMINI_TEXT_SETTINGS
   const ask = async (contents: Content[]) => {
     const response = await gemini.models.generateContent({
-      model: opts.settings?.model ?? GEMINI_TEXT_MODEL,
+      model,
       contents,
       config: {
         responseMimeType: 'application/json',
         responseSchema: COOKING_LAYOUT_SCHEMA,
         abortSignal: signal,
-        thinkingConfig: opts.settings?.thinkingConfig ?? { thinkingBudget: 0 },
-        ...(opts.settings ? { maxOutputTokens: opts.settings.maxOutputTokens } : {}),
+        ...settings,
       },
     })
     opts.onCall?.(readGeminiCall(response))

@@ -8,6 +8,10 @@ recipes. Nothing in the app depends on it.
   it to fit a result.
 - Everything it saves is in the Firestore collection `model_tests`. It never writes to a recipe.
 
+**Result, Dec 30, 2026:** the family picked Gemini 3.5 Flash-Lite 3 times out of 6, Gemini Helium twice
+and 3.1 Flash-Lite once. Only Helium passed every mark. 3.5 left out one tip that a recipe prints
+after its last step, so the app switched to 3.5 with an instruction to keep such tips.
+
 When the test is over, delete `routes/ai-test`, `routes/api/ai-test`, `lib/model-test`,
 `lib/server/model-test`, `lib/components/ai-test`, `tests/ai-test`, `tests/e2e/ai-test.spec.ts`, its
 line in `AppShell.svelte`, and the `model_tests` collection.
