@@ -38,6 +38,7 @@ test('the format test runs on one tap and saves one file', async ({ page }) => {
   const again = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Save the file' }).click()
   await again
-  const { scrollWidth, clientWidth } = await page.evaluate(() => document.documentElement)
-  expect(scrollWidth).toBeLessThanOrEqual(clientWidth)
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth),
+  ).toBe(false)
 })
