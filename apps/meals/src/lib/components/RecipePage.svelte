@@ -16,6 +16,7 @@
   import { createPeopleSaver } from '$lib/recipes/people-saver.svelte'
   import { togglePlanned } from '$lib/recipes/plan-actions'
   import { requestServerNormalization, triggerNormalization } from '$lib/recipes/recipe-mutations'
+  import { photos } from '$lib/recipes/photos.svelte'
   import { toRenderableRecipe } from '$lib/recipes/recipe-view-model'
   import { weekLabel } from '$lib/recipes/week-label'
   import { authStore } from '$lib/stores/auth.svelte'
@@ -53,6 +54,8 @@
   let lightboxIndex = $state(0)
   let planBusy = $state(false)
   let normalizing = $state(false)
+  /** The last try from this page ended in an error, so a waiting recipe isn't being worked on. */
+  let formatStopped = $state(false)
   let actionError = $state<string | null>(null)
 
   const crossedIngredients = new SvelteSet<string>()
@@ -83,6 +86,12 @@
 
   const view = $derived(toRenderableRecipe(recipe, multiplier))
   const phases = $derived(buildCookingPhases(view, recipe))
+  const shownPhotos = $derived(photos.working(view.galleryImages))
+
+  // The viewer goes away with its last photo; it must not open by itself if one comes back.
+  $effect(() => {
+    if (shownPhotos.length === 0) lightboxOpen = false
+  })
   const isScaled = $derived(Math.abs(multiplier - 1) > 1e-6)
   const week = $derived(weekLabel(weeklyPlanStore.weekStartDate))
 
@@ -105,6 +114,7 @@
       saved.ingredients.forEach((mark) => crossedIngredients.add(mark))
       saved.steps.forEach((mark) => doneSteps.add(mark))
       actionError = null
+      formatStopped = false
       noteOnTop = null
       lightboxOpen = false
       lightboxIndex = 0
@@ -172,11 +182,11 @@
   })
   const isFormatting = $derived(
     normalizing ||
-      view.normalizationStatus === 'pending' ||
+      (view.normalizationStatus === 'pending' && !formatStopped) ||
       (view.normalizationStatus === 'processing' && !isStaleProcessing),
   )
   const formatFailed = $derived(
-    !isFormatting && (view.normalizationStatus === 'error' || isStaleProcessing),
+    !isFormatting && (view.normalizationStatus === 'error' || isStaleProcessing || view.normalizationStatus === 'pending'),
   )
 
   // A recipe that is still waiting to be formatted gets started when someone opens it, once.
@@ -193,10 +203,12 @@
 
   async function runFormatting(start: () => Promise<unknown>) {
     normalizing = true
+    formatStopped = false
     actionError = null
     try {
       await start()
     } catch (err) {
+      formatStopped = true
       actionError = err instanceof Error ? err.message : 'Could not format this recipe.'
     } finally {
       normalizing = false
@@ -278,24 +290,29 @@
 
 <main class="mx-auto max-w-5xl pb-[calc(7rem+env(safe-area-inset-bottom))]">
   <article>
-    {#if view.heroImageUrl}
+    {#if shownPhotos.length > 0}
       <button
         type="button"
         class="relative block h-[168px] w-full cursor-zoom-in overflow-hidden bg-soft focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-[-3px] focus-visible:outline-edge min-[680px]:h-[240px]"
-        aria-label={view.galleryImages.length > 1
-          ? `Open the ${view.galleryImages.length} photos`
+        aria-label={shownPhotos.length > 1
+          ? `Open the ${shownPhotos.length} photos`
           : `Open the photo of ${view.title}`}
         onclick={() => {
           lightboxIndex = 0
           lightboxOpen = true
         }}
       >
-        <img src={view.heroImageUrl} alt="" class="h-full w-full object-cover" />
-        {#if view.galleryImages.length > 1}
+        <img
+          src={shownPhotos[0]}
+          alt=""
+          class="h-full w-full object-cover"
+          onerror={() => photos.markFailed(shownPhotos[0])}
+        />
+        {#if shownPhotos.length > 1}
           <span
             class="absolute bottom-2.5 right-3 rounded-full bg-black/70 px-3 py-1 text-[15px] font-semibold text-white"
           >
-            {view.galleryImages.length} photos
+            {shownPhotos.length} photos
           </span>
         {/if}
       </button>
@@ -549,10 +566,11 @@
   originalText={view.originalTextDisplay}
 />
 
-{#if view.galleryImages.length > 0}
+{#if shownPhotos.length > 0}
   <PhotoLightbox
     bind:open={lightboxOpen}
-    images={view.galleryImages}
+    images={shownPhotos}
+    onfail={(url) => photos.markFailed(url)}
     bind:index={lightboxIndex}
     title={view.title}
   />
