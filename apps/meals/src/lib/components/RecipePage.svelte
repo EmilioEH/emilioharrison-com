@@ -461,11 +461,11 @@
                 <button
                   type="button"
                   aria-pressed={crossedIngredients.has(ingredientMark(item))}
-                  class="row grid-cols-[86px_62px_minmax(0,1fr)] gap-x-2.5 py-[10.5px] text-[18px] leading-[1.35] max-[379px]:grid-cols-[78px_56px_minmax(0,1fr)] max-[379px]:gap-x-2"
+                  class="row grid-cols-[80px_80px_minmax(0,1fr)] gap-x-2 py-[10.5px] text-[18px] leading-[1.35] max-[379px]:grid-cols-[74px_78px_minmax(0,1fr)] max-[379px]:gap-x-1.5"
                   onclick={() => toggle(crossedIngredients, ingredientMark(item))}
                 >
                   <span class="min-w-0 break-words font-bold text-heading">{item.amountText}</span>
-                  <span class="aside leading-[1.52]">{item.weight ?? ''}</span>
+                  <span class="aside !text-[15px] leading-[1.62]">{item.weight ?? ''}</span>
                   <span class="min-w-0 break-words">
                     <strong>{item.name}</strong>{#if item.prep}, {item.prep}{/if}{#if item.note}<span class="aside">{' '}({item.note})</span>{/if}{#if item.isOptional}<span class="aside">{' '}(optional)</span>{/if}{#if item.madeIn}<span class="aside block">You make this in the {item.madeIn} part</span>{/if}
                   </span>

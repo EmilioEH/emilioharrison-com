@@ -1,18 +1,16 @@
-import type { RecipeIndexEntry } from '@emilio/culinary'
+import { baseForm, SAME_FOOD, splitWords, type RecipeIndexEntry, type Word } from '@emilio/culinary'
 import {
   ASKING_WORDS,
   KINDS,
   NAMED_AFTER,
   PLAIN_PAN_WORDS,
   REAL_FOODS,
-  SAME_FOOD,
   SEASONING_WORDS,
   SIDE_WORDS,
   SMALL_WORDS,
   WORDS_INSIDE,
 } from './kitchen-words'
 import { typoCost } from './typos'
-import { baseForm, splitWords, type Word } from './word-forms'
 
 /*
  * How it works: every recipe's name, main ingredient, ingredients, tags and pans are cut into words

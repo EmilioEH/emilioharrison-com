@@ -64,7 +64,7 @@ describe('toRenderableRecipe', () => {
 
     expect(onion.amountText).toBe('2')
     expect(onion.prep).toBe('thinly sliced')
-    expect(onion.weight).toBeNull()
+    expect(onion.weight).toBe('about 220 g')
 
     expect(salt.amountText).toBe('1 tsp')
 

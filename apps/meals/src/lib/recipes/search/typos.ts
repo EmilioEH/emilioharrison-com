@@ -1,4 +1,4 @@
-import { baseForm } from './word-forms'
+import { baseForm } from '@emilio/culinary'
 
 const VOWELS = 'aeiouy'
 

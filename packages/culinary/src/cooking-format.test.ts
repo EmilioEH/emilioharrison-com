@@ -1,6 +1,7 @@
 import type { GoogleGenAI } from '@google/genai'
 import { describe, expect, it, vi } from 'vitest'
-import { addMissingPrep, checkIngredients, checkSteps, readIngredients, readSteps, weightText } from './cooking-format'
+import { addMissingPrep, checkIngredients, checkSteps, readIngredients, readSteps } from './cooking-format'
+import { weightText } from './ingredient-weights'
 import { formatForCooking, ingredientsPrompt, numberedSteps, readSections, stepsPrompt } from './cooking-format-core'
 
 const input = {
@@ -80,7 +81,7 @@ describe('reading the ingredients', () => {
     expect(parts[0].items[2].weight).toBe('27 g')
     expect(weightText('garlic powder', '½ tsp')).toBe('2 g')
     expect(weightText('something odd', '1 cup')).toBeUndefined()
-    expect(weightText('eggs', '2')).toBeUndefined()
+    expect(weightText('eggs', '2')).toBe('about 100 g')
   })
 
   it('keeps a weight the recipe prints and drops one the AI made up', () => {
