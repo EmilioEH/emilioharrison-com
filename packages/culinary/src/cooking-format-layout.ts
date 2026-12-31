@@ -2,7 +2,7 @@ import { classifyAisle } from './aisles'
 import { parseStepMarkup } from './cooking-layout'
 import { itemMeasure, type CookingFormat, type FormatItem, type FormatStep } from './cooking-format'
 import { weightText } from './ingredient-weights'
-import { minutesIn } from './cooking-format-finish'
+import { leastMinutes, minutesIn } from './cooking-format-finish'
 import { formatForCooking } from './cooking-format-core'
 import type { GeminiCallOptions } from './gemini-call'
 import type { NormalizeRecipeInput } from './normalize-recipe-core'
@@ -66,9 +66,12 @@ function toStep({ action, uses, when, time, detail, ownWords }: FormatStep): Coo
   return { leadIn: action, segments: parseStepMarkup(stepSentence(step)), ...step }
 }
 
+/** Goes up when the format gets better, so the page can offer to redo a recipe. */
+export const FORMAT_VERSION = 2
+
 const PEOPLE = /^(?:servings?|people|persons?|portions?|)$/i
 
-/** `known.minutes` is a total the recipe already has. It counts unless a single wait is longer. */
+/** `known.minutes` is a total the recipe already has. It counts unless its own steps take longer. */
 export function toCookingLayout(
   format: CookingFormat,
   known: { servings?: number; minutes?: number } = {},
@@ -77,7 +80,9 @@ export function toCookingLayout(
   const servings = known.servings ?? (made && made <= 500 ? made : undefined)
   const makesOf = format.makes && !PEOPLE.test(format.makes.of) ? format.makes.of : undefined
   const longestWait = Math.max(0, ...format.phases.flatMap((phase) => phase.steps).map(minutesIn))
-  const printed = format.totalMinutes ?? known.minutes
+  // Saved prep and cook times often leave a part out, like the steaming after a braise.
+  const saved = known.minutes !== undefined && known.minutes * 1.05 >= leastMinutes(format.phases) ? known.minutes : undefined
+  const printed = format.totalMinutes ?? saved
   const isPrinted = printed !== undefined && printed >= longestWait
   const totalMinutes = isPrinted ? printed : format.aboutMinutes
   const about: RecipeAbout = {
@@ -85,6 +90,8 @@ export function toCookingLayout(
     ...(makesOf && (known.servings === undefined || known.servings === made) ? { makesOf } : {}),
     ...(!isPrinted && totalMinutes ? { isTotalWorkedOut: true } : {}),
     ...(format.gaps.length > 0 ? { gaps: format.gaps } : {}),
+    ...(format.notes?.length ? { notes: format.notes } : {}),
+    version: FORMAT_VERSION,
   }
   return {
     ...(format.handsOnMinutes ? { activeMinutes: format.handsOnMinutes } : {}),

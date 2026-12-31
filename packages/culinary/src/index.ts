@@ -95,10 +95,11 @@ export { assertSafeExternalUrl } from './url-safety'
 export {
   formatRecipeCore,
   aboutRecipe,
+  FORMAT_VERSION,
   isCookingFormat,
   stepSentence,
 } from './cooking-format-layout'
 export { ingredientText, knownMinutes } from './recipe-content'
-export { scaleAmount, tidyAmount } from './format-text'
+export { scaleAmount, tidyAmount, tidyTime, tidyTool } from './format-text'
 export { SAME_FOOD } from './food-names'
 export { baseForm, plain, splitWords, type Word } from './word-forms'

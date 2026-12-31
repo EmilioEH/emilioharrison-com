@@ -190,6 +190,7 @@ function createSundayBeefRecipe(): RecipeDoc {
     aisle: classifyAisle(name),
     ...extra,
   })
+  const makeAhead = 'Make ahead: Braise the beef up to 2 days ahead and keep it in the fridge.'
   const groups = [
     {
       label: 'Beef',
@@ -201,7 +202,7 @@ function createSundayBeefRecipe(): RecipeDoc {
         item('i5', '1 cup', 'red wine'),
         item('i6', '3 cups', 'beef broth'),
       ],
-      about: { isTotalWorkedOut: true, gaps: ['The recipe doesn’t say what size pot to use.'] },
+      about: { isTotalWorkedOut: true, gaps: ['The recipe doesn’t say what size pot to use.'], notes: [makeAhead], version: 2 },
     },
     {
       label: 'Quick onions',
@@ -242,6 +243,7 @@ function createSundayBeefRecipe(): RecipeDoc {
     '2. Stir in the garlic for 30 seconds. Add the wine and broth, cover, and braise at 325°F for 2½ hours.',
     '3. Toss the onions with the vinegar and salt. Let them sit for 1 hour.',
     '4. Boil the rice for 18 minutes. Serve everything with the parsley.',
+    `5. ${makeAhead}`,
   ].join('\n')
   return {
     id: 'recipe-beef',
