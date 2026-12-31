@@ -10,7 +10,7 @@ import {
   withMeasuredIngredients,
   type CookingLayout,
   type IngredientItem,
-  type RecipeDoc,
+  type NormalizeRecipeInput,
 } from '@emilio/culinary'
 import type { Problem } from '$lib/model-test/types'
 
@@ -246,13 +246,15 @@ export function checkRecipe(
 }
 
 /** What a saved recipe says about itself, in the words it was saved with. */
-export function factsFromRecipe(recipe: RecipeDoc, source: string): RecipeFacts {
+export function factsFromInput(input: NormalizeRecipeInput): RecipeFacts {
+  const ingredients = (input.ingredients ?? []).map(
+    (item) => item.original ?? [item.amount, item.name].filter(Boolean).join(' '),
+  )
+  const steps = input.steps ?? []
   return {
-    ingredients: (recipe.ingredients ?? [])
-      .map((item) => item.original?.trim() || [item.amount, item.name].filter(Boolean).join(' ').trim())
-      .filter(Boolean),
-    steps: (recipe.steps ?? []).map((step) => String(step ?? '').trim()).filter(Boolean),
-    source,
+    ingredients,
+    steps,
+    source: [input.title, input.sourceText, ...ingredients, ...steps].filter(Boolean).join('\n'),
     isAnswerKey: false,
   }
 }

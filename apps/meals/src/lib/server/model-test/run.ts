@@ -26,7 +26,7 @@ import {
 } from '$lib/model-test/types'
 import { FirestoreVersionConflictError, type FirebaseRestService } from '../firebase-rest'
 import { buildFormattingInput, clampCookingLayout } from '../normalize-recipe'
-import { checkRecipe, factsFromRecipe, type RecipeFacts } from './checks'
+import { checkRecipe, factsFromInput, type RecipeFacts } from './checks'
 import { KNOWN_RECIPES } from './known-recipes'
 import { EXPECTED_USD, LIMIT_USD, TESTED_MODELS, costOf, mostItCanCost } from './models'
 import { PASS_MARK_TEXT, judge, type ScoredRun, type ScoredVote } from './pass-mark'
@@ -158,10 +158,6 @@ async function suggest(db: FirebaseRestService, familyId: string): Promise<Recip
   return suggestRecipes(all)
 }
 
-function originalText(recipe: RecipeDoc, input: NormalizeRecipeInput): string {
-  return input.sourceText ?? recipe.sourceText ?? ''
-}
-
 export async function startTest(
   { db, familyId, now = () => new Date() }: Context,
   picks: ReadonlyArray<{ id: string; why: string }>,
@@ -192,14 +188,12 @@ export async function startTest(
     if (!input || !canBeTested(recipe)) {
       return refuse(400, `${recipe.title} is too long or has nothing written down. Pick another one.`)
     }
-    const source = [input.sourceText, ...(input.ingredients ?? []).map((i) => i.original ?? ''), ...(input.steps ?? [])]
-    const { ingredients, steps, isAnswerKey } = factsFromRecipe(recipe, '')
     add(
       { key: `r${index + 1}`, kind: 'recipe', title: recipe.title.trim(), why: picks[index].why },
       {
-        original: originalText(recipe, input),
+        original: input.sourceText ?? '',
         input,
-        facts: { ingredients, steps, isAnswerKey, source: source.filter(Boolean).join('\n') },
+        facts: factsFromInput(input),
       },
     )
   }
