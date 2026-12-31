@@ -219,7 +219,7 @@ export function readSteps(
   answer: unknown,
   parts: readonly FormatPart[],
   source = '',
-): FormatSteps & { unknown: string[]; unclear: string[] } {
+): FormatSteps & { unknown: string[]; unclear: string[]; asNotes: number[] } {
   const raw = isRaw(answer) ? answer : {}
   const foodNames = readNames(source)
   const byId = new Map(itemsOf(parts).map((item) => [item.id, item]))
@@ -274,6 +274,7 @@ export function readSteps(
     tools: labels(raw.tools).map(tidyTool),
     phases,
     unknown,
+    asNotes: Array.isArray(raw.notes) ? raw.notes.filter((n): n is number => Number.isInteger(n)) : [],
     unclear: labels(raw.unclear).filter(isFromRecipe).slice(0, 2),
   }
 }
@@ -435,7 +436,7 @@ export function names(text: string, item: { name: string }): boolean {
 const VAGUE_LAST = new Set(['cheese', 'fillet', 'filet', 'seasoning', 'breast', 'thigh', 'powder', 'extract', 'steak', 'chop', 'leave'])
 
 export function checkSteps(
-  { phases, unknown = [] }: FormatSteps & { unknown?: string[] },
+  { phases, unknown = [], asNotes = [] }: FormatSteps & { unknown?: string[]; asNotes?: number[] },
   parts: readonly FormatPart[],
   sourceSteps: readonly string[],
   source: string,
@@ -473,7 +474,7 @@ export function checkSteps(
 
   const covered = new Set(steps.flatMap((step) => step.from))
   sourceSteps.forEach((text, index) => {
-    if (!covered.has(index + 1)) {
+    if (!covered.has(index + 1) && !asNotes.includes(index + 1)) {
       problems.push({ kind: 'step-missing', text: `${index + 1}. ${text.slice(0, 80)}`, source: index + 1 })
     }
   })

@@ -28,6 +28,7 @@ const recipe = {
     'Reheating: Steam thawed dumplings 10–15 min (or frozen 20–25 min).',
     'Dough for 60 dumplings: 8 cups flour • 1 tbsp salt • ~3 cups broth',
     'Original recipe source: A Friend — https://example.com/dumplings',
+    'What to drink with it: Cold beer.',
   ],
 }
 
@@ -50,6 +51,8 @@ const step = (from: number[], action: string, uses: string[], detail = '', time 
 const [, , , , , fold, steam] = recipe.steps
 const steps = {
   tools: ['Large pot', 'Dutch oven', 'Steamer'],
+  // Only the last one is left for the AI to point out. Step 5 is cooking, so that one isn't believed.
+  notes: [8, 5],
   unclear: ['The recipe says to leave the edges bare, and to spread to the edges.', 'It takes 45 minutes at https://example.com'],
   phases: [
     {
@@ -118,7 +121,8 @@ describe('a long recipe with a filling, a dough and notes', async () => {
     expect(format.notes).toEqual(recipe.steps.slice(7))
     expect(layout.ingredientGroups[0].about?.notes).toEqual(recipe.steps.slice(7))
     expect(shown.map((one) => one.action).join()).not.toMatch(/ahead|reheat|source/i)
-    expect(prompts[0]).not.toContain('8. Make the filling ahead')
+    expect(prompts[0]).not.toContain('Make the filling ahead:')
+    expect(prompts[1]).toContain('8. What to drink with it')
   })
 
   it('weighs rough amounts, and a choice of broths', () => {

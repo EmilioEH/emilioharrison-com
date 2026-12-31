@@ -92,8 +92,10 @@ export {
 export { buildRecipeIndexEntry } from './recipe-index'
 export { isLayoutWrittenByPerson, recipeContentFingerprint } from './recipe-content'
 export { assertSafeExternalUrl } from './url-safety'
+export { formatForCooking, type FormatResult } from './cooking-format-core'
 export {
   formatRecipeCore,
+  toCookingLayout,
   aboutRecipe,
   FORMAT_VERSION,
   isCookingFormat,

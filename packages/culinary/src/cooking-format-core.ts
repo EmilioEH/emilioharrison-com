@@ -10,7 +10,9 @@ import {
   type FormatProblem,
 } from './cooking-format'
 import { finishSteps, repairIngredients } from './cooking-format-finish'
-import { splitNotes } from './cooking-format-notes'
+import { acceptNotes, splitNotes } from './cooking-format-notes'
+import { ingredientKey } from './ingredient-names'
+import { parseIngredientLine } from './ingredient-parse'
 import { readGeminiCall, type GeminiCallOptions } from './gemini-call'
 import { createTimeoutSignal, GEMINI_FORMAT_SETTINGS, type NormalizeRecipeInput } from './normalize-recipe-core'
 
@@ -81,6 +83,7 @@ const STEPS_SCHEMA = shape(
         ['title', 'steps'],
       ),
     ),
+    notes: many({ type: SchemaType.INTEGER }),
     tools: many(text),
     unclear: many(text),
   },
@@ -138,14 +141,14 @@ export function stepsPrompt(
     '- Ingredients marked "first:" need that done before they are used. Gather this in one or two steps, such as "Chop the vegetables", with every such ingredient in `uses`. Do it at the start, or during an earlier wait when there is time. Prep that can wait until a long roast or braise is better done then.',
     '',
     'Each step:',
-    '- `from`: the numbers of the recipe\'s own steps it comes from. Every step of the recipe has to be covered. Leave it empty for prep that comes from the ingredient list.',
+    '- `from`: the numbers of the recipe\'s own steps it comes from. Every step of the recipe has to be covered, here or in `notes`. Leave it empty for prep that comes from the ingredient list.',
     '- One job to a step. When a step of the recipe holds several jobs, make a step of each: "Dry a husk", "Spread the masa", "Spoon on the pork", "Fold it closed", not one step called "Assemble". Likewise "Set up the steamer", "Stand the tamales in it", "Steam the tamales", "Cool the tamales". Each has the same number in `from`.',
     '- `action`: one short command of 2 to 7 words that names the food: "Brown the pork", "Preheat the oven to 350°F". Put an oven temperature here. No other amounts.',
     '- `uses`: the ids of the ingredients that go in, or are prepared, at this step. The page adds their names and amounts, so never write those in `action` or `detail`. Something made in an earlier step has no id. Name it in `action`, or give its short name as `made`: {"made":"masa"}, {"made":"red sauce"}, {"made":"pork filling"}, and put how much in `detail`. Once food is cooked, mixed or shredded, use that name and don\'t list the raw ingredients again. Give `amount` only when a part of it goes in now. An ingredient that goes in twice needs an `amount` both times, and together they are never more than its own amount. Water for boiling, soaking or steaming is not the measured water of a sauce: leave its id out and say it in `detail`, as the recipe does ("to just below the basket").',
     '- `time`: how long it takes, only when the recipe says: "10 min", "30 to 35 min", "2½ hours". Always put it here, also when `detail` says it. When sizes take different times, give the whole range and explain in `detail`. Never how long something keeps.',
     '- `when`: only when it is done during a wait: "While the chiles steep", "Halfway through".',
     '- `detail`: the rest of that one job in one or two short, plain sentences: where, what heat, how to tell it is done, and any warning or tip about cooking it that the recipe gives. Don\'t repeat `action` or `time`.',
-    '- Leave out notes on making ahead, storing, freezing, reheating, other batches and where the recipe comes from.',
+    '- `notes`: the numbers of the recipe\'s steps that are no step in cooking this dish today: making it ahead, storing, freezing, reheating leftovers, other batches or versions, swaps, nutrition, and where the recipe comes from. The page shows those in the recipe\'s own words, so make no steps of them. Chilling, freezing or resting that the dish itself needs is a step. Usually this is empty.',
     '',
     '- `tools`: the pans and tools the recipe names, and any it plainly needs, by their plain names in lower case. Leave out what only the reheating needs.',
     '- `unclear`: only when two of the recipe\'s own directions contradict each other: one plain sentence that starts with "The recipe" and says what both say. Don\'t choose between them, and keep the recipe\'s words in the step. Usually this is empty.',
@@ -235,6 +238,10 @@ export function numberedSteps(input: NormalizeRecipeInput): string[] {
     .filter((line) => line.split(/\s+/).length >= 7)
 }
 
+/** "boneless pork shoulder" is "shoulder" here, which steps may leave out. That only makes the check on notes looser. */
+const foodsIn = (input: NormalizeRecipeInput) =>
+  ingredientLines(input).flatMap((line) => ingredientKey(parseIngredientLine(line).name).split(' ').slice(-1))
+
 /** A second try only starts while there is time left to finish the recipe. */
 const RETRY_UNTIL = 0.6
 
@@ -247,7 +254,9 @@ export async function formatForCooking(
   const { model, ...settings } = opts.settings ?? GEMINI_FORMAT_SETTINGS
   const { hasOwnSteps, ...input } = withLists(recipe)
   const startedAt = Date.now()
-  const { steps: numbered, notes } = splitNotes(numberedSteps(input), input.sourceText)
+  const allSteps = numberedSteps(input)
+  const foods = foodsIn(input)
+  const { steps: numbered, notes } = splitNotes(allSteps, input.sourceText, foods)
   const source = [input.title, input.sourceText, ...ingredientLines(input), ...numbered, ...notes].filter(Boolean).join('\n')
   let asks = 0
 
@@ -322,11 +331,16 @@ export async function formatForCooking(
     const ordered = await askAndCheck(
       stepsPrompt(input, parts, numbered),
       STEPS_SCHEMA,
-      (answer) => readSteps(answer, parts, source),
+      (answer) => {
+        const read = readSteps(answer, parts, source)
+        const used = new Set(read.phases.flatMap((phase) => phase.steps.flatMap((step) => step.from)))
+        return { ...read, asNotes: acceptNotes(read.asNotes, numbered, used, foods) }
+      },
       (value) => checkSteps(value, parts, numbered, source),
     )
     // Loose lines of a text may be headings or notes, so none of them is put back as a lost step.
     const left = ordered.problems.filter(({ kind }) => hasOwnSteps || kind !== 'step-missing')
+    const called = ordered.value.asNotes.map((number) => numbered[number - 1])
     const { phases, gaps, aboutMinutes } = finishSteps(ordered.value.phases, parts, left, numbered)
     return {
       format: {
@@ -334,7 +348,9 @@ export async function formatForCooking(
         parts,
         tools: ordered.value.tools,
         phases,
-        ...(notes.length > 0 ? { notes } : {}),
+        ...(notes.length + called.length > 0
+          ? { notes: allSteps.filter((step) => notes.includes(step) || called.includes(step)) }
+          : {}),
         gaps: [...(sorted.value.isIncomplete ? ['This recipe looks cut off. Check the original.'] : []), ...ordered.value.unclear, ...gaps],
         ...(aboutMinutes ? { aboutMinutes } : {}),
       },
