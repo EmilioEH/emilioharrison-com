@@ -1,0 +1,255 @@
+[WebServer] ▲ [WARNING] Cannot find base config file "./.svelte-kit/tsconfig.json" [tsconfig.json]
+[WebServer] 
+[WebServer]     tsconfig.json:2:13:
+[WebServer]       2 │   "extends": "./.svelte-kit/tsconfig.json",
+[WebServer]         ╵              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[WebServer] 
+[WebServer] [33m8:28:35 AM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] https://svelte.dev/e/const_tag_deprecated[39m
+[WebServer] 46: 
+[WebServer] 47: {#if constructors[1]}
+[WebServer] 48:   {@const Pyramid_0 = constructors[0]}
+[WebServer]                                           ^
+[WebServer] 49:               <!-- svelte-ignore binding_property_non_reactive -->
+[WebServer] 50:               <Pyramid_0 bind:this={components[0]} data={data_0} {form} params={page.params}>
+[WebServer] [33m8:28:35 AM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] https://svelte.dev/e/const_tag_deprecated[39m
+[WebServer] 54: 
+[WebServer] 55: {:else}
+[WebServer] 56:   {@const Pyramid_0 = constructors[0]}
+[WebServer]                                           ^
+[WebServer] 57:   <!-- svelte-ignore binding_property_non_reactive -->
+[WebServer] 58:   <Pyramid_0 bind:this={components[0]} data={data_0} {form} params={page.params} />
+[WebServer] Browserslist: browsers data (caniuse-lite) is 12 months old. Please run:
+[WebServer]   npx update-browserslist-db@latest
+[WebServer]   Why you should do it regularly: https://github.com/browserslist/update-db#readme
+[WebServer] [33m8:28:39 AM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] https://svelte.dev/e/const_tag_deprecated[39m
+[WebServer] 46: 
+[WebServer] 47: {#if constructors[1]}
+[WebServer] 48:   {@const Pyramid_0 = constructors[0]}
+[WebServer]                                           ^
+[WebServer] 49:               <!-- svelte-ignore binding_property_non_reactive -->
+[WebServer] 50:               <Pyramid_0 bind:this={components[0]} data={data_0} {form} params={page.params}>
+[WebServer] [33m8:28:39 AM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] https://svelte.dev/e/const_tag_deprecated[39m
+[WebServer] 54: 
+[WebServer] 55: {:else}
+[WebServer] 56:   {@const Pyramid_0 = constructors[0]}
+[WebServer]                                           ^
+[WebServer] 57:   <!-- svelte-ignore binding_property_non_reactive -->
+[WebServer] 58:   <Pyramid_0 bind:this={components[0]} data={data_0} {form} params={page.params} />
+[WebServer] [33msrc/lib/stores/weekly-plan.svelte.ts (135:23): A comment
+[WebServer] 
+[WebServer] "/* @__PURE__ */"
+[WebServer] 
+[WebServer] in "src/lib/stores/weekly-plan.svelte.ts" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.[39m
+[WebServer] [33m
+[WebServer] (!) Some chunks are larger than 500 kB after minification. Consider:
+[WebServer] - Using dynamic import() to code-split the application
+[WebServer] - Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+[WebServer] - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m
+
+Running 6 tests using 2 workers
+
+  ✓  1 [shots] › tests/shots/look.spec.ts:46:7 › phone dark › search (4.6s)
+  ✓  2 [shots] › tests/shots/look.spec.ts:46:7 › phone light › search (4.6s)
+  ✓  3 [shots] › tests/shots/look.spec.ts:46:7 › small light › search (4.4s)
+  ✘  4 [shots] › tests/shots/look.spec.ts:46:7 › fold light › search (45.1s)
+  ✘  5 [shots] › tests/shots/look.spec.ts:46:7 › fold dark › search (45.1s)
+  ✘  6 [shots] › tests/shots/look.spec.ts:46:7 › wide light › search (45.1s)
+
+
+  1) [shots] › tests/shots/look.spec.ts:46:7 › fold light › search ─────────────────────────────────
+
+    [31mTest timeout of 45000ms exceeded.[39m
+
+    Error: locator.click: Test timeout of 45000ms exceeded.
+    Call log:
+    [2m  - waiting for getByRole('group', { name: 'Quick filters' }).getByRole('button', { name: /^Fish/ })[22m
+    [2m    - locator resolved to <button type="button" aria-pressed="false" class="chip shrink-0">…</button>[22m
+    [2m  - attempting click action[22m
+    [2m    2 × waiting for element to be visible, enabled and stable[22m
+    [2m      - element is visible, enabled and stable[22m
+    [2m      - scrolling into view if needed[22m
+    [2m      - done scrolling[22m
+    [2m      - <div class="flex items-center justify-between gap-3">…</div> from <div class="flex gap-2 px-4 sm:px-6">…</div> subtree intercepts pointer events[22m
+    [2m    - retrying click action[22m
+    [2m    - waiting 20ms[22m
+    [2m    - waiting for element to be visible, enabled and stable[22m
+    [2m    - element is visible, enabled and stable[22m
+    [2m    - scrolling into view if needed[22m
+    [2m    - done scrolling[22m
+    [2m    - <div class="flex items-center justify-between gap-3">…</div> from <div class="flex gap-2 px-4 sm:px-6">…</div> subtree intercepts pointer events[22m
+    [2m  2 × retrying click action[22m
+    [2m      - waiting 100ms[22m
+    [2m      - waiting for element to be visible, enabled and stable[22m
+    [2m      - element is visible, enabled and stable[22m
+    [2m      - scrolling into view if needed[22m
+    [2m      - done scrolling[22m
+    [2m      - <div role="group" aria-label="Recent searches" class="absolute inset-x-0 top-[calc(100%+6px)] z-20 rounded-[14px] border-[1.5px] border-edge bg-card px-3.5 shadow-lg">…</div> from <div class="flex gap-2 px-4 sm:px-6">…</div> subtree intercepts pointer events[22m
+    [2m  20 × retrying click action[22m
+    [2m       - waiting 500ms[22m
+    [2m       - waiting for element to be visible, enabled and stable[22m
+    [2m       - element is visible, enabled and stable[22m
+    [2m       - scrolling into view if needed[22m
+    [2m       - done scrolling[22m
+    [2m       - <div class="flex items-center justify-between gap-3">…</div> from <div class="flex gap-2 px-4 sm:px-6">…</div> subtree intercepts pointer events[22m
+    [2m     - retrying click action[22m
+    [2m       - waiting 500ms[22m
+    [2m       - waiting for element to be visible, enabled and stable[22m
+    [2m       - element is visible, enabled and stable[22m
+    [2m       - scrolling into view if needed[22m
+    [2m       - done scrolling[22m
+    [2m       - <div class="flex items-center justify-between gap-3">…</div> from <div class="flex gap-2 px-4 sm:px-6">…</div> subtree intercepts pointer events[22m
+    [2m     - retrying click action[22m
+    [2m       - waiting 500ms[22m
+    [2m       - waiting for element to be visible, enabled and stable[22m
+    [2m       - element is visible, enabled and stable[22m
+    [2m       - scrolling into view if needed[22m
+    [2m       - done scrolling[22m
+    [2m       - <div role="group" aria-label="Recent searches" class="absolute inset-x-0 top-[calc(100%+6px)] z-20 rounded-[14px] border-[1.5px] border-edge bg-card px-3.5 shadow-lg">…</div> from <div class="flex gap-2 px-4 sm:px-6">…</div> subtree intercepts pointer events[22m
+    [2m     - retrying click action[22m
+    [2m       - waiting 500ms[22m
+    [2m       - waiting for element to be visible, enabled and stable[22m
+    [2m       - element is visible, enabled and stable[22m
+    [2m       - scrolling into view if needed[22m
+    [2m       - done scrolling[22m
+    [2m       - <div role="group" aria-label="Recent searches" class="absolute inset-x-0 top-[calc(100%+6px)] z-20 rounded-[14px] border-[1.5px] border-edge bg-card px-3.5 shadow-lg">…</div> from <div class="flex gap-2 px-4 sm:px-6">…</div> subtree intercepts pointer events[22m
+    [2m  - retrying click action[22m
+    [2m    - waiting 500ms[22m
+
+
+      57 |         await box.fill('salmon quinoa'); await shot('5-close')
+      58 |         await box.fill(''); await box.click(); await shot('6-recent')
+    > 59 |         await page.getByRole('group', { name: 'Quick filters' }).getByRole('button', { name: /^Fish/ }).click()
+         |                                                                                                         ^
+      60 |         await box.fill('meatloaf'); await shot('7-filters')
+      61 |         await box.fill('tacos'); await shot('8-more')
+      62 |         await box.fill('okra'); await shot('9-nothing')
+        at /home/runner/work/emilioharrison-com/emilioharrison-com/apps/meals/tests/shots/look.spec.ts:59:105
+
+    Error Context: test-results/look-fold-light-search-shots/error-context.md
+
+  2) [shots] › tests/shots/look.spec.ts:46:7 › fold dark › search ──────────────────────────────────
+
+    [31mTest timeout of 45000ms exceeded.[39m
+
+    Error: locator.click: Test timeout of 45000ms exceeded.
+    Call log:
+    [2m  - waiting for getByRole('group', { name: 'Quick filters' }).getByRole('button', { name: /^Fish/ })[22m
+    [2m    - locator resolved to <button type="button" aria-pressed="false" class="chip shrink-0">…</button>[22m
+    [2m  - attempting click action[22m
+    [2m    2 × waiting for element to be visible, enabled and stable[22m
+    [2m      - element is visible, enabled and stable[22m
+    [2m      - scrolling into view if needed[22m
+    [2m      - done scrolling[22m
+    [2m      - <div class="flex items-center justify-between gap-3">…</div> from <div class="flex gap-2 px-4 sm:px-6">…</div> subtree intercepts pointer events[22m
+    [2m    - retrying click action[22m
+    [2m    - waiting 20ms[22m
+    [2m    - waiting for element to be visible, enabled and stable[22m
+    [2m    - element is visible, enabled and stable[22m
+    [2m    - scrolling into view if needed[22m
+    [2m    - done scrolling[22m
+    [2m    - <div class="flex items-center justify-between gap-3">…</div> from <div class="flex gap-2 px-4 sm:px-6">…</div> subtree intercepts pointer events[22m
+    [2m  2 × retrying click action[22m
+    [2m      - waiting 100ms[22m
+    [2m      - waiting for element to be visible, enabled and stable[22m
+    [2m      - element is visible, enabled and stable[22m
+    [2m      - scrolling into view if needed[22m
+    [2m      - done scrolling[22m
+    [2m      - <div role="group" aria-label="Recent searches" class="absolute inset-x-0 top-[calc(100%+6px)] z-20 rounded-[14px] border-[1.5px] border-edge bg-card px-3.5 shadow-lg">…</div> from <div class="flex gap-2 px-4 sm:px-6">…</div> subtree intercepts pointer events[22m
+    [2m  20 × retrying click action[22m
+    [2m       - waiting 500ms[22m
+    [2m       - waiting for element to be visible, enabled and stable[22m
+    [2m       - element is visible, enabled and stable[22m
+    [2m       - scrolling into view if needed[22m
+    [2m       - done scrolling[22m
+    [2m       - <div class="flex items-center justify-between gap-3">…</div> from <div class="flex gap-2 px-4 sm:px-6">…</div> subtree intercepts pointer events[22m
+    [2m     - retrying click action[22m
+    [2m       - waiting 500ms[22m
+    [2m       - waiting for element to be visible, enabled and stable[22m
+    [2m       - element is visible, enabled and stable[22m
+    [2m       - scrolling into view if needed[22m
+    [2m       - done scrolling[22m
+    [2m       - <div class="flex items-center justify-between gap-3">…</div> from <div class="flex gap-2 px-4 sm:px-6">…</div> subtree intercepts pointer events[22m
+    [2m     - retrying click action[22m
+    [2m       - waiting 500ms[22m
+    [2m       - waiting for element to be visible, enabled and stable[22m
+    [2m       - element is visible, enabled and stable[22m
+    [2m       - scrolling into view if needed[22m
+    [2m       - done scrolling[22m
+    [2m       - <div role="group" aria-label="Recent searches" class="absolute inset-x-0 top-[calc(100%+6px)] z-20 rounded-[14px] border-[1.5px] border-edge bg-card px-3.5 shadow-lg">…</div> from <div class="flex gap-2 px-4 sm:px-6">…</div> subtree intercepts pointer events[22m
+    [2m     - retrying click action[22m
+    [2m       - waiting 500ms[22m
+    [2m       - waiting for element to be visible, enabled and stable[22m
+    [2m       - element is visible, enabled and stable[22m
+    [2m       - scrolling into view if needed[22m
+    [2m       - done scrolling[22m
+    [2m       - <div role="group" aria-label="Recent searches" class="absolute inset-x-0 top-[calc(100%+6px)] z-20 rounded-[14px] border-[1.5px] border-edge bg-card px-3.5 shadow-lg">…</div> from <div class="flex gap-2 px-4 sm:px-6">…</div> subtree intercepts pointer events[22m
+    [2m  - retrying click action[22m
+    [2m    - waiting 500ms[22m
+
+
+      57 |         await box.fill('salmon quinoa'); await shot('5-close')
+      58 |         await box.fill(''); await box.click(); await shot('6-recent')
+    > 59 |         await page.getByRole('group', { name: 'Quick filters' }).getByRole('button', { name: /^Fish/ }).click()
+         |                                                                                                         ^
+      60 |         await box.fill('meatloaf'); await shot('7-filters')
+      61 |         await box.fill('tacos'); await shot('8-more')
+      62 |         await box.fill('okra'); await shot('9-nothing')
+        at /home/runner/work/emilioharrison-com/emilioharrison-com/apps/meals/tests/shots/look.spec.ts:59:105
+
+    Error Context: test-results/look-fold-dark-search-shots/error-context.md
+
+  3) [shots] › tests/shots/look.spec.ts:46:7 › wide light › search ─────────────────────────────────
+
+    [31mTest timeout of 45000ms exceeded.[39m
+
+    Error: locator.click: Test timeout of 45000ms exceeded.
+    Call log:
+    [2m  - waiting for getByRole('group', { name: 'Quick filters' }).getByRole('button', { name: /^Fish/ })[22m
+    [2m    - locator resolved to <button type="button" aria-pressed="false" class="chip shrink-0">…</button>[22m
+    [2m  - attempting click action[22m
+    [2m    2 × waiting for element to be visible, enabled and stable[22m
+    [2m      - element is visible, enabled and stable[22m
+    [2m      - scrolling into view if needed[22m
+    [2m      - done scrolling[22m
+    [2m      - <div class="flex items-center justify-between gap-3">…</div> from <div class="flex gap-2 px-4 sm:px-6">…</div> subtree intercepts pointer events[22m
+    [2m    - retrying click action[22m
+    [2m    - waiting 20ms[22m
+    [2m    2 × waiting for element to be visible, enabled and stable[22m
+    [2m      - element is visible, enabled and stable[22m
+    [2m      - scrolling into view if needed[22m
+    [2m      - done scrolling[22m
+    [2m      - <div class="flex items-center justify-between gap-3">…</div> from <div class="flex gap-2 px-4 sm:px-6">…</div> subtree intercepts pointer events[22m
+    [2m    - retrying click action[22m
+    [2m      - waiting 100ms[22m
+    [2m    80 × waiting for element to be visible, enabled and stable[22m
+    [2m       - element is visible, enabled and stable[22m
+    [2m       - scrolling into view if needed[22m
+    [2m       - done scrolling[22m
+    [2m       - <div class="flex items-center justify-between gap-3">…</div> from <div class="flex gap-2 px-4 sm:px-6">…</div> subtree intercepts pointer events[22m
+    [2m     - retrying click action[22m
+    [2m       - waiting 500ms[22m
+    [2m    - waiting for element to be visible, enabled and stable[22m
+    [2m    - element is visible, enabled and stable[22m
+    [2m    - scrolling into view if needed[22m
+
+
+      57 |         await box.fill('salmon quinoa'); await shot('5-close')
+      58 |         await box.fill(''); await box.click(); await shot('6-recent')
+    > 59 |         await page.getByRole('group', { name: 'Quick filters' }).getByRole('button', { name: /^Fish/ }).click()
+         |                                                                                                         ^
+      60 |         await box.fill('meatloaf'); await shot('7-filters')
+      61 |         await box.fill('tacos'); await shot('8-more')
+      62 |         await box.fill('okra'); await shot('9-nothing')
+        at /home/runner/work/emilioharrison-com/emilioharrison-com/apps/meals/tests/shots/look.spec.ts:59:105
+
+    Error Context: test-results/look-wide-light-search-shots/error-context.md
+
+  3 failed
+    [shots] › tests/shots/look.spec.ts:46:7 › fold light › search ──────────────────────────────────
+    [shots] › tests/shots/look.spec.ts:46:7 › fold dark › search ───────────────────────────────────
+    [shots] › tests/shots/look.spec.ts:46:7 › wide light › search ──────────────────────────────────
+  3 passed (1.8m)
