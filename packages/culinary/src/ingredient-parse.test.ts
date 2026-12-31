@@ -27,6 +27,12 @@ describe('a whole number joined to a fraction', () => {
     expect(parseIngredientLine('1/2 to 2 pounds beef')).toMatchObject({ quantity: 0.5, name: 'beef' })
   })
 
+  it('does not add a size to a count', () => {
+    expect(parseIngredientLine('4 - 1/2 inch thick pork chops').quantity).toBe(4)
+    expect(parseIngredientLine('2 - 1/2 pound lobsters').quantity).toBe(2)
+    expect(parseIngredientLine('1 - 1/4 ounce envelope active dry yeast').quantity).toBe(1)
+  })
+
   it('leaves two foods joined by "and" alone', () => {
     expect(parseIngredientLine('1 and only onion')).toMatchObject({ quantity: 1 })
   })

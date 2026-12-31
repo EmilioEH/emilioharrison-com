@@ -3,13 +3,13 @@ import type { Page } from '@playwright/test'
 /** Stands in for the amount check's server in browser tests. Every recipe here is made up. */
 interface Finding {
   key: string; recipeId: string; food: string; now: string; was: string
-  level: 'sure' | 'likely' | 'unclear'; reasons: string[]; askWeb: boolean
+  level: 'sure' | 'likely' | 'unclear'; reasons: string[]; askWeb: boolean; fits: boolean
 }
 
 const finding = (
   recipeId: string, food: string, now: string, was: string,
-  level: Finding['level'], reasons: string[] = [], askWeb = false,
-): Finding => ({ key: `${recipeId}_${food.replace(/\W/g, '')}`, recipeId, food, now, was, level, reasons, askWeb })
+  level: Finding['level'], reasons: string[] = [], askWeb = false, fits = false,
+): Finding => ({ key: `${recipeId}_${food.replace(/\W/g, '')}`, recipeId, food, now, was, level, reasons, askWeb, fits })
 
 const FINDINGS: Finding[] = [
   finding('m1', 'Brussels sprouts', '½ lb', '1½ lbs', 'sure', [
@@ -25,6 +25,7 @@ const FINDINGS: Finding[] = [
   ]),
   finding('m4', 'kosher salt', '½ tsp', '1½ tsp', 'unclear', [], true),
   finding('m5', 'granulated sugar', '¼ cup', '1¼ cups', 'unclear'),
+  finding('m5', 'unsalted butter', '¼ cup', '1¼ cups', 'unclear', ['It is written as “1/4 cup”, and that fits.'], false, true),
 ]
 const TITLES: Record<string, string> = {
   m1: 'Smoky Sprout Tacos', m2: 'Weeknight Tomato Sauce for a Crowd', m3: 'Creamy Corn Chowder',
@@ -48,13 +49,14 @@ export async function mockAmounts(page: Page, opts: { changed?: string; failFirs
       .map((entry) => (isWebRead ? { ...entry, askWeb: false, level: 'sure', reasons: ['Its web page says “1 1/2 teaspoons kosher salt”'] } : entry)),
     right: Number(id.slice(1)) % 3 === 0 ? 3 : 1,
     rare: id === 'm7' ? 4 : 0,
+    unread: id === 'm8' ? ['1⁄2 cups oat milk'] : [],
     ...(id === 'm4' ? { sourceUrl: 'https://example.com/lemon-soup' } : {}),
   })
 
   await page.route('**/api/amounts', async (route) => {
     const request = route.request()
     if (request.method() === 'GET') return route.fulfill({ json: { recipes, answers, fixes } })
-    const body = request.postDataJSON() as { action: string; id: string; ids: string[]; keys: string[]; choice: string }
+    const body = request.postDataJSON() as { action: string; id: string; ids: string[]; keys: string[]; choice: string | null }
     requests.push(body)
     if (body.action === 'check') {
       if (body.ids.includes('m1') && failures-- > 0) return route.fulfill({ status: 500, json: { error: 'That did not work.' } })
@@ -62,7 +64,10 @@ export async function mockAmounts(page: Page, opts: { changed?: string; failFirs
     }
     if (body.action === 'web') return route.fulfill({ json: { isRead: true, recipe: view(body.id, true) } })
     if (body.action === 'answer') {
-      body.keys.forEach((key) => (answers[key] = body.choice))
+      body.keys.forEach((key) => {
+        if (body.choice) answers[key] = body.choice
+        else delete answers[key]
+      })
       return route.fulfill({ json: { saved: true } })
     }
     if (body.action === 'undo') {

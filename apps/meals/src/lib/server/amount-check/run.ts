@@ -16,6 +16,7 @@ import { checkRecipe } from './find'
  */
 const ANSWERS = 'amount_answers'
 const FIXES = 'amount_fixes'
+const ANSWERS_AT_ONCE = 60
 
 const CHECK_FIELDS = [
   'title', 'familyId', 'createdBy', 'createdAt', 'ingredients', 'steps', 'structuredIngredients',
@@ -146,16 +147,21 @@ export async function checkWithWebPage(
 export async function saveAnswer(
   { db, familyId }: Context,
   keys: readonly string[],
-  choice: Choice,
+  /** Null takes the answer away. */
+  choice: Choice | null,
 ): Promise<Answer<{ saved: true }>> {
-  // Only the given answers are written, so two phones can go through the list at the same time.
-  await db.setDocument(
-    ANSWERS,
-    familyId,
-    { answers: Object.fromEntries(keys.map((key) => [key, choice])) },
-    true,
-    { fieldPaths: keys.map((key) => `answers.\`${key}\``) },
-  )
+  // Only the given answers are written, so two phones can go through the list at the same time. The
+  // names of the fields go into the address of the request, and that can't be too long.
+  for (let from = 0; from < keys.length; from += ANSWERS_AT_ONCE) {
+    const some = keys.slice(from, from + ANSWERS_AT_ONCE)
+    await db.setDocument(
+      ANSWERS,
+      familyId,
+      { answers: choice ? Object.fromEntries(some.map((key) => [key, choice])) : {} },
+      true,
+      { fieldPaths: some.map((key) => `answers.\`${key}\``) },
+    )
+  }
   return ok({ saved: true })
 }
 

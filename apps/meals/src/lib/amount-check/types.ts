@@ -14,6 +14,8 @@ export interface Finding {
   /** What it says after the number is put back. */
   was: string
   level: Level
+  /** Nothing proves it, but it is written the way a right amount would be. */
+  fits: boolean
   reasons: string[]
   /** Its web page could still settle it. */
   askWeb: boolean
@@ -29,6 +31,8 @@ export interface CheckedRecipe {
   right: number
   /** Could only have been 2⅔, 3¾ and the like, and nothing hints at it. Counted, not listed. */
   rare: number
+  /** Lines with a sign the check can't read. Somebody has to look at them. */
+  unread: string[]
   /** Added after the clean-up, so it never ran on this one. */
   isNewer: boolean
   sourceUrl?: string

@@ -15,6 +15,9 @@ test.describe('checking amounts that lost a number', () => {
     await expect(page.getByRole('heading', { name: 'These lost a number (3)' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'These probably did (2)' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Can’t tell (1)' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Probably right (1)' })).toBeVisible()
+    await page.getByRole('heading', { name: 'Look at these yourself (1)' }).click()
+    await expect(page.getByText('1⁄2 cups oat milk')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Nothing to put right yet' })).toBeDisabled()
 
     await page.getByRole('button', { name: 'Choose “Put right” for all 3' }).click()
@@ -38,6 +41,9 @@ test.describe('checking amounts that lost a number', () => {
     await page.getByRole('heading', { name: 'Put right already (2)' }).click()
     await page.getByRole('button', { name: 'Undo Lemon Chicken Soup' }).click()
     await expect(page.getByRole('heading', { name: 'Put right already (1)' })).toBeVisible()
+    // Undone means undone: it isn't still picked for the next time.
+    await expect(page.getByRole('group', { name: /kosher salt/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Nothing to put right yet' })).toBeDisabled()
   })
 
   test('says so when a recipe was changed in between, or could not be checked', async ({ page }) => {

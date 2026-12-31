@@ -49,9 +49,10 @@ describe('a lost first number', () => {
     expect(finding.level).toBe('likely')
   })
 
-  it('is likely from "1/2 pounds" alone, and right from "1/2 pound"', () => {
+  it('is likely from "1/2 pounds" alone, and probably right from "1/2 pound"', () => {
     expect(only({ lines: ['1 1/2 pounds beef', '1 cup rice'] })).toMatchObject({ level: 'likely' })
-    expect(check({ lines: ['1/2 pound beef', '1 cup rice'] })).toMatchObject({ findings: [], right: 1 })
+    const fits = check({ lines: ['1/2 pound beef', '1 cup rice'] })
+    expect(fits).toMatchObject({ findings: [{ level: 'unclear', fits: true }], right: 0 })
   })
 
   it('does not trust the plural in a recipe that writes everything that way', () => {
@@ -80,8 +81,8 @@ describe('a lost first number', () => {
   it('says it can’t tell when nothing shows it, and asks the web page', () => {
     const recipe: MadeUp = { lines: ['1 1/2 tsp salt'], extra: { sourceUrl: 'https://example.com/soup' } }
     expect(only(recipe)).toMatchObject({ level: 'unclear', reasons: [], askWeb: true })
-    expect(only(recipe, ['1 ½ tsp fine salt'])).toMatchObject({ level: 'sure', askWeb: false })
-    expect(check(recipe, ['½ tsp fine salt'])).toMatchObject({ findings: [], right: 1 })
+    expect(only(recipe, ['1 ½ tsp salt, divided'])).toMatchObject({ level: 'sure', askWeb: false })
+    expect(check(recipe, ['½ tsp salt'])).toMatchObject({ findings: [], right: 1 })
     expect(only(recipe, ['2 cups water'])).toMatchObject({ level: 'unclear', askWeb: false })
   })
 
@@ -113,6 +114,23 @@ describe('a lost first number', () => {
   })
 })
 
+describe('foods with nearly the same name', () => {
+  it('does not take brown sugar for sugar', () => {
+    const view = check({
+      lines: ['1/2 cup sugar', '1 1/2 cup brown sugar'],
+      shopping: [[1.5, 'cup', 'brown sugar']],
+    })
+    expect(view.findings).toMatchObject([
+      { food: 'sugar', level: 'unclear', reasons: [] },
+      { food: 'brown sugar', level: 'sure' },
+    ])
+  })
+
+  it('takes a looser name only as a hint', () => {
+    expect(only({ lines: ['1 1/2 lb beef chuck'], shopping: [[1.5, 'lb', 'chuck']] }).level).toBe('likely')
+  })
+})
+
 describe('a lost number of cans', () => {
   it('finds the count, and leaves a 1-inch piece alone', () => {
     expect(only({ lines: ['1 14-ounce can diced tomatoes'] })).toMatchObject({
@@ -128,6 +146,17 @@ describe('a lost number of cans', () => {
     ).toEqual([])
   })
 
+  it('leaves ordinary weights alone', () => {
+    const lines = ['3 pounds pork chops', '4 lb chicken thighs', '8 oz chicken breasts', '2 1/2 pounds beef']
+    expect(check({ lines }).findings).toEqual([])
+  })
+
+  it('finds other ways to write a size', () => {
+    for (const line of ['1 15oz can chickpeas', '1 14 1/2-ounce can tomatoes', '1 10 3/4-ounce can soup', '4 4 oz salmon fillets']) {
+      expect(only({ lines: [line] })).toMatchObject({ level: 'likely', was: line })
+    }
+  })
+
   it('is sure when the shopping details have the cans', () => {
     const finding = only({ lines: ['1 14-ounce can beans'], shopping: [[1, 'can', 'beans']] })
     expect(finding.level).toBe('sure')
@@ -141,6 +170,17 @@ describe('other amounts', () => {
       const view = check({ rows: [row], extra: { createdAt: '2026-11-01T00:00:00.000Z' } })
       expect(view.findings).toMatchObject([{ level: 'sure', now: '1 lb', was: '1½ lbs' }])
     }
+  })
+
+  it('does not turn a count and a size into one number', () => {
+    const row = (line: string) => ({ name: 'x', amount: line[0], quantity: Number(line[0]), original: line })
+    expect(check({ rows: [row('4 - 1/2 inch thick pork chops'), row('2 - 1/2 pound lobsters')] }).findings).toEqual([])
+    expect(only({ rows: [row('2-1/2 pound lobsters')] })).toMatchObject({ level: 'likely' })
+  })
+
+  it('names the lines it can’t read', () => {
+    const row = { name: '⁄2 cups flour', amount: '1', quantity: 1, original: '1⁄2 cups flour' }
+    expect(check({ rows: [row] })).toMatchObject({ findings: [], unread: ['1⁄2 cups flour'] })
   })
 
   it('finds a line that lost its first half', () => {

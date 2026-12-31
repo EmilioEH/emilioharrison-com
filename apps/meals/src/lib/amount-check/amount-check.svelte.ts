@@ -52,6 +52,7 @@ export function createAmountCheck(pauseMs = 1500) {
   let lastFixed = $state<Fix[]>([])
   let isSkipping = false
   let isStopped = false
+  const readFromWeb = new Set<string>()
 
   const recipes = $derived(Object.values(checked))
   const rows = $derived(
@@ -68,19 +69,10 @@ export function createAmountCheck(pauseMs = 1500) {
     newer: recipes.filter((recipe) => recipe.isNewer).length,
     right: recipes.reduce((sum, recipe) => sum + recipe.right, 0),
     rare: recipes.reduce((sum, recipe) => sum + recipe.rare, 0),
+    unread: recipes.flatMap(({ id, title, unread }) => unread.map((line) => ({ id, title, line }))),
   })
 
-  /** Takes in a newer check, and keeps what the recipe's web page has already settled. */
-  function take(recipe: CheckedRecipe) {
-    const known = new Map(checked[recipe.id]?.findings.map((finding) => [finding.key, finding]))
-    checked[recipe.id] = {
-      ...recipe,
-      findings: recipe.findings.map((finding) => {
-        const before = known.get(finding.key)
-        return finding.askWeb && before && !before.askWeb ? before : finding
-      }),
-    }
-  }
+  const take = (recipe: CheckedRecipe) => void (checked[recipe.id] = recipe)
 
   async function checkChunk(ids: string[]) {
     for (let attempt = 1; attempt <= TRIES && !isStopped; attempt++) {
@@ -105,15 +97,28 @@ export function createAmountCheck(pauseMs = 1500) {
     web = { done: 0, total: open.length, unread: 0 }
     await each(open, async ({ id }) => {
       if (isSkipping || isStopped) return
-      try {
-        const { recipe, isRead } = await call<{ recipe: CheckedRecipe; isRead: boolean }>({ action: 'web', id })
-        if (isRead) checked[id] = recipe
-        else web.unread++
-      } catch {
-        web.unread++
-      }
+      if (!(await askWebPage(id))) web.unread++
       web.done++
     })
+  }
+
+  async function askWebPage(id: string): Promise<boolean> {
+    try {
+      const { recipe, isRead } = await call<{ recipe: CheckedRecipe; isRead: boolean }>({ action: 'web', id })
+      if (isRead) {
+        take(recipe)
+        readFromWeb.add(id)
+      }
+      return isRead
+    } catch {
+      return false
+    }
+  }
+
+  /** After a recipe was changed. What its web page settled has to be read there again. */
+  async function checkAgain(id: string) {
+    await checkChunk([id])
+    if (readFromWeb.has(id)) await askWebPage(id)
   }
 
   async function load() {
@@ -143,14 +148,19 @@ export function createAmountCheck(pauseMs = 1500) {
     phase = 'ready'
   }
 
-  async function choose(keys: string[], choice: Choice) {
-    const before = { ...answers }
-    keys.forEach((key) => (answers[key] = choice))
+  /** Null takes the answers away. */
+  async function choose(keys: string[], choice: Choice | null) {
+    const before = keys.map((key) => [key, answers[key]] as const)
+    const set = (key: string, value: Choice | null | undefined) => {
+      if (value) answers[key] = value
+      else delete answers[key]
+    }
+    keys.forEach((key) => set(key, choice))
     error = null
     try {
       await call({ action: 'answer', keys, choice })
     } catch (err) {
-      answers = before
+      before.forEach(([key, value]) => set(key, value))
       error = message(err)
     }
   }
@@ -180,7 +190,7 @@ export function createAmountCheck(pauseMs = 1500) {
       } catch (err) {
         notes.push(`${title} was not changed. ${message(err)}`)
       }
-      await checkChunk([id])
+      await checkAgain(id)
       fixing.done++
     }
     fixing = null
@@ -193,7 +203,11 @@ export function createAmountCheck(pauseMs = 1500) {
       await call({ action: 'undo', id })
       fixes = fixes.filter((entry) => entry.id !== id)
       lastFixed = lastFixed.filter((entry) => entry.id !== id)
-      if (recipeId) await checkChunk([recipeId])
+      if (!recipeId) return
+      await checkAgain(recipeId)
+      // Otherwise the next "Change" would do it again.
+      const again = rows.filter((row) => row.recipeId === recipeId && row.choice === 'fix').map(({ key }) => key)
+      if (again.length > 0) await choose(again, null)
     } catch (err) {
       error = message(err)
     }

@@ -63,7 +63,8 @@ const HEDGES =
  *
  * These look like the start of a range ("1-2 cups"), and were read as one: the fraction was dropped
  * and 1½ pounds became 1 pound. A range never runs down to less than one, so a proper fraction
- * after the joiner always belongs to the number before it.
+ * after the joiner belongs to the number before it. One exception: "4 - 1/2 inch thick chops" and "2 -
+ * 1/2 pound lobsters" are a count and a size, so a hyphen with spaces only joins kitchen measures.
  */
 function readJoinedFraction(text: string): { value: number; rest: string } | null {
   const m = new RegExp(
@@ -73,7 +74,10 @@ function readJoinedFraction(text: string): { value: number; rest: string } | nul
   if (!m) return null
   const fraction = m[4] ? VULGAR[m[4]] : Number(m[2]) / Number(m[3])
   if (!(fraction > 0 && fraction < 1) || Number(m[1]) < 1) return null
-  return { value: Number(m[1]) + fraction, rest: text.slice(m[0].length) }
+  const rest = text.slice(m[0].length)
+  const isSpaced = /\s[-–—]|[-–—]\s/.test(m[0])
+  if (isSpaced && !/^\s*(?:cups?|c|tsps?|teaspoons?|tbsps?|tablespoons?)\b/i.test(rest)) return null
+  return { value: Number(m[1]) + fraction, rest }
 }
 
 /**
