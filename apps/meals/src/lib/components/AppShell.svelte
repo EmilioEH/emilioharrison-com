@@ -13,6 +13,7 @@
   const isRecipe = $derived(
     page.url.pathname.startsWith(`${base}/recipes/`) ||
       page.url.pathname === `${base}/ai-test` ||
+      page.url.pathname === `${base}/format-test` ||
       page.url.pathname === `${base}/amounts`,
   )
   const tabs = $derived(tabsFor(page.url.pathname))
