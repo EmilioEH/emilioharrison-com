@@ -53,7 +53,7 @@ for (const [size, [width, height]] of Object.entries(SIZES)) {
         await page.getByRole('heading', { name: 'Did these lose a number?' }).waitFor(); await shot('1-top')
         await page.getByRole('group', { name: /heavy cream/ }).getByRole('button', { name: 'Leave it' }).click()
         await page.getByRole('button', { name: /Creamy Corn Chowder, make/ }).click(); await page.getByRole('dialog').getByRole('img').waitFor(); await shot('2-photo')
-        await page.getByRole('button', { name: 'Bigger' }).click(); await shot('3-bigger')
+        await page.getByRole('button', { name: 'Bigger', exact: true }).click(); await shot('3-bigger')
         await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
         await page.getByRole('button', { name: /^Read 3 photos/ }).click()
         await page.getByText('All photos are read').waitFor(); await shot('4-read')
