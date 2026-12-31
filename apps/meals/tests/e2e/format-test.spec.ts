@@ -30,12 +30,14 @@ test('the format test runs on one tap and saves one file', async ({ page }) => {
 
   await expect(page.getByText('about 45 cents')).toBeVisible()
   expect(asked).toEqual([])
+  await page.screenshot({ path: `../../look-shots/test-start-${test.info().project.name}.png` })
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Start the test' }).click()
   await expect(page.getByText('Keep this page open.')).toBeVisible()
   expect((await download).suggestedFilename()).toBe('our-table-format-test.txt')
   await expect(page.getByText('The test is done.')).toBeVisible()
 
+  await page.screenshot({ path: `../../look-shots/test-done-${test.info().project.name}.png` })
   const again = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Save the file' }).click()
   await again
