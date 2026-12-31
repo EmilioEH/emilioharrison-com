@@ -5,23 +5,30 @@
   import CaptureDialog from '$lib/components/CaptureDialog.svelte'
   import DietNote from '$lib/components/DietNote.svelte'
   import FiltersDialog from '$lib/components/FiltersDialog.svelte'
-  import Icon from '$lib/components/Icon.svelte'
   import RecipeRow from '$lib/components/RecipeRow.svelte'
   import ScreenBar from '$lib/components/ScreenBar.svelte'
+  import SearchBox from '$lib/components/SearchBox.svelte'
   import WeekStrip from '$lib/components/WeekStrip.svelte'
   import { filterPicks } from '$lib/recipes/filter-picks.svelte'
   import { togglePlanned } from '$lib/recipes/plan-actions'
   import {
     countForMain,
-    describeNoMatch,
     filterId,
     filterLabel,
+    fitsFilters,
     hasPicks,
     isPicked,
     listFilters,
-    matchesPicks,
     quickRow,
   } from '$lib/recipes/recipe-filters'
+  import { recentSearches } from '$lib/recipes/search/recent.svelte'
+  import { buildSearchIndex, everything, searchRecipes } from '$lib/recipes/search/recipe-search'
+  import {
+    countLabel,
+    describeEmpty,
+    moreWithoutFilters,
+    searchNote,
+  } from '$lib/recipes/search/search-notes'
   import { weekLabel } from '$lib/recipes/week-label'
   import { householdStore } from '$lib/stores/household.svelte'
   import { recipeIndexStore } from '$lib/stores/recipe-index.svelte'
@@ -50,7 +57,16 @@
   )
   const isAvoided = (entry: RecipeIndexEntry) => (avoidedById.get(entry.id)?.length ?? 0) > 0
 
-  const shown = $derived(entries.filter((entry) => matchesPicks(entry, picks, isAvoided)))
+  // Only a search needs this, so opening the screen doesn't wait for it
+  const index = $derived(buildSearchIndex(entries))
+  const result = $derived(
+    picks.search.trim() ? searchRecipes(index, picks.search) : everything(entries),
+  )
+  const found = $derived(result.hits.map((hit) => hit.entry))
+  const shown = $derived(result.hits.filter((hit) => fitsFilters(hit.entry, picks, isAvoided)))
+  const empty = $derived(describeEmpty(picks, result, found.length))
+  const note = $derived(searchNote(picks.search, result))
+  const more = $derived(moreWithoutFilters(picks.search, found.length, shown.length))
   const available = $derived(listFilters(entries))
 
   // Picked filters move to the front when the screen opens or Filters closes. They don't move while
@@ -63,8 +79,19 @@
     frontPicks = filterPicks.current
   }
 
+  function clearFilters() {
+    filterPicks.clearFilters()
+    frontPicks = filterPicks.current
+  }
+
+  /** A search is worth keeping once she did something with what it found. */
+  function keepSearch() {
+    if (picks.search && found.length > 0) recentSearches.add(picks.search)
+  }
+
   async function togglePlan(recipeId: string) {
     planError = null
+    keepSearch()
     busy.add(recipeId)
     try {
       await togglePlanned(recipeId)
@@ -94,29 +121,13 @@
   {#if entries.length > 0}
     <section aria-label="Search and filters" class="border-b border-gold pt-3.5">
       <div class="flex gap-2 px-4 sm:px-6">
-        <div class="relative min-w-0 flex-1">
-          <label for="recipe-search" class="sr-only">Search recipes by name or ingredient</label>
-          <input
-            id="recipe-search"
-            type="search"
-            enterkeyhint="search"
-            autocomplete="off"
-            placeholder="Search recipes"
-            value={picks.search}
-            oninput={(event) => filterPicks.setSearch(event.currentTarget.value)}
-            class="field pr-11 [&::-webkit-search-cancel-button]:hidden"
-          />
-          {#if picks.search}
-            <button
-              type="button"
-              aria-label="Clear the search"
-              class="absolute right-0.5 top-0.5 inline-flex h-11 w-11 items-center justify-center rounded-xl text-heading focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-edge"
-              onclick={() => filterPicks.setSearch('')}
-            >
-              <Icon name="close" class="h-5 w-5" />
-            </button>
-          {/if}
-        </div>
+        <SearchBox
+          value={picks.search}
+          recent={recentSearches.list}
+          onsearch={filterPicks.setSearch}
+          onkeep={keepSearch}
+          onforget={recentSearches.clear}
+        />
         <button
           type="button"
           class="btn-second w-[112px] shrink-0 !rounded-[14px]"
@@ -141,7 +152,7 @@
             {filterLabel(filter)}
             {#if filter.kind === 'main'}
               <span class="ml-1.5 text-[15px] font-normal">
-                {countForMain(entries, picks, filter, isAvoided)}
+                {countForMain(found, picks, filter, isAvoided)}
               </span>
             {/if}
           </button>
@@ -173,24 +184,31 @@
       </div>
     {:else if shown.length === 0}
       <div class="pt-[18px]">
-        <ArtCard title="No recipes match" text={describeNoMatch(picks)}>
-          <button type="button" class="btn-main" onclick={clear}>
-            {picks.filters.length > 0 || picks.hideAvoided ? 'Clear filters' : 'Clear the search'}
-          </button>
+        <ArtCard title="No recipes match" text={empty.text}>
+          {#if empty.clear === 'filters'}
+            <button type="button" class="btn-main" onclick={clearFilters}>Clear filters</button>
+          {:else}
+            <button type="button" class="btn-main" onclick={() => filterPicks.setSearch('')}>
+              Clear the search
+            </button>
+          {/if}
         </ArtCard>
       </div>
     {:else}
       <div class="flex min-h-[44px] items-center justify-between">
         <p class="text-[16px] font-bold text-heading" role="status">
-          {shown.length} {shown.length === 1 ? 'recipe' : 'recipes'}
+          {countLabel(shown.length, result)}
         </p>
         {#if hasPicks(picks)}
           <button type="button" class="text-link" onclick={clear}>Clear</button>
         {/if}
       </div>
+      {#if note}
+        <p class="mb-1.5 max-w-prose text-[16px] leading-snug text-muted" role="status">{note}</p>
+      {/if}
       <DietNote class="mb-1" />
       <div class="gap-x-8 min-[680px]:grid min-[680px]:grid-cols-2">
-        {#each shown as entry (entry.id)}
+        {#each shown as { entry, why } (entry.id)}
           <RecipeRow
             {entry}
             {week}
@@ -198,10 +216,18 @@
             busy={busy.has(entry.id)}
             avoided={avoidedById.get(entry.id)}
             dietNotChecked={avoids.length > 0 && !canCheckDiet(entry.ingredientNames)}
+            {why}
             ontoggle={togglePlan}
+            onopen={keepSearch}
           />
         {/each}
       </div>
+      {#if more}
+        <p class="pt-3 text-[16px] leading-snug text-muted">
+          {more}
+          <button type="button" class="text-link" onclick={clearFilters}>Clear filters</button>
+        </p>
+      {/if}
     {/if}
   </div>
 </main>
@@ -214,6 +240,7 @@
 <FiltersDialog
   bind:open={filtersOpen}
   {entries}
+  {found}
   {isAvoided}
   avoidsFoods={avoids.length > 0}
   count={shown.length}

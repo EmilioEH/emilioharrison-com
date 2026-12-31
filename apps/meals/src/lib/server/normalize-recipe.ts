@@ -6,6 +6,7 @@ import {
   normalizeRecipeCore,
   recipeContentFingerprint,
   type CookingLayout,
+  type NormalizeRecipeInput,
   type RecipeDoc,
 } from '@emilio/culinary'
 import { buildLegacySourceText } from '$lib/recipes/recipe-view-model'
@@ -77,7 +78,7 @@ function clampServings(value: number | undefined): number | undefined {
   return Math.min(Math.round(value * 4) / 4, 500)
 }
 
-function clampCookingLayout(layout: CookingLayout): CookingLayout {
+export function clampCookingLayout(layout: CookingLayout): CookingLayout {
   const activeMinutes = clampMinutes(layout.activeMinutes)
   const totalMinutes = clampMinutes(layout.totalMinutes)
   const servings = clampServings(layout.servings)
@@ -138,6 +139,44 @@ function sanitizeSteps(raw: unknown): string[] {
     .filter(Boolean)
 }
 
+/**
+ * What the AI gets to read for a recipe. `sourceText` is the original to keep on the recipe;
+ * `input` is null when there is nothing written to format.
+ */
+export function buildFormattingInput(recipe: RecipeDoc): {
+  input: NormalizeRecipeInput | null
+  sourceText: string
+  hasExistingSourceText: boolean
+} {
+  const existingSourceText = typeof recipe.sourceText === 'string' ? recipe.sourceText.trim() : ''
+  const hasExistingSourceText = existingSourceText.length > 0
+  const ingredients = sanitizeIngredients(recipe.ingredients)
+  const steps = sanitizeSteps(recipe.steps)
+  const sourceText = hasExistingSourceText
+    ? existingSourceText.slice(0, MAX_SOURCE_TEXT_CHARS)
+    : buildLegacySourceText(recipe).trim().slice(0, MAX_SOURCE_TEXT_CHARS)
+
+  // Once a person has written their own version, the original text is out of date. Showing the AI
+  // both would make it guess which one is right.
+  const aiSourceText = isLayoutWrittenByPerson(recipe)
+    ? buildLegacySourceText(recipe).trim().slice(0, MAX_SOURCE_TEXT_CHARS)
+    : sourceText
+
+  const hasRecipeBody = hasExistingSourceText || ingredients.length > 0 || steps.length > 0
+  const input: NormalizeRecipeInput | null = hasRecipeBody
+    ? {
+        ...(recipe.title?.trim() ? { title: recipe.title.trim() } : {}),
+        ...(aiSourceText ? { sourceText: aiSourceText } : {}),
+        ...(ingredients.length > 0 ? { ingredients } : {}),
+        ...(steps.length > 0 ? { steps } : {}),
+        ...(typeof recipe.servings === 'number' && Number.isFinite(recipe.servings)
+          ? { servings: recipe.servings }
+          : {}),
+      }
+    : null
+  return { input, sourceText, hasExistingSourceText }
+}
+
 function isTimeoutError(err: unknown): boolean {
   if (err && typeof err === 'object' && 'name' in err && err.name === 'AbortError') {
     return true
@@ -167,7 +206,7 @@ function toUserErrorMessage(err: unknown): string {
   return `Could not format this recipe: ${clean}`
 }
 
-async function updateIndexEntryNonFatal(
+export async function updateIndexEntryNonFatal(
   db: FirebaseRestService,
   familyId: string,
   recipeId: string,
@@ -287,22 +326,8 @@ export async function normalizeRecipeForHousehold(params: {
     return { status: 202, body: { status: 'processing' } }
   }
 
-  const existingSourceText = typeof recipe.sourceText === 'string' ? recipe.sourceText.trim() : ''
-  const hasExistingSourceText = existingSourceText.length > 0
-  const ingredients = sanitizeIngredients(recipe.ingredients)
-  const steps = sanitizeSteps(recipe.steps)
-  const sourceText = hasExistingSourceText
-    ? existingSourceText.slice(0, MAX_SOURCE_TEXT_CHARS)
-    : buildLegacySourceText(recipe).trim().slice(0, MAX_SOURCE_TEXT_CHARS)
-
-  // Once a person has written their own version, the original text is out of date. Showing the AI
-  // both would make it guess which one is right.
-  const aiSourceText = isLayoutWrittenByPerson(recipe)
-    ? buildLegacySourceText(recipe).trim().slice(0, MAX_SOURCE_TEXT_CHARS)
-    : sourceText
-
-  const hasRecipeBody = hasExistingSourceText || ingredients.length > 0 || steps.length > 0
-  if (!hasRecipeBody) {
+  const { input, sourceText, hasExistingSourceText } = buildFormattingInput(recipe)
+  if (!input) {
     const message =
       'This recipe has no written ingredients or steps to format yet. Tap Edit to add them.'
     await db
@@ -368,15 +393,7 @@ export async function normalizeRecipeForHousehold(params: {
     const gemini = await (params.createGemini ?? createGeminiClient)(apiKey)
     const result = await (params.normalizeCore ?? normalizeRecipeCore)(
       gemini,
-      {
-        ...(recipe.title?.trim() ? { title: recipe.title.trim() } : {}),
-        ...(aiSourceText ? { sourceText: aiSourceText } : {}),
-        ...(ingredients.length > 0 ? { ingredients } : {}),
-        ...(steps.length > 0 ? { steps } : {}),
-        ...(typeof recipe.servings === 'number' && Number.isFinite(recipe.servings)
-          ? { servings: recipe.servings }
-          : {}),
-      },
+      input,
       { timeoutMs },
     )
 

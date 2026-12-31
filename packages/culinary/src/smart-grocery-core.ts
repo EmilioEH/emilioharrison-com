@@ -1,10 +1,11 @@
 import type { GoogleGenAI, Schema } from '@google/genai'
 import { DEFAULT_AISLE_ORDER, classifyAisle } from './aisles'
 import { addMissingIngredients } from './grocery-coverage'
+import { readGeminiCall, type GeminiCallOptions } from './gemini-call'
 import { usableGroceryItems } from './grocery-items'
 import { ingredientKey, singularize } from './ingredient-names'
 import { amountMeasure, parseIngredientLine } from './ingredient-parse'
-import { GEMINI_TEXT_MODEL } from './normalize-recipe-core'
+import { GEMINI_TEXT_SETTINGS } from './normalize-recipe-core'
 import { isPantryStapleItem } from './pantry-staples'
 import { roundQuantity } from './servings-scale'
 import { formatQuantity, normalizeUnit, unitLabel } from './units'
@@ -820,12 +821,13 @@ export function storeRowsToGroceryItems(
 async function runSingleAttempt(
   gemini: GoogleGenAI,
   promptText: string,
-  opts: { timeoutMs: number; externalSignal?: AbortSignal },
+  opts: { timeoutMs: number; externalSignal?: AbortSignal } & GeminiCallOptions,
 ): Promise<unknown[]> {
   const { signal, cleanup } = createTimeoutSignal(opts.timeoutMs, opts.externalSignal)
+  const { model, ...settings } = opts.settings ?? GEMINI_TEXT_SETTINGS
   try {
     const response = await gemini.models.generateContent({
-      model: GEMINI_TEXT_MODEL,
+      model,
       contents: [
         {
           role: 'user',
@@ -836,9 +838,10 @@ async function runSingleAttempt(
         responseMimeType: 'application/json',
         responseSchema: SMART_GROCERY_SCHEMA,
         abortSignal: signal,
-        thinkingConfig: { thinkingBudget: 0 },
+        ...settings,
       },
     })
+    opts.onCall?.(readGeminiCall(response))
 
     const rawText = typeof response.text === 'string' ? response.text.trim() : ''
     if (!rawText) {
@@ -878,7 +881,7 @@ export async function generateStoreGroceryList(
     planSignature: string
     timeoutMs: number
     externalSignal?: AbortSignal
-  },
+  } & GeminiCallOptions,
 ): Promise<GroceryItem[]> {
   const { promptText, hasIngredients } = formatMealsForPrompt(meals)
   if (!hasIngredients) return []
@@ -888,6 +891,8 @@ export async function generateStoreGroceryList(
     const rawIngredients = await runSingleAttempt(gemini, promptText, {
       timeoutMs: opts.timeoutMs,
       externalSignal: opts.externalSignal,
+      settings: opts.settings,
+      onCall: opts.onCall,
     })
     lastRows = tidyGeneratedStoreRows(rawIngredients)
     if (lastRows.length > 0) {

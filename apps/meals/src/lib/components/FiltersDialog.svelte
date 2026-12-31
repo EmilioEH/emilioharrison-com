@@ -16,6 +16,8 @@
   interface Props {
     open?: boolean
     entries: readonly RecipeIndexEntry[]
+    /** The recipes the search finds, before any filter. */
+    found: readonly RecipeIndexEntry[]
     isAvoided: (entry: RecipeIndexEntry) => boolean
     avoidsFoods: boolean
     /** How many recipes the picks show right now. */
@@ -23,7 +25,15 @@
     onclose?: () => void
   }
 
-  let { open = $bindable(false), entries, isAvoided, avoidsFoods, count, onclose }: Props = $props()
+  let {
+    open = $bindable(false),
+    entries,
+    found,
+    isAvoided,
+    avoidsFoods,
+    count,
+    onclose,
+  }: Props = $props()
 
   const SHOWN_AT_FIRST = 12
 
@@ -72,7 +82,7 @@
               {filterLabel(filter)}
               {#if filter.kind === 'main'}
                 <span class="ml-1.5 text-[15px] font-normal">
-                  {countForMain(entries, picks, filter, isAvoided)}
+                  {countForMain(found, picks, filter, isAvoided)}
                 </span>
               {/if}
             </button>

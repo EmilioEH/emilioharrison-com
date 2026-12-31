@@ -145,6 +145,34 @@ export function findAddedDetails(layout: CookingLayout, source: string): string[
   return [...new Set([...addedTimes, ...addedTemperatures].map(({ shown }) => shown))]
 }
 
+/**
+ * Times and temperatures the recipe's steps give that the formatted steps never mention. Pass only
+ * the steps: storage notes and headnotes are allowed to stay out of the format.
+ */
+export function findLostDetails(layout: CookingLayout, steps: string): string[] {
+  const written = plainNumbers(
+    [
+      layoutText(layout),
+      ...layout.stepPhases.flatMap((phase) => phase.steps.map((step) => step.techniqueNote ?? '')),
+    ].join('\n'),
+  )
+  const given = plainNumbers(steps)
+  const numbers = readTemperatures(written).flatMap((temperature) => temperature.values)
+  const times = readTimes(written).flatMap((time) => time.values)
+  const has = (known: number[], value: number, slack: number) =>
+    known.some((other) => Math.abs(other - value) <= slack)
+
+  const lostTimes = readTimes(given).filter(({ values }) => !values.every((v) => has(times, v, 1)))
+  // "400°F (200°C)" counts as kept when either one is there.
+  const lostTemperatures = readTemperatures(given).filter(
+    ({ values }) =>
+      !values.every(
+        (v) => has(numbers, v, 0.5) || has(numbers, (v - 32) / 1.8, 7) || has(numbers, v * 1.8 + 32, 13),
+      ),
+  )
+  return [...new Set([...lostTimes, ...lostTemperatures].map(({ shown }) => shown))]
+}
+
 const FILLER = new Set(
   (
     'this that these those with from into your them they will have been when then than the and for ' +
@@ -157,6 +185,14 @@ function stems(text: string): string[] {
     .filter((word) => !FILLER.has(word))
     .map((word) => word.replace(/(?:ing|edly|ed|ly|es|s|e)$/, ''))
     .filter((word) => word.length > 1)
+}
+
+/** How much of what `text` says is also in `source`, from 0 to 1. Null when it says too little. */
+export function sharedWords(text: string, source: string, minimumWords = 4): number | null {
+  const words = [...new Set(stems(text))]
+  if (words.length < minimumWords) return null
+  const known = new Set(stems(source))
+  return words.filter((word) => known.has(word)).length / words.length
 }
 
 /**
