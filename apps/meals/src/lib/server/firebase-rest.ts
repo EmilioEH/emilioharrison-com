@@ -236,6 +236,31 @@ export class FirebaseRestService {
     return { data: this.mapFirestoreDoc(doc) as T, updateTime: doc.updateTime ?? '' }
   }
 
+  /** Reads several documents at once, with their versions. Ones that don't exist are left out. */
+  async getDocumentsWithVersion<T = any>(
+    collection: string,
+    ids: readonly string[],
+    fieldPaths?: readonly string[],
+  ): Promise<Array<{ data: T; updateTime: string }>> {
+    if (ids.length === 0) return []
+    const token = await this.getAccessToken()
+    const root = `projects/${this.projectId}/databases/(default)/documents`
+    const res = await this.fetchImpl(`https://firestore.googleapis.com/v1/${root}:batchGet`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        documents: ids.map((id) => `${root}/${collection}/${id}`),
+        ...(fieldPaths ? { mask: { fieldPaths } } : {}),
+      }),
+    })
+    if (!res.ok) throw new Error(`Firestore BATCH GET failed: ${await res.text()}`)
+
+    const rows = (await res.json()) as Array<{ found?: any }>
+    return rows
+      .filter((row) => row.found)
+      .map(({ found }) => ({ data: this.mapFirestoreDoc(found) as T, updateTime: found.updateTime ?? '' }))
+  }
+
   async setDocument(
     collection: string,
     id: string,
@@ -292,12 +317,15 @@ export class FirebaseRestService {
    * Updates the given fields only when the document is still the version that
    * `getDocumentWithVersion` returned, and throws `FirestoreVersionConflictError` when somebody
    * saved in between. `null` removes a field.
+   *
+   * `alsoSave` documents are written in the same go: either everything is saved or nothing is.
    */
   async updateDocumentIfUnchanged(
     collection: string,
     id: string,
     data: Record<string, unknown>,
     updateTime: string,
+    alsoSave: ReadonlyArray<{ collection: string; id: string; data: Record<string, unknown> }> = [],
   ): Promise<void> {
     const token = await this.getAccessToken()
     const root = `projects/${this.projectId}/databases/(default)/documents`
@@ -316,6 +344,12 @@ export class FirebaseRestService {
             updateMask: { fieldPaths: Object.keys(data) },
             currentDocument: { updateTime },
           },
+          ...alsoSave.map((other) => ({
+            update: {
+              name: `${root}/${other.collection}/${other.id}`,
+              fields: this.toFirestoreFields(other.data),
+            },
+          })),
         ],
       }),
     })
