@@ -1,5 +1,11 @@
-import { Type as SchemaType, type GoogleGenAI, type Schema } from '@google/genai'
-import { GEMINI_TEXT_MODEL, createTimeoutSignal } from './normalize-recipe-core'
+import { MediaResolution, Type as SchemaType, type GoogleGenAI, type Schema } from '@google/genai'
+import { createTimeoutSignal } from './normalize-recipe-core'
+
+/**
+ * Reads photos only; formatting and the shopping list have their own setting, `GEMINI_TEXT_MODEL`.
+ * This model takes no temperature or thinking budget, and by default thinks as little as it can.
+ */
+export const GEMINI_PHOTO_MODEL = 'gemini-3.5-flash-lite'
 
 /** One photographed page, as inline bytes. */
 export interface RecipePhoto {
@@ -72,7 +78,7 @@ export async function readRecipePhotosCore(
   const { signal, cleanup } = createTimeoutSignal(opts.timeoutMs, opts.externalSignal)
   try {
     const response = await gemini.models.generateContent({
-      model: GEMINI_TEXT_MODEL,
+      model: GEMINI_PHOTO_MODEL,
       contents: [
         {
           role: 'user',
@@ -86,8 +92,8 @@ export async function readRecipePhotosCore(
         responseMimeType: 'application/json',
         responseSchema: PHOTOS_SCHEMA,
         abortSignal: signal,
-        temperature: 0,
-        thinkingConfig: { thinkingBudget: 0 },
+        // Small print needs every detail the AI can get.
+        mediaResolution: MediaResolution.MEDIA_RESOLUTION_HIGH,
       },
     })
     return readAnswer(response.text ?? '', photos.length)
