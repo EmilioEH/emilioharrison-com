@@ -17,6 +17,10 @@ export interface Finding {
   /** Nothing proves it, but it is written the way a right amount would be. */
   fits: boolean
   reasons: string[]
+  /** The line as it is saved. */
+  line: string
+  /** The steps that name it, each with its number. */
+  steps: string[]
   /** Its web page could still settle it. */
   askWeb: boolean
 }

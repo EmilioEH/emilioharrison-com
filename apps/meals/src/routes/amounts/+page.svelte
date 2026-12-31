@@ -6,6 +6,7 @@
   import type { Level } from '$lib/amount-check/types'
   import { inCents } from '$lib/amount-check/reading-cost'
   import AmountCard from '$lib/components/amount-check/AmountCard.svelte'
+  import PhotoDownload from '$lib/components/amount-check/PhotoDownload.svelte'
   import PhotoViewer from '$lib/components/amount-check/PhotoViewer.svelte'
   import Dialog from '$lib/components/Dialog.svelte'
   import TopBar from '$lib/components/TopBar.svelte'
@@ -153,6 +154,10 @@
       <p class="mt-2 text-[16px] leading-snug text-muted">
         {count(check.web.unread, 'web page')} could not be read, so nothing from there is used.
       </p>
+    {/if}
+
+    {#if check.rows.length > 0}
+      <PhotoDownload rows={check.rows} fixes={check.fixes} unread={check.counts.unread} />
     {/if}
 
     {#if check.reading || check.toRead.amounts > 0 || check.spentUsd > 0}

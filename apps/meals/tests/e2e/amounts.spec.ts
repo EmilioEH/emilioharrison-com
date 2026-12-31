@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import { expect } from '@playwright/test'
 import { mockAmounts } from '../amounts/mock-api'
 import { MEALS_BASE, authenticateTestMember, test } from './helpers'
@@ -76,6 +77,41 @@ test.describe('checking amounts that lost a number', () => {
       page.getByRole('group', { name: /heavy cream/ }).getByRole('button', { name: 'Leave it' }),
     ).toHaveAttribute('aria-pressed', 'true')
     expect(requests.filter(({ action }) => action === 'fix')).toEqual([])
+  })
+
+  test('downloads the photos and a list as one file, and makes big photos smaller', async ({ page }) => {
+    const { requests } = await mockAmounts(page)
+    await authenticateTestMember(page.context())
+    await page.goto(`${MEALS_BASE}/amounts`)
+    // A photo as a phone takes it, drawn here: big, and full of detail.
+    const big = Buffer.from(
+      await page.evaluate(async () => {
+        const canvas = document.createElement('canvas')
+        canvas.width = 3000
+        canvas.height = 4000
+        const context = canvas.getContext('2d')!
+        for (let i = 0; i < 40_000; i++) {
+          context.fillStyle = `hsl(${(i * 137) % 360} 60% 50%)`
+          context.fillRect((i * 7919) % 3000, (i * 104_729) % 4000, 24, 24)
+        }
+        return canvas.toDataURL('image/jpeg', 0.95).split(',')[1]
+      }),
+      'base64',
+    )
+    expect(big.length).toBeGreaterThan(1024 * 1024)
+    await page.route('**/made-up-page.jpg*', (route) => route.fulfill({ contentType: 'image/jpeg', body: big }))
+
+    const saving = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Download the photos' }).click()
+    const download = await saving
+    expect(download.suggestedFilename()).toBe('our-table-photos.zip')
+    await expect(page.getByText('It’s in Downloads on your phone.')).toBeVisible()
+    const zip = fs.readFileSync(await download.path())
+    for (const name of ['list.txt', '01 Blueberry Hand Pies - page 2.jpg', '02 Creamy Corn Chowder.jpg']) {
+      expect(zip.includes(name)).toBe(true)
+    }
+    expect(zip.length).toBeLessThan(big.length * 3)
+    expect(requests.filter(({ action }) => !['check', 'web'].includes(String(action)))).toEqual([])
   })
 
   test('says so when a recipe was changed in between, or could not be checked', async ({ page }) => {
