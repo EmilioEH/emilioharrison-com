@@ -142,6 +142,15 @@ it('leaves the list alone when nothing is typed', () => {
   expect(titles('!')).toEqual(MADE_UP_LIBRARY.map((entry) => entry.title))
 })
 
+it('copes with odd words and very long text', () => {
+  for (const word of ['constructor', 'toString', '__proto__', '½', '12345', '🍝', 'a']) search(word)
+  expect(search('constructor').hits).toEqual([])
+  const started = performance.now()
+  search('unfindable wordings '.repeat(2000))
+  search('unfindable, '.repeat(2000))
+  expect(performance.now() - started).toBeLessThan(1000)
+})
+
 it('copes with recipes that are missing parts', () => {
   const bare = {
     ...MADE_UP_LIBRARY[0],

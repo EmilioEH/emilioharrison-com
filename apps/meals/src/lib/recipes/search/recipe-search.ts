@@ -542,10 +542,13 @@ function mark(part: Part, places: readonly Hit[]): WhyPart[] {
 
 // ---- Search ----
 
+/** Enough for any real search. A whole pasted page isn't one. */
+const MOST_WORDS = 12
+
 function wordsOf(text: string): Word[] {
   const words = splitWords(text)
   const telling = words.filter((word) => !asking.has(word.text))
-  return telling.length > 0 ? telling : words
+  return (telling.length > 0 ? telling : words).slice(0, MOST_WORDS)
 }
 
 const inName = (index: SearchIndex, hit: Hit) =>
@@ -565,6 +568,7 @@ export function searchRecipes(index: SearchIndex, text: string): SearchResult {
     .split(/[,;\n]/)
     .map(wordsOf)
     .filter((words) => words.length > 0)
+    .slice(0, MOST_WORDS)
   const empty = { close: false, missing: [], corrections: [], foods: 0 }
   if (typed.length === 0) return everything(index.entries)
   const groups = typed.map((words) =>

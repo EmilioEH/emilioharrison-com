@@ -35,6 +35,7 @@ function singular(word: string): string {
 /** "Shredd" from "shredded" becomes "shred", but "grill" and "stuff" keep both letters. */
 const undouble = (word: string) => word.replace(/([bcdgkmnprt])\1$/, '$1')
 
+const special = new Map(Object.entries(SPECIAL_FORMS))
 const cache = new Map<string, string>()
 
 /**
@@ -48,9 +49,9 @@ export function baseForm(word: string): string {
 }
 
 function findBase(word: string): string {
-  if (SPECIAL_FORMS[word]) return SPECIAL_FORMS[word]
   let form = singular(word)
-  if (SPECIAL_FORMS[form]) return SPECIAL_FORMS[form]
+  const known = special.get(word) ?? special.get(form)
+  if (known) return known
   if (/..ied$/.test(form)) form = `${form.slice(0, -3)}y`
   else if (/[aeiouy].*[^e]ed$/.test(form) && form.length > 4) form = undouble(form.slice(0, -2))
   else if (/[aeiouy].*ing$/.test(form) && form.length > 5) form = undouble(form.slice(0, -3))
