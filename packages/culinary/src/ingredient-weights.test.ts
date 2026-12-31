@@ -150,3 +150,15 @@ it('gramsForIngredient still wants a volume', () => {
   expect(gramsForIngredient('flour', 1, 'lb')).toBeNull()
   expect(gramsForIngredient('onion', 1, 'piece')).toBeNull()
 })
+
+describe('rough amounts and choices', () => {
+  it.each([
+    ['water', '~2 cups', 'about 475 g'],
+    ['water', 'about 2 cups', 'about 475 g'],
+    ['water', 'approx. 2 cups', 'about 475 g'],
+    ['chicken, beef, or vegetable broth', '~5 cups', 'about 1245 g'],
+    ['chicken, beef or vegetable broth', '1 cup', '250 g'],
+    ['onions', '~2', 'about 220 g'],
+    ['flour, sugar, or cocoa powder', '1 cup', undefined],
+  ])('%s, %s', (name, amount, weight) => expect(weightText(name, amount)).toBe(weight))
+})

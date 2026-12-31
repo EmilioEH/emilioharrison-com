@@ -12,7 +12,9 @@ import {
   type FormatProblem,
   type FormatStep,
 } from './cooking-format'
-import { PRINTED_NUMBER, tidyAmount } from './format-text'
+import { isNoteStep, withoutKeeping } from './cooking-format-notes'
+import { splitPackedSteps } from './cooking-format-split'
+import { PRINTED_NUMBER, tidyAmount, tidyTime } from './format-text'
 import { parseIngredientLine } from './ingredient-parse'
 import { plainNumbers, readTimes } from './recipe-fidelity'
 import { normalizeUnit } from './units'
@@ -117,7 +119,12 @@ function fillPlusMore(parts: readonly FormatPart[], phases: readonly FormatPhase
   for (const item of itemsOf(parts)) {
     if (!item.isPlusMore || !item.amount) continue
     const [, ...later] = cookingUses(item, allSteps(phases)).filter(({ use }) => use.amount === item.amount)
-    for (const { use } of later) {
+    for (const { step, use } of later) {
+      // The step already says how much: "cover with hot water", "to just below the basket".
+      if (/\bwater$/i.test(item.name)) {
+        step.uses = step.uses.filter((other) => other !== use)
+        continue
+      }
       use.amount = /\b(?:salt|pepper|sauce|juice|seasoning)$/.test(item.name) ? 'to taste' : 'as needed'
       delete use.weight
     }
@@ -164,7 +171,10 @@ function addForgottenLines(parts: readonly FormatPart[], phases: readonly Format
     const text = [step.action, step.detail].filter(Boolean).join('. ')
     const goesIn = [...text.matchAll(GOES_IN)].map(([, what]) => what).join('. ')
     for (const item of items) {
-      const isMeasured = ['volume', 'imprecise'].includes(normalizeUnit(itemMeasure(item).unit ?? '').family ?? '')
+      const { quantity, unit } = itemMeasure(item)
+      // The same cup can't go in twice. An amount code can't read may be one, so it isn't repeated either.
+      const isMeasured =
+        ['volume', 'imprecise'].includes(normalizeUnit(unit ?? '').family ?? '') || (quantity === undefined && item.amount !== '') || /\bwater$/i.test(item.name)
       if (!before.has(item.id) || isMeasured || step.uses.some((use) => use.id === item.id || use.name === item.name)) continue
       if (!goesIn || !names(goesIn, item)) continue
       const isSplit = cookingUses(item, allSteps(phases)).some(({ use }) => use.amount !== item.amount)
@@ -196,6 +206,37 @@ const RAW =
   /\b(?:bacon|pancetta|sausages?|chorizo|chicken|turkey|duck|beef|pork|lamb|veal|steaks?|shrimp|prawns?|scallops?|salmon|halibut|cod|tilapia|fish)\b/i
 const NOT_RAW =
   /\b(?:cooked|smoked|cured|canned|rotisserie|deli|leftover|crisp|fried|roasted|broth|stock|bouillon|sauce|fat|grease|bits|gravy|seasoning|rub|base|roe)\b/i
+const isRawMeat = ({ name, state = '', note = '' }: FormatItem) =>
+  // "Excess fat trimmed" is still raw.
+  RAW.test(name) && !NOT_RAW.test(`${name} ${`${state} ${note}`.replace(/\b(?:excess )?fat\b/gi, '')}`)
+
+/** Long enough that it comes out as something else: a braise, not a sear. */
+const COOKED_MINUTES = 20
+
+/** "2 lb pork shoulder" is in the braise. After that it is "the pork", and weighs something else. */
+function dropCookedAmounts(parts: readonly FormatPart[], phases: readonly FormatPhase[]): void {
+  const steps = allSteps(phases)
+  for (const item of itemsOf(parts)) {
+    if (!isRawMeat(item)) continue
+    const cooked = steps.findIndex(
+      (step) =>
+        step.uses.some((use) => use.id === item.id) &&
+        minutesIn(step) >= COOKED_MINUTES &&
+        HEAT.test(step.action.replace(NO_HEAT, '')),
+    )
+    if (cooked < 0) continue
+    const food = RAW.exec(item.name)![0].toLowerCase()
+    for (const step of steps.slice(cooked + 1)) {
+      const text = `${step.action}. ${step.detail ?? ''}`
+      step.uses = step.uses.flatMap((use) => {
+        if (use.id !== item.id || use.amount !== item.amount) return [use]
+        if (new RegExp(`\\b${food}\\b`, 'i').test(step.action)) return []
+        return [{ name: new RegExp(`\\b${food} filling\\b`, 'i').exec(text)?.[0].toLowerCase() ?? food, amount: '' }]
+      })
+    }
+  }
+}
+
 const HEAT =
   /\b(?:bak|roast|simmer|cook|fry|fri|grill|boil|sear|broil|brais|steam|brown|saut|poach|crisp|render|toast|stew|heat)/i
 /** "Baking soda", "brown sugar" and "off the heat" cook nothing. */
@@ -206,9 +247,8 @@ const NO_HEAT =
 function findUncooked(parts: readonly FormatPart[], phases: readonly FormatPhase[]): string[] {
   const steps = allSteps(phases)
   return itemsOf(parts).flatMap((item) => {
-    const about = [item.name, item.state, item.note].filter(Boolean).join(' ')
     const first = cookingUses(item, steps)[0]
-    if (!first || item.madeIn || !RAW.test(item.name) || NOT_RAW.test(about)) return []
+    if (!first || item.madeIn || !isRawMeat(item)) return []
     const isCooked = steps
       .slice(first.index)
       .some((step) => HEAT.test(`${step.action}. ${step.detail ?? ''} ${step.ownWords ?? ''}`.replace(NO_HEAT, '')))
@@ -220,10 +260,10 @@ function findUncooked(parts: readonly FormatPart[], phases: readonly FormatPhase
 
 const DAY = 24 * 60
 const longest = (text = '') =>
-  readTimes(plainNumbers(text)).reduce((sum, { values }) => sum + Math.max(...values), 0) / 60
+  readTimes(tidyTime(plainNumbers(text))).reduce((sum, { values }) => sum + Math.max(...values), 0) / 60
 /** The minutes a step says it takes. */
 export const minutesIn = (step: FormatStep): number =>
-  longest(step.time) || longest(step.detail) || longest(step.ownWords)
+  longest(step.time) || longest(withoutKeeping(step.detail)) || longest(withoutKeeping(step.ownWords))
 
 /** Work without a printed time still takes a moment. */
 const HANDS_ON = { step: 3, prepLine: 2 }
@@ -248,6 +288,14 @@ export function workOutMinutes(phases: readonly FormatPhase[]): number | undefin
   return total >= DAY ? Math.max(1, Math.floor(total / size)) * size : Math.ceil(total / size) * size
 }
 
+/** The least the steps can take by the recipe's own times, one after the other. */
+export function leastMinutes(phases: readonly FormatPhase[]): number {
+  return phases
+    .filter((phase) => !phase.during)
+    .flatMap((phase) => phase.steps.filter((step) => !step.when))
+    .reduce((sum, step) => sum + readTimes(tidyTime(plainNumbers(step.time ?? ''))).reduce((all, { values }) => all + Math.min(...values), 0) / 60, 0)
+}
+
 export interface Finished {
   phases: FormatPhase[]
   gaps: string[]
@@ -262,15 +310,21 @@ export function finishSteps(
 ): Finished {
   let own = phases.map((phase) => ({
     ...phase,
-    steps: phase.steps.map((step) => ({ ...step, uses: step.uses.map((use) => ({ ...use })) })),
+    steps: phase.steps.filter((step) => !isNoteStep(step)).map((step) => ({ ...step, uses: step.uses.map((use) => ({ ...use })) })),
   }))
   const gaps = useOwnWords(own, parts, problems, sourceSteps)
   own = dropRepeatedPrep(parts, own)
   own = addMissingPrep(parts, own)
   fillPlusMore(parts, own)
+  dropCookedAmounts(parts, own)
   listPrep(parts, own)
   addForgottenLines(parts, own)
   const aboutMinutes = workOutMinutes(own)
+  own = splitPackedSteps(own)
+  for (const step of allSteps(own)) {
+    // "Spread the masa" already says it. A line only helps when it adds an amount.
+    step.uses = step.uses.filter((use) => use.id || use.amount || use.prep || !names(step.action, use))
+  }
   return {
     phases: own,
     gaps: [...findUncooked(parts, own), ...gaps],

@@ -340,9 +340,9 @@
         <button type="button" class="text-link" onclick={() => (originalOpen = true)}>
           Original recipe
         </button>
-        {#if !view.isCookingFormat && !isFormatting && !formatFailed}
+        {#if (!view.isCookingFormat || view.hasBetterFormat) && !isFormatting && !formatFailed}
           <button type="button" class="text-link" onclick={formatRecipe}>
-            {view.isNormalized ? 'Try the new format' : 'Format this recipe'}
+            {view.hasBetterFormat ? 'Update the format' : view.isNormalized ? 'Try the new format' : 'Format this recipe'}
           </button>
         {/if}
       </div>
@@ -541,6 +541,17 @@
             {/each}
           </ol>
         {/each}
+
+        {#if view.notes.length > 0}
+          <section aria-labelledby="notes-heading">
+            <h3 id="notes-heading" class="part-heading">Notes</h3>
+            {#each view.notes as { label, text } (label + text)}
+              <p class="break-words border-b border-gold py-3 text-[17px] leading-[1.42]">
+                {#if label}<strong class="text-heading">{label}</strong>{/if}{text}
+              </p>
+            {/each}
+          </section>
+        {/if}
 
         <div class="mt-3 flex flex-wrap items-center gap-x-5">
           <button type="button" class="text-link" onclick={() => (originalOpen = true)}>

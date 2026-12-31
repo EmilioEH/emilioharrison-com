@@ -16,3 +16,14 @@ To add a food:
 Names are matched whole. There is no typo or part-name matching here, because a loose match would print a wrong weight.
 
 Kosher salt means Diamond Crystal, the brand the family buys, unless a recipe names Morton.
+
+## The cooking format
+
+`src/cooking-format-core.ts` asks the AI twice: first to sort the ingredients, then to order the steps. Code does the rest, so the same rules hold for every recipe:
+
+1. `cooking-format-notes.ts` takes notes on making ahead, storing and reheating out before the AI reads the steps. They are saved word for word.
+2. `cooking-format.ts` checks each answer against the recipe. A wrong one goes back once.
+3. `cooking-format-finish.ts` puts the recipe's own words where the second answer is still wrong, and works out the total time. It does that before any step is split, so splitting never makes a recipe longer.
+4. `cooking-format-split.ts` takes a step apart when it still holds three jobs or more.
+
+Raise `FORMAT_VERSION` in `cooking-format-layout.ts` when a change is worth another run. The page then offers "Update the format" on older ones, but never by itself.

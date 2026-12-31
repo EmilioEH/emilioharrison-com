@@ -65,8 +65,22 @@ function lookUp(name: string): FoodWeight | undefined {
   return [full, plain, without(plain)].map((text) => BY_NAME.get(text)).find(Boolean)
 }
 
+/** "chicken, beef, or vegetable broth" has one weight when all three weigh about the same, and null when they don't. */
+function findSameWeight(text: string): FoodWeight | null | undefined {
+  const [, listed, last] = /^([^,]+(?:,[^,]+)+?),?\s+or\s+([^,]+)$/i.exec(text) ?? []
+  if (!listed) return undefined
+  const noun = last.trim().split(' ').at(-1)!
+  const foods = [...listed.split(','), last].map((one) => lookUp(`${one.trim()} ${noun}`) ?? lookUp(one.trim()))
+  // "onion, chopped or sliced" is no list of foods.
+  if (!foods.every((food) => food !== undefined)) return undefined
+  const cups = foods.map((food) => food.cup ?? NaN)
+  return Math.max(...cups) <= Math.min(...cups) * 1.15 ? foods[0] : null
+}
+
 /** "kale or spinach" is weighed as kale, and "tomato or marinara sauce" as tomato sauce. */
 export function findFoodWeight(name: string | null | undefined): FoodWeight | undefined {
+  const same = findSameWeight(String(name ?? '').replace(/\([^)]*\)/g, ' ').trim())
+  if (same !== undefined) return same ?? undefined
   const text = String(name ?? '')
     .replace(/\([^)]*\)/g, ' ')
     .split(/,|\s(?:such as|like|from|plus|with|for|preferably)\s/i)[0]
@@ -172,16 +186,21 @@ const RANGE = new RegExp(`^(${NUMBER})\\s*(?:to|or|-|–)\\s*(${NUMBER})(?!\\s*-
 /** "½ plus ⅛ teaspoon" and "1 cup plus 2 tablespoons": a number with no unit has the next one's. */
 const PLUS = new RegExp(`^(${NUMBER})(.*?)\\s+(?:plus|and|\\+)\\s+(${NUMBER})(.*)$`, 'i')
 
+/** "~2 cups" and "about 2 cups" weigh about as much as 2 cups. */
+const ROUGHLY = /^(?:[~≈]|(?:about|approx\.?|approximately|around|roughly)(?=\s))\s*/i
+
 /**
  * The weight to show beside an amount. Small spoons count too: the family wants a weight on every
  * line. A counted food gets an average, so it says "about". Amounts already in grams get nothing.
  */
-export function weightText(name: string, amount: string, state?: string): string | undefined {
+export function weightText(name: string, printed: string, state?: string): string | undefined {
+  const amount = printed.trim().replace(ROUGHLY, '')
+  const isRough = amount !== printed.trim()
   if (/\d\s*(?:g|kg|grams?|kilos?|kilograms?)\b/i.test(amount.replace(/\([^)]*\)/g, ''))) return undefined
   const say = (all: Array<Weighed | undefined>) => {
     if (!all.every((one) => one !== undefined)) return undefined
     const [low, high] = all.map(({ grams }) => roundGrams(grams))
-    const about = all[0].isAverage ? 'about ' : ''
+    const about = isRough || all[0].isAverage ? 'about ' : ''
     return about + (high && high !== low ? low.replace(/ g$/, ` to ${high}`) : low)
   }
   const plus = PLUS.exec(amount)

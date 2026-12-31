@@ -30,6 +30,12 @@ test('a recipe in the cooking format: at a glance, for more people, crossed off 
   await expect(steps.getByRole('heading', { name: /While the beef braises/ })).toContainText('2½ hours')
   await expect(steps).toContainText('In the recipe’s own words')
 
+  // Making ahead is no step, and it counts for no time
+  const notes = steps.getByRole('region', { name: 'Notes' })
+  await expect(notes.locator('strong')).toHaveText('Make ahead:')
+  await expect(notes).toContainText('up to 2 days ahead')
+  await expect(notes.getByRole('button')).toHaveCount(0)
+
   // Nothing sticks out on a phone
   const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
   expect(fits).toBe(true)
@@ -56,4 +62,5 @@ test('a recipe in the cooking format: at a glance, for more people, crossed off 
   await expect(brown.locator('b')).toHaveText('10 min a batch')
   await expect(brown).toContainText('3 tbsp')
   await expect(facts).toContainText('3 h 15')
+  await expect(notes).toContainText('up to 2 days ahead')
 })

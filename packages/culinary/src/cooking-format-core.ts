@@ -10,6 +10,7 @@ import {
   type FormatProblem,
 } from './cooking-format'
 import { finishSteps, repairIngredients } from './cooking-format-finish'
+import { splitNotes } from './cooking-format-notes'
 import { readGeminiCall, type GeminiCallOptions } from './gemini-call'
 import { createTimeoutSignal, GEMINI_FORMAT_SETTINGS, type NormalizeRecipeInput } from './normalize-recipe-core'
 
@@ -26,7 +27,7 @@ const many = (items: Schema): Schema => ({ type: SchemaType.ARRAY, items })
 const shape = (properties: Record<string, Schema>, required: string[]): Schema => ({
   type: SchemaType.OBJECT,
   properties,
-  required,
+  ...(required.length > 0 ? { required } : {}),
   propertyOrdering: Object.keys(properties),
 })
 
@@ -69,7 +70,7 @@ const STEPS_SCHEMA = shape(
                 from: many({ type: SchemaType.INTEGER }),
                 when: text,
                 action: text,
-                uses: many(shape({ id: text, amount: text }, ['id'])),
+                uses: many(shape({ id: text, made: text, amount: text }, [])),
                 time: text,
                 detail: text,
               },
@@ -81,6 +82,7 @@ const STEPS_SCHEMA = shape(
       ),
     ),
     tools: many(text),
+    unclear: many(text),
   },
   ['phases', 'tools'],
 )
@@ -137,14 +139,16 @@ export function stepsPrompt(
     '',
     'Each step:',
     '- `from`: the numbers of the recipe\'s own steps it comes from. Every step of the recipe has to be covered. Leave it empty for prep that comes from the ingredient list.',
+    '- One job to a step. When a step of the recipe holds several jobs, make a step of each: "Dry a husk", "Spread the masa", "Spoon on the pork", "Fold it closed", not one step called "Assemble". Likewise "Set up the steamer", "Stand the tamales in it", "Steam the tamales", "Cool the tamales". Each has the same number in `from`.',
     '- `action`: one short command of 2 to 7 words that names the food: "Brown the pork", "Preheat the oven to 350°F". Put an oven temperature here. No other amounts.',
-    '- `uses`: the ids of the ingredients that go in, or are prepared, at this step. The page adds their names and amounts, so never write those in `action` or `detail`. Something made in an earlier step, such as a spice mix, has no id: name it in `action`, and put how much in `detail`. Give `amount` only when a part of it goes in now. An ingredient that goes in twice needs an `amount` both times, and together they are never more than its own amount.',
+    '- `uses`: the ids of the ingredients that go in, or are prepared, at this step. The page adds their names and amounts, so never write those in `action` or `detail`. Something made in an earlier step has no id. Name it in `action`, or give its short name as `made`: {"made":"masa"}, {"made":"red sauce"}, {"made":"pork filling"}, and put how much in `detail`. Once food is cooked, mixed or shredded, use that name and don\'t list the raw ingredients again. Give `amount` only when a part of it goes in now. An ingredient that goes in twice needs an `amount` both times, and together they are never more than its own amount. Water for boiling, soaking or steaming is not the measured water of a sauce: leave its id out and say it in `detail`, as the recipe does ("to just below the basket").',
     '- `time`: how long it takes, only when the recipe says: "10 min", "30 to 35 min", "2½ hours". Always put it here, also when `detail` says it. When sizes take different times, give the whole range and explain in `detail`. Never how long something keeps.',
     '- `when`: only when it is done during a wait: "While the chiles steep", "Halfway through".',
-    '- `detail`: the rest in one to three short, plain sentences: where, what heat, how to tell it is done, and any warning or tip about cooking it that the recipe gives. Don\'t repeat `action` or `time`.',
-    '- Leave out notes on storing, freezing, reheating and other versions.',
+    '- `detail`: the rest of that one job in one or two short, plain sentences: where, what heat, how to tell it is done, and any warning or tip about cooking it that the recipe gives. Don\'t repeat `action` or `time`.',
+    '- Leave out notes on making ahead, storing, freezing, reheating, other batches and where the recipe comes from.',
     '',
-    '- `tools`: the pans and tools the recipe names, and any it plainly needs, by their plain names.',
+    '- `tools`: the pans and tools the recipe names, and any it plainly needs, by their plain names in lower case. Leave out what only the reheating needs.',
+    '- `unclear`: only when two of the recipe\'s own directions contradict each other: one plain sentence that starts with "The recipe" and says what both say. Don\'t choose between them, and keep the recipe\'s words in the step. Usually this is empty.',
     ...(input.title ? ['', `Title: ${input.title}`] : []),
     '',
     'Ingredients:',
@@ -173,6 +177,7 @@ const SAYS: Record<FormatProblem['kind'], (text: string) => string> = {
   'detail-added': (t) => `The recipe never says ${t}`,
   'detail-lost': (t) => `You left out ${t}`,
   'prep-late': (t) => `This has to be done before it is used, in a step that lists it: ${t}`,
+  'step-packed': (t) => `This step holds several jobs. Make a short step of each: ${t}`,
   'prep-twice': (t) => `An earlier step already does this. Leave it out: ${t}`,
 }
 
@@ -242,8 +247,8 @@ export async function formatForCooking(
   const { model, ...settings } = opts.settings ?? GEMINI_FORMAT_SETTINGS
   const { hasOwnSteps, ...input } = withLists(recipe)
   const startedAt = Date.now()
-  const numbered = numberedSteps(input)
-  const source = [input.title, input.sourceText, ...ingredientLines(input), ...numbered].filter(Boolean).join('\n')
+  const { steps: numbered, notes } = splitNotes(numberedSteps(input), input.sourceText)
+  const source = [input.title, input.sourceText, ...ingredientLines(input), ...numbered, ...notes].filter(Boolean).join('\n')
   let asks = 0
 
   const ask = async (contents: Content[], responseSchema: Schema): Promise<string> => {
@@ -329,7 +334,8 @@ export async function formatForCooking(
         parts,
         tools: ordered.value.tools,
         phases,
-        gaps: [...(sorted.value.isIncomplete ? ['This recipe looks cut off. Check the original.'] : []), ...gaps],
+        ...(notes.length > 0 ? { notes } : {}),
+        gaps: [...(sorted.value.isIncomplete ? ['This recipe looks cut off. Check the original.'] : []), ...ordered.value.unclear, ...gaps],
         ...(aboutMinutes ? { aboutMinutes } : {}),
       },
       first: [...sorted.first, ...ordered.first],

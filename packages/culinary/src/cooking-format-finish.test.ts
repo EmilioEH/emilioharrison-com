@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { allSteps, checkSteps, readIngredients, readSteps } from './cooking-format'
 import { finishSteps, repairIngredients, workOutMinutes } from './cooking-format-finish'
-import { aboutRecipe, isCookingFormat, stepSentence, toCookingLayout } from './cooking-format-layout'
+import { aboutRecipe, FORMAT_VERSION, isCookingFormat, stepSentence, toCookingLayout } from './cooking-format-layout'
 
 /** Made-up recipes with the mistakes Gemini Helium made in the family's test. */
 
@@ -152,7 +152,7 @@ describe('saving it', () => {
     expect(isCookingFormat(layout)).toBe(true)
     expect(layout).toMatchObject({ servings: 35, totalMinutes: 200, equipment: ['steamer'], allergens: ['Pork'] })
     expect(Object.keys(layout).sort()).toEqual(['allergens', 'equipment', 'ingredientGroups', 'servings', 'stepPhases', 'tags', 'totalMinutes'])
-    expect(aboutRecipe(layout)).toEqual({ makesOf: 'tamales', isTotalWorkedOut: true })
+    expect(aboutRecipe(layout)).toEqual({ makesOf: 'tamales', isTotalWorkedOut: true, version: FORMAT_VERSION })
     const [pork, masa] = layout.ingredientGroups[0].items
     expect(pork).toMatchObject({ quantity: 4, unit: 'lb', prep: 'cut up', aisle: 'Meat & Seafood' })
     expect(pork.weight).toBeUndefined()

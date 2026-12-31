@@ -89,11 +89,20 @@ export function scaleAmount(text: string, factor: number): string {
   })
 }
 
+/** "Make-Ahead, Freezing & Notes": a line where most words have a capital says nothing about names. */
+function isHeading(line: string): boolean {
+  const words = line.match(/\p{L}[\p{L}'’]*/gu) ?? []
+  const capitals = words.filter((word) => /^\p{Lu}/u.test(word)).length
+  return !/^\W*\d/.test(line) && !/[.!?]\s*$/.test(line) && words.length > 1 && words.length <= 12 && capitals / words.length > 0.6
+}
+
 /** Words the recipe itself always writes with a capital, such as Parmesan, Dijon and Old Bay. */
 export function readNames(source: string): Map<string, string> {
   const seen = new Map<string, { capital: string | null; plain: boolean }>()
+  // "Make-Ahead, Freezing: cook it" opens with a heading of its own.
+  const text = source.split('\n').flatMap((line) => line.split(/(?<=:)\s/)).filter((line) => !isHeading(line)).join('\n')
   // Only words in the middle of a sentence tell: a title or a first word has a capital anyway.
-  for (const [, word] of source.matchAll(/(?<=[a-z\d½⅓⅔¼¾⅛),] )(\p{L}[\p{L}'’]+)/gu)) {
+  for (const [, word] of text.matchAll(/(?<=[a-z\d½⅓⅔¼¾⅛),] )(\p{L}[\p{L}'’]+)/gu)) {
     const key = word.toLowerCase()
     const entry = seen.get(key) ?? { capital: null, plain: false }
     if (/^\p{Lu}\p{Ll}/u.test(word)) entry.capital = word
@@ -118,4 +127,47 @@ export function tidyHeading(text: string, names: ReadonlyMap<string, string>): s
   const plain = text.replace(/:$/, '').replace(/^for the\s+/i, '').trim()
   const lower = withNames(plain.toLowerCase(), names)
   return lower.replace(/^\p{L}/u, (letter) => letter.toUpperCase())
+}
+
+const TOOL_NAMES = new Set(['dutch', 'instant', 'bundt', 'kitchenaid', 'microplane', 'silpat', 'crock-pot', 'pyrex'])
+
+/** Tools as part of a sentence: "fine-mesh strainer", but "Dutch oven". */
+export const tidyTool = (tool: string): string =>
+  TOOL_NAMES.has(tool.split(' ')[0].toLowerCase())
+    ? tool.replace(/^\p{Ll}/u, (letter) => letter.toUpperCase())
+    : tool.replace(/^\p{Lu}(?=\p{Ll})/u, (letter) => letter.toLowerCase())
+
+const ONE_TIME = `(?:${PRINTED_NUMBER}\\s*(?:hours?|hrs?|h)\\b(?:\\s*(?:and\\s+)?${PRINTED_NUMBER}\\s*(?:minutes?|mins?|m)\\b)?|${PRINTED_NUMBER}\\s*(?:minutes?|mins?)\\b)`
+const TIME_RANGE = new RegExp(
+  `(${ONE_TIME}|${PRINTED_NUMBER})\\s*(?:to|-|–|—)\\s*(${ONE_TIME})`,
+  'gi',
+)
+const isWholeQuarters = (minutes: number) => minutes % 15 === 0
+
+function minutesOfTime(text: string, unitOf = text): number {
+  const read = (unit: string) => {
+    const found = new RegExp(`(${PRINTED_NUMBER})\\s*(?:${unit})\\b`, 'i').exec(text)
+    return found ? readNumber(found[1].replace(/\s/g, '')) : 0
+  }
+  const minutes = read('hours?|hrs?|h') * 60 + read('minutes?|mins?|m')
+  return minutes || readNumber(text.trim().replace(/\s/g, '')) * (/h/i.test(unitOf) ? 60 : 1)
+}
+
+/** One way to write how long: "90 min to 2 hr 30 min" is "1½ to 2½ hours", "10–15 min" is "10 to 15 min". */
+export function tidyTime(text: string): string {
+  const hours = (minutes: number) => formatQuantity(minutes / 60)
+  return tidyFractions(text)
+    .replace(TIME_RANGE, (all, from: string, to: string) => {
+      const [low, high] = [minutesOfTime(from, to), minutesOfTime(to)]
+      if (!(low > 0 && high > low)) return all
+      if (high >= 90 && low >= 30 && isWholeQuarters(low) && isWholeQuarters(high)) return `${hours(low)} to ${hours(high)} hours`
+      return high < 120 ? `${formatQuantity(low)} to ${formatQuantity(high)} min` : all
+    })
+    .replace(new RegExp(ONE_TIME, 'gi'), (all, at: number, whole: string) => {
+      // Part of a range that is already right: "1½ to 2½ hours".
+      if (/(?:to|-|–)\s*$/i.test(whole.slice(0, at))) return all
+      const minutes = minutesOfTime(all)
+      if (/h/i.test(all)) return isWholeQuarters(minutes) ? `${hours(minutes)} ${minutes > 60 ? 'hours' : 'hour'}` : all
+      return `${formatQuantity(minutes)} min`
+    })
 }
