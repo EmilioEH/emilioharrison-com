@@ -1,1 +1,0 @@
-import{W as n}from"./CKFV5KNc.js";import{b as e}from"./DFHmnj90.js";const l=n({open:!1}),r=[{icon:"recipes",label:"Recipes",href:`${e}/`},{icon:"plan",label:"Plan",href:`${e}/plan`},{icon:"shop",label:"Shop",href:`${e}/shop`}];function i(o,s){return o===`${e}/`?s===e||s===o:s===o||s.startsWith(`${o}/`)}const a=o=>r.map(s=>({...s,open:i(s.href,o)}));export{l as s,a as t};

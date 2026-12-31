@@ -28,4 +28,4 @@ jobs:
           git config user.name "Claude"; git config user.email "noreply@anthropic.com"
           git add -f look-shots
           git commit --no-verify -q -m "[CF-Pages-Skip] Temporary ${{ matrix.id }} results [skip ci]"
-          for i in 1 2 3 4; do git pull -q --rebase -X theirs && git push -q && break; sleep 5; done
+          for i in 1 2 3 4; do git pull -q --rebase --autostash -X theirs && git push -q && break; sleep 5; done
