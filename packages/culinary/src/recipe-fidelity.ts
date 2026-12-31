@@ -87,7 +87,7 @@ interface Found {
   values: number[]
 }
 
-function readTimes(text: string): Found[] {
+export function readTimes(text: string): Found[] {
   const found: Found[] = []
   const rest = text.replace(HOUR_AND_MINUTES, (shown, hours: string, minutes: string) => {
     found.push({ shown: shown.trim(), values: [toNumber(hours) * 3600 + toNumber(minutes) * 60] })
