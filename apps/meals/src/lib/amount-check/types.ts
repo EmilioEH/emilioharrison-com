@@ -2,7 +2,7 @@
 
 /** How sure the check is that a number is missing. */
 export type Level = 'sure' | 'likely' | 'unclear'
-/** What a person decided about one amount. */
+/** What a person decided about one amount. `unsure` is only in answers from the first version of the page. */
 export type Choice = 'fix' | 'leave' | 'unsure'
 
 export interface Finding {
@@ -17,6 +17,8 @@ export interface Finding {
   /** Nothing proves it, but it is written the way a right amount would be. */
   fits: boolean
   reasons: string[]
+  /** The reason that makes it clear that the number was lost. Without one it is only a hunch. */
+  proof?: string
   /** Its web page could still settle it. */
   askWeb: boolean
 }
@@ -56,8 +58,11 @@ export interface PhotoReading {
 export interface ReadResult {
   readings: Record<string, PhotoReading>
   spentUsd: number
-  /** `failed`: worth another try. `limit`: the money for reading is used up. `changed`: check again first. */
-  status: 'read' | 'failed' | 'limit' | 'changed'
+  /**
+   * `busy`: being read already, so ask again soon. `failed`: worth another try. `limit`: the money for
+   * reading is used up. `changed`: check again first.
+   */
+  status: 'read' | 'busy' | 'failed' | 'limit' | 'changed'
 }
 
 export interface FixedAmount {

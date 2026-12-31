@@ -136,6 +136,15 @@ function judge(evidence: readonly Evidence[]): Level | 'right' | 'fits' {
   return count('now', false) ? 'fits' : 'unclear'
 }
 
+/** What makes it clear enough to suggest the correction, or nothing when it is only a hunch. */
+function proofOf(evidence: readonly Evidence[], level: Level): string | undefined {
+  if (level === 'unclear') return undefined
+  const lost = evidence.filter(({ says }) => says === 'was')
+  const printed = lost.find(({ from, isProof }) => from === 'web' && isProof)
+  const step = lost.find(({ from }) => from === 'step')
+  return (printed ?? step ?? (level === 'sure' ? lost.find(({ isProof }) => isProof) : undefined))?.text
+}
+
 function shortHash(text: string): string {
   let hash = 0x811c9dc5
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193)
@@ -206,6 +215,7 @@ export function checkRecipe(recipe: SavedRecipe, version: string, webLines?: rea
     if (suspect.kind === 'size' && !entries.some(({ says }) => says === 'was')) return
     if (suspect.missing > 1 && (entries.length === 0 || judged === 'fits')) return void view.rare++
     const level = judged === 'fits' ? 'unclear' : judged
+    const proof = proofOf(entries, level)
     const finding: Finding = {
       key,
       recipeId: recipe.id,
@@ -215,6 +225,7 @@ export function checkRecipe(recipe: SavedRecipe, version: string, webLines?: rea
       level,
       fits: judged === 'fits',
       reasons: entries.map(({ text }) => text),
+      ...(proof ? { proof } : {}),
       askWeb: level !== 'sure' && Boolean(sourceUrl) && !webLines,
     }
     view.findings.push(finding)

@@ -79,7 +79,7 @@ export async function readRecipePhotos(
     current.busy[recipe.id] = now().toISOString()
     return 'mine' as const
   })
-  if (claim === 'busy') return failed(store.spentUsd)
+  if (claim === 'busy') return { status: 'busy', readings: known, spentUsd: store.spentUsd }
   if (claim === 'limit') return { status: 'limit', readings: known, spentUsd: store.spentUsd }
 
   if (claim !== 'mine') {

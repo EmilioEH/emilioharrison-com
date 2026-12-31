@@ -1,5 +1,6 @@
 import { SvelteSet } from 'svelte/reactivity'
 import { base } from '$app/paths'
+import { photoText } from './list-text'
 import { expectedCost } from './reading-cost'
 import {
   CHECK_AT_ONCE,
@@ -16,6 +17,7 @@ import {
 const URL = `${base}/api/amounts`
 const AT_ONCE = 3
 const TRIES = 3
+const BUSY_TRIES = 35
 
 const message = (err: unknown) =>
   err instanceof Error && err.message ? err.message : 'That did not work. Please try again.'
@@ -46,21 +48,24 @@ export interface Row extends Finding {
   choice?: Choice
   /** What the photos of its page say, once they were read. */
   photo?: PhotoReading
-  /** The answer that was given isn't what the photo shows. */
-  isAgainstPhoto: boolean
+  /** Why it belongs on the list of amounts to fix. Everything else needs no answer. */
+  why?: string
+  isPicked: boolean
   /** Neither a photo of its page nor a web page that can be read. */
   hasNoSource: boolean
 }
 
-const isAgainst = (choice?: Choice, photo?: PhotoReading) =>
-  (choice === 'leave' && (photo?.says === 'was' || photo?.says === 'other')) ||
-  (choice === 'fix' && (photo?.says === 'now' || photo?.says === 'other'))
+/** The printed page has the last word. Without it, the recipe itself has to show the mistake. */
+function whyToFix(finding: Finding, photo?: PhotoReading): string | undefined {
+  if (photo?.says === 'was') return photoText(photo)
+  return photo?.says === 'now' || photo?.says === 'other' ? undefined : finding.proof
+}
 
 /**
  * The check as this phone sees it. The server looks through the recipes a few at a time, so one slow
  * answer never holds up or hides the rest.
  */
-export function createAmountCheck(pauseMs = 1500) {
+export function createAmountCheck(pauseMs = 1500, busyMs = 5000) {
   let phase = $state<'opening' | 'checking' | 'web' | 'ready' | 'failed'>('opening')
   let error = $state<string | null>(null)
   let titles = $state<Overview['recipes']>([])
@@ -72,6 +77,7 @@ export function createAmountCheck(pauseMs = 1500) {
   let fixing = $state<{ done: number; total: number } | null>(null)
   let notes = $state<string[]>([])
   let lastFixed = $state<Fix[]>([])
+  let undoing = $state<{ done: number; total: number } | null>(null)
   let isSkipping = false
   let isStopped = false
   const readFromWeb = new SvelteSet<string>()
@@ -93,7 +99,9 @@ export function createAmountCheck(pauseMs = 1500) {
             recipe,
             choice,
             photo,
-            isAgainstPhoto: isAgainst(choice, photo),
+            why: whyToFix(finding, photo) ?? (choice === 'fix' ? 'You added this one yourself.' : undefined),
+            // Somebody who said "Leave it" has to change that answer themselves.
+            isPicked: choice === 'fix' || (whyToFix(finding, photo) !== undefined && choice !== 'leave'),
             hasNoSource: recipe.photos.length === 0 && (!recipe.sourceUrl || closedWebPages.has(recipe.id)),
           }
         }),
@@ -230,11 +238,16 @@ export function createAmountCheck(pauseMs = 1500) {
     await each(queue, async ({ id, keys }) => {
       if (isStopped || readingProblem === 'limit') return
       try {
-        const result = await call<ReadResult>({ action: 'read', id, keys })
+        let result = await call<ReadResult>({ action: 'read', id, keys })
+        // Another phone, or this one before it was closed, is reading it: wait for that answer.
+        for (let i = 0; result.status === 'busy' && i < BUSY_TRIES && !isStopped; i++) {
+          await new Promise((resolve) => setTimeout(resolve, busyMs))
+          result = await call<ReadResult>({ action: 'read', id, keys })
+        }
         Object.assign(readings, result.readings)
         spentUsd = Math.max(spentUsd, result.spentUsd)
         if (result.status === 'limit') readingProblem = 'limit'
-        else if (result.status === 'failed') readingProblem ??= 'failed'
+        else if (result.status === 'failed' || result.status === 'busy') readingProblem ??= 'failed'
         else if (result.status === 'changed') await checkAgain(id)
       } catch {
         readingProblem ??= 'failed'
@@ -244,12 +257,12 @@ export function createAmountCheck(pauseMs = 1500) {
     reading = null
   }
 
-  /** Corrects the chosen amounts, one recipe after the other. */
+  /** Corrects the picked amounts, one recipe after the other. What is done stays done if it stops halfway. */
   async function fix() {
     const chosen = recipes
       .map(({ id }) => ({
         id,
-        keys: rows.filter((row) => row.recipeId === id && row.choice === 'fix').map(({ key }) => key),
+        keys: rows.filter((row) => row.recipeId === id && row.isPicked).map(({ key }) => key),
       }))
       .filter(({ keys }) => keys.length > 0)
     fixing = { done: 0, total: chosen.length }
@@ -264,10 +277,10 @@ export function createAmountCheck(pauseMs = 1500) {
           lastFixed.push(result.fix)
           fixes = [result.fix, ...fixes]
         } else {
-          notes.push(`${title} was changed since the check, so nothing was written there. It has been checked again.`)
+          notes.push(`${title} was changed in the meantime, so nothing was fixed there. It has been checked again.`)
         }
       } catch (err) {
-        notes.push(`${title} was not changed. ${message(err)}`)
+        notes.push(`${title} was not fixed. ${message(err)}`)
       }
       await checkAgain(id)
       fixing.done++
@@ -275,21 +288,33 @@ export function createAmountCheck(pauseMs = 1500) {
     fixing = null
   }
 
-  async function undo(id: string) {
+  async function undoOne({ id, recipeId }: Fix) {
+    const before = new Set(rows.map(({ key }) => key))
+    await call({ action: 'undo', id })
+    fixes = fixes.filter((entry) => entry.id !== id)
+    lastFixed = lastFixed.filter((entry) => entry.id !== id)
+    await checkAgain(recipeId)
+    // Undone means undone: they are back on the list, but not picked.
+    const back = rows.filter((row) => row.recipeId === recipeId && !before.has(row.key)).map(({ key }) => key)
+    if (back.length > 0) await choose(back, 'leave')
+  }
+
+  /** The newest first, because a recipe can have been corrected twice. */
+  async function undo(some: readonly Fix[]) {
+    if (undoing) return
     error = null
-    const recipeId = fixes.find((entry) => entry.id === id)?.recipeId
-    try {
-      await call({ action: 'undo', id })
-      fixes = fixes.filter((entry) => entry.id !== id)
-      lastFixed = lastFixed.filter((entry) => entry.id !== id)
-      if (!recipeId) return
-      await checkAgain(recipeId)
-      // Otherwise the next "Change" would do it again.
-      const again = rows.filter((row) => row.recipeId === recipeId && row.choice === 'fix').map(({ key }) => key)
-      if (again.length > 0) await choose(again, null)
-    } catch (err) {
-      error = message(err)
+    undoing = { done: 0, total: some.length }
+    const failed: string[] = []
+    for (const fix of [...some].sort((a, b) => b.fixedAt.localeCompare(a.fixedAt))) {
+      try {
+        await undoOne(fix)
+      } catch (err) {
+        failed.push(message(err))
+      }
+      undoing.done++
     }
+    undoing = null
+    if (failed.length > 0) error = [...new Set(failed)].join(' ')
   }
 
   return {
@@ -305,6 +330,7 @@ export function createAmountCheck(pauseMs = 1500) {
     get web() { return web },
     get fixing() { return fixing },
     get toRead() { return toRead },
+    get undoing() { return undoing },
     get reading() { return reading },
     get readingProblem() { return readingProblem },
     get spentUsd() { return spentUsd },

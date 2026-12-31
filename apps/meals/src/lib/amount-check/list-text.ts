@@ -1,16 +1,5 @@
 import type { Row } from './amount-check.svelte'
-import type { Choice, Fix, Level, PhotoReading } from './types'
-
-export const LEVEL_WORDS: Record<Level, string> = {
-  sure: 'Lost their number',
-  likely: 'Probably lost it',
-  unclear: 'Can’t tell',
-}
-export const CHOICES = [
-  { value: 'fix', label: 'Put right' },
-  { value: 'leave', label: 'Leave it' },
-  { value: 'unsure', label: 'Not sure' },
-] as const satisfies ReadonlyArray<{ value: Choice; label: string }>
+import type { Fix, PhotoReading } from './types'
 
 const quoted = (lines: readonly string[]) => lines.map((line) => `“${line}”`).join(' and ')
 
@@ -30,17 +19,27 @@ export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocale
 
 /** The list as plain text, to paste into a chat. */
 export function listAsText(rows: readonly Row[], fixes: readonly Fix[], summary: string): string {
-  const levels: Level[] = ['sure', 'likely', 'unclear']
-  const parts = levels.map((level) => {
-    const lines = rows
-      .filter((row) => row.level === level)
-      .map((row) => {
-        const choice = CHOICES.find(({ value }) => value === row.choice)?.label ?? 'no answer'
-        return [`- ${row.recipe.title}: ${row.food}: ${row.now} -> ${row.was} [${choice}]`, ...row.reasons.map((r) => `    ${r}`), ...(row.photo ? [`    ${photoText(row.photo)}`] : []), ...(row.hasNoSource ? ['    No photo or web page to look at.'] : [])].join('\n')
-      })
-    return [`${LEVEL_WORDS[level]} (${lines.length})`, ...lines].join('\n')
-  })
+  const toFix = rows.filter((row) => row.why)
+  const right = rows.filter((row) => !row.why && row.photo?.says === 'now')
+  const open = rows.filter((row) => !toFix.includes(row) && !right.includes(row))
+  const part = (title: string, some: readonly Row[]) =>
+    [
+      `${title} (${some.length})`,
+      ...some.map((row) =>
+        [
+          `- ${row.recipe.title}: ${row.food}: ${row.now} -> ${row.was}${row.choice === 'leave' ? ' [Leave it]' : ''}`,
+          ...[...row.reasons, ...(row.photo ? [photoText(row.photo)] : [])].map((reason) => `    ${reason}`),
+          ...(row.hasNoSource ? ['    No photo or web page to look at.'] : []),
+        ].join('\n'),
+      ),
+    ].join('\n')
   const fixed = fixes.flatMap(({ title, items }) => items.map(({ food, now, was }) => `- ${title}: ${food}: ${now} -> ${was}`))
-  parts.push([`Put right already (${fixed.length})`, ...fixed].join('\n'))
-  return ['Our Table, amounts that may have lost a number', summary, ...parts].join('\n\n')
+  return [
+    'Our Table, amounts that may have lost a number',
+    summary,
+    part('To fix', toFix),
+    part('Not sure', open),
+    part('Right on the photo', right),
+    [`Fixed already (${fixed.length})`, ...fixed].join('\n'),
+  ].join('\n\n')
 }
