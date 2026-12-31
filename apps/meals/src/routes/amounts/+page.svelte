@@ -197,7 +197,7 @@
           <h2 class="inline text-[24px] font-semibold leading-tight">Look at these yourself ({check.counts.unread.length})</h2>
         </summary>
         <p class="mb-3 text-[16px] leading-snug text-muted">
-          These fractions are written with a sign the app read wrong. Change them with Edit on the recipe.
+          The app counts these as 1, because of how the fraction is written. Change them with Edit on the recipe.
         </p>
         <ul class="border-t border-gold">
           {#each check.counts.unread as { id, title, line }, i (i)}
