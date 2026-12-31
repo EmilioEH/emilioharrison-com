@@ -240,16 +240,20 @@
 {/snippet}
 
 {#snippet formatFields(step: FormatStepInput, number: number)}
-  <div class="grid grid-cols-[minmax(0,1fr)_96px] gap-2">
-    <input
-      type="text"
-      bind:value={step.action}
-      aria-label="Step {number}"
-      placeholder="Brown the beef"
-      class="field text-[18px] font-bold"
-    />
-    <input type="text" bind:value={step.time} aria-label="How long, step {number}" placeholder="10 min" class="field !px-2.5" />
-  </div>
+  <textarea
+    bind:value={step.action}
+    rows="1"
+    aria-label="Step {number}"
+    placeholder="Brown the beef"
+    class="field text-[18px] font-bold [field-sizing:content]"
+  ></textarea>
+  <input
+    type="text"
+    bind:value={step.time}
+    aria-label="How long, step {number}"
+    placeholder="How long, like 10 min"
+    class="field"
+  />
   {#if step.when !== undefined}
     <input type="text" bind:value={step.when} aria-label="When, step {number}" placeholder="While it simmers" class="field" />
   {/if}
