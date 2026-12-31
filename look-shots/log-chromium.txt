@@ -1,4 +1,4 @@
-[WebServer] [33m8:14:34 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] [33m8:17:00 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
 [WebServer] https://svelte.dev/e/const_tag_deprecated[39m
 [WebServer] 46: 
 [WebServer] 47: {#if constructors[1]}
@@ -6,7 +6,7 @@
 [WebServer]                                           ^
 [WebServer] 49:               <!-- svelte-ignore binding_property_non_reactive -->
 [WebServer] 50:               <Pyramid_0 bind:this={components[0]} data={data_0} {form} params={page.params}>
-[WebServer] [33m8:14:34 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] [33m8:17:00 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
 [WebServer] https://svelte.dev/e/const_tag_deprecated[39m
 [WebServer] 54: 
 [WebServer] 55: {:else}
@@ -17,7 +17,7 @@
 [WebServer] Browserslist: browsers data (caniuse-lite) is 12 months old. Please run:
 [WebServer]   npx update-browserslist-db@latest
 [WebServer]   Why you should do it regularly: https://github.com/browserslist/update-db#readme
-[WebServer] [33m8:14:42 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] [33m8:17:07 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:48:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
 [WebServer] https://svelte.dev/e/const_tag_deprecated[39m
 [WebServer] 46: 
 [WebServer] 47: {#if constructors[1]}
@@ -25,7 +25,7 @@
 [WebServer]                                           ^
 [WebServer] 49:               <!-- svelte-ignore binding_property_non_reactive -->
 [WebServer] 50:               <Pyramid_0 bind:this={components[0]} data={data_0} {form} params={page.params}>
-[WebServer] [33m8:14:42 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
+[WebServer] [33m8:17:07 PM [vite-plugin-svelte] .svelte-kit/generated/root.svelte:56:1 `{@const ...}` is deprecated in runes mode. Use declaration tags with `$derived` instead. You can auto-migrate with `npx sv migrate const`
 [WebServer] https://svelte.dev/e/const_tag_deprecated[39m
 [WebServer] 54: 
 [WebServer] 55: {:else}
@@ -46,35 +46,35 @@
 
 Running 30 tests using 1 worker
 
-  ✓   1 [desktop-chromium] › tests/e2e/add-from-file.spec.ts:21:3 › adding a recipe from a PDF › reads it, lets her look it over, and keeps the original (1.2s)
-  ✓   2 [desktop-chromium] › tests/e2e/add-from-file.spec.ts:43:3 › adding a recipe from a PDF › says what is wrong with a scan, and takes another PDF after it (1.4s)
-  ✓   3 [desktop-chromium] › tests/e2e/add-from-file.spec.ts:56:3 › adding a recipe from photos › reads two pages, says where to look, and keeps the photos (1.2s)
-  ✓   4 [desktop-chromium] › tests/e2e/add-from-file.spec.ts:98:3 › adding a recipe from photos › says when a photo is too blurry and keeps it, so nothing has to be picked again (853ms)
-  ✓   5 [desktop-chromium] › tests/e2e/ai-test.spec.ts:6:3 › the blind AI test › nothing runs before Start, names stay hidden, and the results come at the end (2.4s)
-  ✓   6 [desktop-chromium] › tests/e2e/ai-test.spec.ts:66:3 › the blind AI test › fits the screen without scrolling sideways (348ms)
-  ✓   7 [desktop-chromium] › tests/e2e/amounts.spec.ts:7:3 › checking amounts that lost a number › changes nothing before the last button, then only what was picked, and can undo it (1.2s)
-  ✓   8 [desktop-chromium] › tests/e2e/amounts.spec.ts:50:3 › checking amounts that lost a number › shows the photo of the page, and has it read only after a press (838ms)
+  ✓   1 [desktop-chromium] › tests/e2e/add-from-file.spec.ts:21:3 › adding a recipe from a PDF › reads it, lets her look it over, and keeps the original (1.1s)
+  ✓   2 [desktop-chromium] › tests/e2e/add-from-file.spec.ts:43:3 › adding a recipe from a PDF › says what is wrong with a scan, and takes another PDF after it (1.1s)
+  ✓   3 [desktop-chromium] › tests/e2e/add-from-file.spec.ts:56:3 › adding a recipe from photos › reads two pages, says where to look, and keeps the photos (1.1s)
+  ✓   4 [desktop-chromium] › tests/e2e/add-from-file.spec.ts:98:3 › adding a recipe from photos › says when a photo is too blurry and keeps it, so nothing has to be picked again (837ms)
+  ✓   5 [desktop-chromium] › tests/e2e/ai-test.spec.ts:6:3 › the blind AI test › nothing runs before Start, names stay hidden, and the results come at the end (2.2s)
+  ✓   6 [desktop-chromium] › tests/e2e/ai-test.spec.ts:66:3 › the blind AI test › fits the screen without scrolling sideways (335ms)
+  ✓   7 [desktop-chromium] › tests/e2e/amounts.spec.ts:7:3 › checking amounts that lost a number › changes nothing before the last button, then only what was picked, and can undo it (1.3s)
+  ✓   8 [desktop-chromium] › tests/e2e/amounts.spec.ts:50:3 › checking amounts that lost a number › shows the photo of the page, and has it read only after a press (820ms)
   ✓   9 [desktop-chromium] › tests/e2e/amounts.spec.ts:82:3 › checking amounts that lost a number › downloads the photos and a list as one file, and makes big photos smaller (1.4s)
-  ✓  10 [desktop-chromium] › tests/e2e/amounts.spec.ts:117:3 › checking amounts that lost a number › says so when a recipe was changed in between, or could not be checked (5.8s)
-  ✓  11 [desktop-chromium] › tests/e2e/amounts.spec.ts:132:3 › checking amounts that lost a number › fits the screen without scrolling sideways (310ms)
-  ✓  12 [desktop-chromium] › tests/e2e/cooking-format.spec.ts:4:1 › a recipe in the cooking format: at a glance, for more people, crossed off and edited (1.0s)
-  ✓  13 [desktop-chromium] › tests/e2e/photos.spec.ts:7:3 › photos that cannot be loaded › every screen looks like the recipe has no photo (631ms)
-  ✓  14 [desktop-chromium] › tests/e2e/photos.spec.ts:31:3 › photos that cannot be loaded › a recipe with one bad photo shows the ones that work (448ms)
-  ✓  15 [desktop-chromium] › tests/e2e/plan-and-shop-loop.spec.ts:14:3 › Plan and Shop core loop › two dinners: a day, more people, one merged list, the pantry check, the cart, and a cooked dinner taken back off (4.4s)
-  ✓  16 [desktop-chromium] › tests/e2e/plan-and-shop-loop.spec.ts:125:3 › Plan and Shop core loop › another week is picked in one place, and every screen follows (1.4s)
+  ✓  10 [desktop-chromium] › tests/e2e/amounts.spec.ts:117:3 › checking amounts that lost a number › says so when a recipe was changed in between, or could not be checked (5.7s)
+  ✓  11 [desktop-chromium] › tests/e2e/amounts.spec.ts:132:3 › checking amounts that lost a number › fits the screen without scrolling sideways (272ms)
+  ✓  12 [desktop-chromium] › tests/e2e/cooking-format.spec.ts:4:1 › a recipe in the cooking format: at a glance, for more people, crossed off and edited (952ms)
+  ✓  13 [desktop-chromium] › tests/e2e/photos.spec.ts:7:3 › photos that cannot be loaded › every screen looks like the recipe has no photo (600ms)
+  ✓  14 [desktop-chromium] › tests/e2e/photos.spec.ts:31:3 › photos that cannot be loaded › a recipe with one bad photo shows the ones that work (402ms)
+  ✓  15 [desktop-chromium] › tests/e2e/plan-and-shop-loop.spec.ts:14:3 › Plan and Shop core loop › two dinners: a day, more people, one merged list, the pantry check, the cart, and a cooked dinner taken back off (4.5s)
+  ✓  16 [desktop-chromium] › tests/e2e/plan-and-shop-loop.spec.ts:125:3 › Plan and Shop core loop › another week is picked in one place, and every screen follows (1.3s)
   ✓  17 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:65:3 › Recipes library & cook flow › filters stay in one row, take several picks, and are still on after opening a recipe (2.5s)
   ✓  18 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:147:3 › Recipes library & cook flow › adds a recipe by hand, then edits a step without losing its amounts (1.2s)
-  ✓  19 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:186:3 › Recipes library & cook flow › cooking from a recipe: photos, people, crossing off, original, family note and answer (1.9s)
-  ✓  20 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:278:3 › Recipes library & cook flow › the number of people is saved with a planned dinner, and Back returns to where she was (673ms)
-  ✓  21 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:302:3 › Recipes library & cook flow › asks the phone to keep the screen on, and lets go when the recipe closes (399ms)
+  ✓  19 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:186:3 › Recipes library & cook flow › cooking from a recipe: photos, people, crossing off, original, family note and answer (1.8s)
+  ✓  20 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:278:3 › Recipes library & cook flow › the number of people is saved with a planned dinner, and Back returns to where she was (780ms)
+  ✓  21 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:302:3 › Recipes library & cook flow › asks the phone to keep the screen on, and lets go when the recipe closes (373ms)
   ✓  22 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:324:3 › Recipes library & cook flow › Original recipe drawer light-dismisses via backdrop click and Escape when closedBy is undefined (Safari fallback) (1.4s)
-  ✓  23 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:362:3 › Recipes library & cook flow › legacy un-normalized recipe renders immediately with a way to format it (403ms)
-  ✓  24 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:388:3 › Recipes library & cook flow › narrow mobile viewport (390x844) reveals sticky Ingredients ↑ jump-pill and scrolls back to Gather (678ms)
+  ✓  23 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:362:3 › Recipes library & cook flow › legacy un-normalized recipe renders immediately with a way to format it (377ms)
+  ✓  24 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:388:3 › Recipes library & cook flow › narrow mobile viewport (390x844) reveals sticky Ingredients ↑ jump-pill and scrolls back to Gather (625ms)
   ✓  25 [desktop-chromium] › tests/e2e/recipes-cook-flow.spec.ts:439:3 › Recipes library & cook flow › narrow mobile viewport (360x800) keeps CaptureDialog and OriginalTextDrawer unclipped with zero horizontal scroll (1.1s)
-  ✓  26 [desktop-chromium] › tests/e2e/search.spec.ts:13:3 › Search › finds what she means, says why, and says when it is not exact (312ms)
-  ✓  27 [desktop-chromium] › tests/e2e/search.spec.ts:41:3 › Search › puts recipes with the most of a list of foods first (234ms)
-  ✓  28 [desktop-chromium] › tests/e2e/search.spec.ts:49:3 › Search › says when a filter is hiding what she searched for (304ms)
-  ✓  29 [desktop-chromium] › tests/e2e/search.spec.ts:62:3 › Search › offers the last searches that were used, and forgets them when asked (664ms)
-  ✓  30 [desktop-chromium] › tests/e2e/settings-and-theme.spec.ts:5:3 › Settings, theme switching, aisle order, and dietary exclusions › toggles Light / Dark / System color-scheme meta, reorders aisles live in Shop, and flags custom dietary exclusion in Library (2.2s)
+  ✓  26 [desktop-chromium] › tests/e2e/search.spec.ts:13:3 › Search › finds what she means, says why, and says when it is not exact (286ms)
+  ✓  27 [desktop-chromium] › tests/e2e/search.spec.ts:41:3 › Search › puts recipes with the most of a list of foods first (211ms)
+  ✓  28 [desktop-chromium] › tests/e2e/search.spec.ts:49:3 › Search › says when a filter is hiding what she searched for (287ms)
+  ✓  29 [desktop-chromium] › tests/e2e/search.spec.ts:62:3 › Search › offers the last searches that were used, and forgets them when asked (651ms)
+  ✓  30 [desktop-chromium] › tests/e2e/settings-and-theme.spec.ts:5:3 › Settings, theme switching, aisle order, and dietary exclusions › toggles Light / Dark / System color-scheme meta, reorders aisles live in Shop, and flags custom dietary exclusion in Library (2.0s)
 
-  30 passed (1.0m)
+  30 passed (57.7s)
