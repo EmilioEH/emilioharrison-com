@@ -26,9 +26,13 @@ describe('readRecipePhotosCore', () => {
       problems: [],
     })
     expect(generateContent).toHaveBeenCalledTimes(1)
-    const { contents } = generateContent.mock.calls[0][0] as {
+    const { contents, model, config } = generateContent.mock.calls[0][0] as {
+      model: string
+      config: { mediaResolution?: string }
       contents: Array<{ parts: Array<{ text?: string; inlineData?: unknown }> }>
     }
+    expect(model).toBe('gemini-3.5-flash-lite')
+    expect(config.mediaResolution).toBe('MEDIA_RESOLUTION_HIGH')
     expect(contents[0].parts.filter((part) => part.inlineData)).toHaveLength(2)
     expect(contents[0].parts.at(-1)?.text).toContain('Never guess an amount')
   })
