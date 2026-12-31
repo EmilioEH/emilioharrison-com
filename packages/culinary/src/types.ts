@@ -100,6 +100,10 @@ export interface RecipeAbout {
   isTotalWorkedOut?: boolean
   /** Things the recipe itself leaves out: "The recipe doesn't say when to cook the bacon." */
   gaps?: string[]
+  /** Making ahead, freezing, other batches and where it came from, in the recipe's own words. */
+  notes?: string[]
+  /** Which version of the format made it. None means the first one. */
+  version?: number
 }
 
 export interface IngredientGroupLayout {

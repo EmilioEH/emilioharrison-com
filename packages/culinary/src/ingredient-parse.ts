@@ -56,7 +56,7 @@ const NUMBER_WORDS: Record<string, number> = {
 
 /** Hedges the page prints before the number. They qualify the amount, not the ingredient. */
 const HEDGES =
-  /^(about|approx\.?|approximately|around|roughly|a?\s*scant|heaping|generous|a little more than a?|a little less than a?|slightly more than a?|up to)\s+/i
+  /^(?:[~≈]\s*|(?:about|approx\.?|approximately|around|roughly|a?\s*scant|heaping|generous|a little more than a?|a little less than a?|slightly more than a?|up to)\s+)/i
 
 /**
  * Reads "1-1/2", "1 and 1/2" and "1-½": a whole number joined to a fraction.
@@ -90,7 +90,7 @@ function readQuantity(input: string): { value: number; rest: string; hedge?: str
   // "1 1⁄2" with the typographic slash some websites print.
   let text = input.replace(/[⁄∕]/g, '/').trim()
   const hedgeMatch = HEDGES.exec(text)
-  const hedge = hedgeMatch ? hedgeMatch[0].trim() : undefined
+  const hedge = hedgeMatch ? hedgeMatch[0].trim().replace(/^[~≈]$/, 'about') : undefined
   if (hedgeMatch) text = text.slice(hedgeMatch[0].length).trim()
 
   const forms = [

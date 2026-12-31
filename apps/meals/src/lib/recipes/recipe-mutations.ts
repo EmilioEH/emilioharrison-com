@@ -330,13 +330,15 @@ function toCookingStep(raw: EditStepInput, items: readonly EditedItem[]): Cookin
  * such until someone fills in their own, and a gap is gone once the steps have changed.
  */
 function keepAbout(input: RecipeEditInput, existing: CookingLayout | undefined, steps: readonly string[]) {
-  const { makesOf, isTotalWorkedOut, gaps } = aboutRecipe(existing)
+  const { makesOf, isTotalWorkedOut, gaps, notes, version } = aboutRecipe(existing)
   const stepsBefore = (existing?.stepPhases ?? []).flatMap((phase) => phase.steps.map(stepToPlainText))
   const isTotalKept = Boolean(isTotalWorkedOut && existing?.totalMinutes && !input.totalMinutes)
   const about = {
     ...(makesOf && input.servings ? { makesOf } : {}),
     ...(isTotalKept ? { isTotalWorkedOut: true } : {}),
     ...(gaps?.length && stepsBefore.join('\n') === steps.join('\n') ? { gaps } : {}),
+    ...(notes?.length ? { notes } : {}),
+    ...(version ? { version } : {}),
   }
   return {
     about: Object.keys(about).length > 0 ? about : undefined,

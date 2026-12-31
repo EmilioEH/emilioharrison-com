@@ -1,4 +1,4 @@
-import { findTimeWords, scaleAmount, weightText, type RecipeDoc } from '@emilio/culinary'
+import { findTimeWords, scaleAmount, tidyTime, weightText, type RecipeDoc } from '@emilio/culinary'
 
 /** A recipe's steps in the cooking format, ready for the page. Nothing here is saved. */
 
@@ -52,13 +52,13 @@ export function buildFormatPhases(recipe: RecipeDoc, multiplier: number): Format
   let number = 1
   return (recipe.cookingLayout?.stepPhases ?? []).map((phase, phaseIndex) => ({
     title: phase.title,
-    ...(phase.during ? { during: phase.during } : {}),
+    ...(phase.during ? { during: tidyTime(phase.during) } : {}),
     steps: phase.steps.map((step, index) => ({
       id: `p${phaseIndex}-s${index}`,
       number: number++,
       // A step she typed before the recipe had this format has only its sentence.
       action: step.action || step.leadIn || step.segments.map((segment) => segment.value).join(''),
-      ...(step.time ? { time: step.time } : {}),
+      ...(step.time ? { time: tidyTime(step.time) } : {}),
       ...(step.when ? { when: step.when } : {}),
       uses: (step.uses ?? []).map((use) => {
         const amount = scaleAmount(use.amount ?? '', multiplier)

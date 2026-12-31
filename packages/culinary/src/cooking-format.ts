@@ -2,9 +2,10 @@ import { amountMeasure, parseIngredientLine } from './ingredient-parse'
 import { ingredientKey } from './ingredient-names'
 import { findAddedDetails, findLostDetails, readTimes } from './recipe-fidelity'
 import type { NormalizeRecipeInput } from './normalize-recipe-core'
-import { readNames, tidyAmount, tidyFood, tidyFractions, tidyHeading } from './format-text'
+import { readNames, tidyAmount, tidyFood, tidyFractions, tidyHeading, tidyTime, tidyTool } from './format-text'
 import { convert, normalizeUnit } from './units'
 import { weightText } from './ingredient-weights'
+import { isPacked } from './cooking-format-split'
 
 /**
  * The cooking format the family asked for on Dec 31, 2026: ingredients by part of the dish with
@@ -81,6 +82,8 @@ export interface CookingFormat {
   allergens: string[]
   /** What the recipe itself leaves out, said plainly instead of filled in. */
   gaps: string[]
+  /** Making ahead, freezing, a bigger batch and the source, in the recipe's own words. */
+  notes?: string[]
   parts: FormatPart[]
   phases: FormatPhase[]
 }
@@ -103,6 +106,7 @@ export type FormatProblemKind =
   | 'detail-lost'
   | 'prep-late'
   | 'prep-twice'
+  | 'step-packed'
 
 export interface FormatProblem {
   kind: FormatProblemKind
@@ -215,16 +219,16 @@ export function readSteps(
   answer: unknown,
   parts: readonly FormatPart[],
   source = '',
-): FormatSteps & { unknown: string[] } {
+): FormatSteps & { unknown: string[]; unclear: string[] } {
   const raw = isRaw(answer) ? answer : {}
-  const names = readNames(source)
+  const foodNames = readNames(source)
   const byId = new Map(itemsOf(parts).map((item) => [item.id, item]))
   const unknown: string[] = []
   const phases = list(raw.phases)
     .map((phase): FormatPhase => {
-      const during = words(phase.during)
+      const during = tidyTime(words(phase.during))
       return {
-        title: tidyHeading(words(phase.title), names) || 'Cook',
+        title: tidyHeading(words(phase.title), foodNames) || 'Cook',
         ...(during ? { during } : {}),
         steps: list(phase.steps).flatMap((step): FormatStep[] => {
           const action = words(step.action)
@@ -235,7 +239,10 @@ export function readSteps(
             const item = byId.get(id)
             if (!item) {
               if (id) unknown.push(id)
-              return []
+              const made = id ? '' : words(use.made).replace(/^the /i, '')
+              // Something made earlier, like the masa. Its name has to be the recipe's own.
+              const isKnown = made !== '' && names(source, { name: made }) && !names(action, { name: made })
+              return isKnown ? [{ name: tidyFood(made, foodNames), amount: '' }] : []
             }
             if (seen.has(id)) return []
             seen.add(id)
@@ -244,7 +251,7 @@ export function readSteps(
             const weight = part && part !== item.amount ? weightText(item.name, part, item.state) : item.weight
             return [{ id, name: item.name, amount, ...(weight ? { weight } : {}) }]
           })
-          const [when, time, detail] = [words(step.when), words(step.time), words(step.detail)]
+          const [when, time, detail] = [words(step.when), tidyTime(words(step.time)), words(step.detail)]
           return [
             {
               action,
@@ -261,10 +268,13 @@ export function readSteps(
     .filter((phase) => phase.steps.length > 0)
   if (phases.length === 0) throw new Error('Format answer has no steps')
 
+  const isFromRecipe = (text: string) =>
+    text.length <= 200 && !/https?:|www\./i.test(text) && numbersIn(text).every((number) => source.includes(number))
   return {
-    tools: labels(raw.tools),
+    tools: labels(raw.tools).map(tidyTool),
     phases,
     unknown,
+    unclear: labels(raw.unclear).filter(isFromRecipe).slice(0, 2),
   }
 }
 
@@ -417,7 +427,8 @@ export function repeatedPrep(parts: readonly FormatPart[], phases: readonly Form
 /** True when the text says this food by name: "scallops" for "sea scallops". */
 export function names(text: string, item: { name: string }): boolean {
   const said = new Set(ingredientKey(text.replace(/[.,;]/g, ' ')).split(' '))
-  const name = ingredientKey(item.name).split(' ')
+  // "chicken, beef, or vegetable broth" is "the broth".
+  const name = ingredientKey(item.name.split(/,?\s+or\s+/).at(-1)!).split(' ')
   return said.has(name.at(-1)!) || (name.length > 1 && VAGUE_LAST.has(name.at(-1)!) && said.has(name.at(-2)!))
 }
 /** Last words people leave out: "Parmesan" for Parmesan cheese, "halibut" for halibut fillets. */
@@ -514,6 +525,9 @@ export function checkSteps(
   for (const item of missingPrep(parts, phases)) {
     problems.push({ kind: 'prep-late', text: `${item.id}: ${item.prep} ${item.name}`, item: item.id })
   }
+  steps.forEach((step, index) => {
+    if (isPacked(step)) problems.push({ kind: 'step-packed', text: step.action, steps: [index] })
+  })
   for (const { item, index } of repeatedPrep(parts, phases)) {
     problems.push({ kind: 'prep-twice', text: `${item.id}: ${item.prep} ${item.name}`, item: item.id, steps: [index] })
   }

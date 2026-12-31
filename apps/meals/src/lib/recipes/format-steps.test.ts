@@ -19,6 +19,27 @@ describe('a recipe in the cooking format', () => {
     expect(view).toMatchObject({ isCookingFormat: true, isTotalWorkedOut: true, serves: 6, gaps: [expect.any(String)] })
   })
 
+  it('shows notes apart from the steps, and tidies what the first version saved', () => {
+    const recipe = beef()
+    recipe.cookingLayout!.equipment = ['Large bowl', 'Dutch oven']
+    recipe.cookingLayout!.stepPhases[0].steps[3].time = '90 min to 2 hr 30 min'
+    const view = toRenderableRecipe(recipe)
+    expect(view.notes).toEqual([{ label: 'Make ahead:', text: expect.stringContaining('up to 2 days ahead') }])
+    expect(view.equipment).toEqual(['large bowl', 'Dutch oven'])
+    expect(buildFormatPhases(recipe, 1)[0].steps[3].time).toBe('1½ to 2½ hours')
+  })
+
+  it('offers to update a recipe from the first version, but not one she changed herself', () => {
+    const recipe = beef()
+    delete recipe.cookingLayout!.ingredientGroups[0].about!.version
+    // Her own list and the page's are the same after she edits it.
+    expect(toRenderableRecipe(recipe).hasBetterFormat).toBe(false)
+    recipe.ingredients = recipe.ingredients!.slice(1)
+    expect(toRenderableRecipe(recipe).hasBetterFormat).toBe(true)
+    recipe.cookingLayout!.ingredientGroups[0].about!.version = 2
+    expect(toRenderableRecipe(recipe).hasBetterFormat).toBe(false)
+  })
+
   it('lists what goes in at each step, for twice as many people too', () => {
     const phases = buildFormatPhases(beef(), 2)
     expect(phases[1]).toMatchObject({ title: 'While the beef braises', during: '2½ hours' })
@@ -91,6 +112,7 @@ describe('editing it', () => {
     ])
     expect(stepPhases[1].steps).toHaveLength(2)
     expect(totalMinutes).toBe(200)
-    expect(ingredientGroups[0].about).toBeUndefined()
+    // The notes are not what she changed.
+    expect(ingredientGroups[0].about).toEqual({ notes: [expect.stringContaining('Make ahead')], version: 2 })
   })
 })

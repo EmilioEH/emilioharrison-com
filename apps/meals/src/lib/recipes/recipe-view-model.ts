@@ -1,13 +1,16 @@
 import {
   aboutRecipe,
+  FORMAT_VERSION,
   formatQuantity,
   ingredientText,
   isCookingFormat,
+  isLayoutWrittenByPerson,
   normalizeProtein,
   normalizeUnit,
   scaleAmount,
   scaleIngredient,
   scaleStepSegments,
+  tidyTool,
   unitLabel,
   weightText,
   withMeasuredIngredients,
@@ -120,6 +123,8 @@ export interface RenderableRecipe {
   isTotalWorkedOut: boolean
   /** What the recipe itself leaves out. */
   gaps: string[]
+  /** Making ahead, freezing and the like, in the recipe's own words. */
+  notes: Array<{ label: string; text: string }>
   scaledServings: number | null
   multiplier: number
   equipment: string[]
@@ -131,6 +136,8 @@ export interface RenderableRecipe {
   isNormalized: boolean
   /** In the household's cooking format, with short steps and bold amounts. */
   isCookingFormat: boolean
+  /** The format got better since the AI made this one, and nobody has changed it by hand. */
+  hasBetterFormat: boolean
   normalizationStatus: NormalizationStatus
   normalizationError?: string
   originalTextDisplay: string
@@ -373,7 +380,7 @@ export function toRenderableRecipe(doc: RecipeDoc, multiplier = 1): RenderableRe
   )
 
   const isInFormat = isNormalized && isCookingFormat(layout)
-  const { makesOf = null, isTotalWorkedOut = false, gaps = [] } = aboutRecipe(layout)
+  const { makesOf = null, isTotalWorkedOut = false, gaps = [], notes = [], version = 1 } = aboutRecipe(layout)
 
   const safeThumb = sanitizeImageUrl(doc.thumbUrl)
   const seenImages = new Set<string>()
@@ -429,7 +436,8 @@ export function toRenderableRecipe(doc: RecipeDoc, multiplier = 1): RenderableRe
   const scaledServings =
     baseServings !== null ? roundScaledServings(baseServings * safeMultiplier) : null
 
-  const equipment = dedupeStrings(layout?.equipment?.length ? layout.equipment : doc.equipment)
+  const tools = layout?.equipment?.length ? layout.equipment : doc.equipment
+  const equipment = dedupeStrings(isInFormat ? tools?.map(tidyTool) : tools)
   const tags = dedupeStrings(layout?.tags?.length ? layout.tags : doc.tags)
   const allergens = dedupeStrings(layout?.allergens)
 
@@ -502,6 +510,10 @@ export function toRenderableRecipe(doc: RecipeDoc, multiplier = 1): RenderableRe
     serves: makesOf ? null : baseServings,
     isTotalWorkedOut,
     gaps,
+    notes: notes.map((note) => {
+      const label = /^[^.:]{3,60}:(?=\s)/.exec(note)?.[0] ?? ''
+      return { label, text: note.slice(label.length) }
+    }),
     scaledServings,
     multiplier: safeMultiplier,
     equipment,
@@ -512,6 +524,7 @@ export function toRenderableRecipe(doc: RecipeDoc, multiplier = 1): RenderableRe
     stepPhases,
     isNormalized,
     isCookingFormat: isInFormat,
+    hasBetterFormat: isInFormat && version < FORMAT_VERSION && !isLayoutWrittenByPerson(doc),
     normalizationStatus,
     ...(doc.normalizationError ? { normalizationError: doc.normalizationError } : {}),
     originalTextDisplay,
