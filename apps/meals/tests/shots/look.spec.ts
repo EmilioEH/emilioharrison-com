@@ -61,7 +61,7 @@ for (const [size, [width, height]] of Object.entries(SIZES)) {
           await page.getByText(`${i} of 6`, { exact: true }).waitFor()
           if (i === 6) await shot('5-list')
           await page.getByRole('group', { name: 'Your pick' }).getByRole('button', { name: 'B', exact: true }).click()
-          await page.getByRole('button', { name: i === 6 ? 'Finish and see the names' : 'Next' }).click()
+          await page.getByRole('button', { name: i === 6 ? 'Finish' : 'Next' }).click()
         }
         await page.getByRole('button', { name: 'Copy the results for Claude' }).waitFor()
         await page.getByText('Chicken and Corn Hand Pies', { exact: true }).click(); await shot('6-results', true)
