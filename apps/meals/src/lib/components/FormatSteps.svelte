@@ -33,7 +33,7 @@
                 <span class="uses">
                   {#each step.uses as use, i (i)}
                     <span class="font-bold text-heading">{use.amount}</span>
-                    <span class="text-[15px] text-muted">{use.weight}</span>
+                    <span class="text-[15px] text-muted">{use.weight.replace(/ g$/, '\u00a0g')}</span>
                     <span class="min-w-0">
                       <strong>{use.name}</strong>{#if use.prep}<strong class="font-semibold">: {use.prep}</strong>{/if}
                     </span>
