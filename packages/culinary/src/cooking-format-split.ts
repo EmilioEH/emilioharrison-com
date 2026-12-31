@@ -17,7 +17,9 @@ const VERBS = `add arrange assemble bake baste beat blend boil book-fold braise 
   .split(/\s+/)
   .join('|')
 const OPENERS = String.raw`(?:(?:then|next|now|finally|meanwhile|gently|gradually|carefully|slowly|immediately|lightly|quickly),?\s+)*`
-const IS_JOB = new RegExp(`^${OPENERS}(?:${VERBS})\\b`, 'i')
+export const IS_JOB = new RegExp(`^${OPENERS}(?:${VERBS})\\b`, 'i')
+/** A line without any of these has nothing for the cook to do. */
+export const HAS_JOB = new RegExp(`\\b(?:${VERBS})\\b`, 'i')
 /** Goes with the job before it: "Check one after 90 minutes", "Turn them once". */
 const BELONGS_BEFORE = /^(?:then )?(?:check|test|repeat|continue|adjust|taste|keep|flip|turn|don['’]t|do not)\b|^(?:then )?(?:transfer (?:to|it|them)|move (?:it|them)|set (?:it |them )?aside)\b[^.]{0,40}\.?$/i
 
