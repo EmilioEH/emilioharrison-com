@@ -32,7 +32,7 @@ async function forFamily(
 }
 
 const isKeys = (value: unknown): value is string[] =>
-  Array.isArray(value) && value.length > 0 && value.length <= 500 && value.every(isKey)
+  Array.isArray(value) && value.length > 0 && value.length <= 2000 && value.every(isKey)
 const isKey = (value: unknown) => typeof value === 'string' && /^[\w-]{1,160}$/.test(value)
 
 export const GET: RequestHandler = (event) => forFamily(event, viewOverview)
@@ -44,7 +44,7 @@ export const POST: RequestHandler = (event) =>
 
     if (action === 'check' && Array.isArray(ids) && ids.every(isId)) return checkRecipes(context, ids)
     if (action === 'web' && isId(id)) return checkWithWebPage(context, id)
-    if (action === 'answer' && isKeys(keys) && isChoice(choice)) return saveAnswer(context, keys, choice)
+    if (action === 'answer' && isKeys(keys) && (choice === null || isChoice(choice))) return saveAnswer(context, keys, choice)
     if (action === 'fix' && isId(id) && isKeys(keys) && typeof version === 'string') {
       return fixRecipe(context, { id, version, keys })
     }

@@ -20,7 +20,8 @@
   const of = (level: Level) => check.rows.filter((row) => row.level === level)
   const sure = $derived(of('sure'))
   const likely = $derived(of('likely'))
-  const unclear = $derived(of('unclear'))
+  const unclear = $derived(of('unclear').filter((row) => !row.fits))
+  const fits = $derived(of('unclear').filter((row) => row.fits))
   const chosen = $derived(check.rows.filter((row) => row.choice === 'fix'))
   const chosenRecipes = $derived(new Set(chosen.map((row) => row.recipeId)).size)
   const open = $derived([...sure, ...likely].filter((row) => !row.choice).length)
@@ -175,6 +176,37 @@
           Nothing in these recipes settles it, and most are probably right. Look for the ones that seem too low.
         </p>
         {@render cards(unclear)}
+      </details>
+    {/if}
+
+    {#if fits.length > 0}
+      <details class="mt-4 border-b border-gold">
+        <summary class="min-h-[48px] cursor-pointer py-3 text-heading">
+          <h2 class="inline text-[24px] font-semibold leading-tight">Probably right ({fits.length})</h2>
+        </summary>
+        <p class="mb-3 text-[16px] leading-snug text-muted">
+          Nothing proves these, but they are written the way a right amount is: “1/2 pound”, not “1/2 pounds”.
+        </p>
+        {@render cards(fits)}
+      </details>
+    {/if}
+
+    {#if check.counts.unread.length > 0}
+      <details class="mt-4 border-b border-gold">
+        <summary class="min-h-[48px] cursor-pointer py-3 text-heading">
+          <h2 class="inline text-[24px] font-semibold leading-tight">Look at these yourself ({check.counts.unread.length})</h2>
+        </summary>
+        <p class="mb-3 text-[16px] leading-snug text-muted">
+          These fractions are written with a sign the app read wrong. Change them with Edit on the recipe.
+        </p>
+        <ul class="border-t border-gold">
+          {#each check.counts.unread as { id, title, line }, i (i)}
+            <li class="border-b border-gold py-2 text-[17px] leading-snug">
+              <a class="text-link" href="{base}/recipes/{id}" target="_blank">{title}</a>
+              <p class="break-words">{line}</p>
+            </li>
+          {/each}
+        </ul>
       </details>
     {/if}
 

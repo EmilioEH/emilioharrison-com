@@ -27,13 +27,16 @@ const TOP: Record<string, number> = {
 }
 const JOINED = /^\d+(?:\s*[-–—&]\s*|\s+and\s+)(?:\d+\s*[/⁄]\s*\d+|[¼½¾⅓⅔⅛⅜⅝⅞])|^\d+\s+\d+\s*⁄\s*\d+/i
 const FRACTION = /^(\d)\s*[/⁄]\s*(\d+)(?!\d)/
-const SIZE = /^(\d+)(?:\.\d+)?(\s*-\s*|\s+)(?:ounces?|oz|pounds?|lbs?|grams?|g|kg|ml|liters?|litres?|l|quarts?|inch(?:es)?)\b\.?\s*(.*)$/i
+const SIZE = /^((\d+)(?:\.\d+|\s+\d+\/\d+)?)(\s*-?\s*)(?:ounces?|oz|pounds?|lbs?|grams?|g|kg|ml|liters?|litres?|l|quarts?|inch(?:es)?)\b\.?\s*(.*)$/i
 const CONTAINER =
   /\b(cans?|jars?|packages?|packets?|pkgs?|bags?|box(?:es)?|bottles?|tins?|cartons?|containers?|tubes?|tubs?|blocks?|loa(?:f|ves)|bunch(?:es)?|envelopes?)\b/i
+const PORTION = /\b(?:fillets|filets|steaks|breasts|chops|thighs|burgers|patties|portions|pieces|links|loins)\b/i
 /** Saved by Our Table's own Edit, which writes the line again with "½" in it. */
 const REWRITTEN = /^ing-\d+$/
 
 const savedLine = (row: IngredientItem) => tidy(row.original) || writtenLine(row)
+
+const foodIn = (line: string) => parseIngredientLine(line).name
 
 function measureIn(line: string): Measure | null {
   const { quantity, unit } = parseIngredientLine(line)
@@ -45,10 +48,10 @@ function findSuspect(row: IngredientItem, index: number, isOld: boolean): Suspec
   const now = measureOf(row)
   const read = measureIn(saved)
   if (!now || !read) return null
-  const base = { index, row, saved, now }
+  const base = { index, row, saved, now, food: tidy(row.name) }
 
   if (JOINED.test(saved) && !Number.isInteger(read.quantity) && now.quantity === Math.floor(read.quantity)) {
-    return { ...base, kind: 'joined', before: saved, was: read, missing: 0 }
+    return { ...base, food: foodIn(saved), kind: 'joined', before: saved, was: read, missing: 0 }
   }
   // Somebody has typed another amount since. That is theirs to know.
   if (!isOld || !near(now.quantity, read.quantity)) return null
@@ -57,7 +60,9 @@ function findSuspect(row: IngredientItem, index: number, isOld: boolean): Suspec
   const glyph = REWRITTEN.test(row.id ?? '') ? TOP[saved[0]] : undefined
   const isFraction = top !== undefined && Number(top) > 0 && Number(top) < Number(bottom)
   const size = SIZE.exec(saved)
-  const missing = isFraction ? Number(top) : (glyph ?? (size ? Number(saved[0]) : 0))
+  // "1 1/2 pounds beef" is an amount; "14 1/2-ounce can" is a size.
+  const isSize = size && (!size[1].includes('/') || CONTAINER.test(size[4]))
+  const missing = isFraction ? Number(top) : (glyph ?? (isSize ? Number(saved[0]) : 0))
   if (!missing) return null
 
   const before = `${missing} ${saved}`
@@ -65,7 +70,13 @@ function findSuspect(row: IngredientItem, index: number, isOld: boolean): Suspec
   if (!was || (!glyph && asCleanedUp(before) !== saved)) return null
   if (isFraction || glyph) return { ...base, kind: 'fraction', before, was, missing }
   // "1-inch piece" reads the same with and without the 1 in front.
-  return missing === 1 && now.quantity === 1 ? null : { ...base, kind: 'size', before, was, missing }
+  return missing === 1 && now.quantity === 1 ? null : { ...base, food: foodIn(before), kind: 'size', before, was, missing }
+}
+
+/** "1⁄2 cups", with the slanted slash some websites print, was saved as a 1. It may have been ½ or 1½. */
+function hasUnreadFraction(row: IngredientItem): boolean {
+  const saved = savedLine(row)
+  return /^\d+\s*⁄/.test(saved) && measureOf(row)?.quantity === Number.parseInt(saved, 10)
 }
 
 /** Any other line that an older copy shows was longer: "1 cup milk plus 1 cup cream" cut to "1 cup cream". */
@@ -78,7 +89,7 @@ function findCutLine(row: IngredientItem, index: number, copies: readonly string
     const cut = before.slice(0, before.length - saved.length).trim()
     const was = measureIn(before)
     if (was && /^\d+$|\b(?:plus|and|or)\b|[+&,]/i.test(cut)) {
-      return { index, row, kind: 'part', saved, before, now, was, missing: 0 }
+      return { index, row, food: foodIn(before), kind: 'part', saved, before, now, was, missing: 0 }
     }
   }
   return null
@@ -87,12 +98,14 @@ function findCutLine(row: IngredientItem, index: number, copies: readonly string
 /** "14-ounce can tomatoes" shows a 14 where the number of cans should be. */
 function sizeWithoutCount({ kind, saved, missing }: Suspect): Evidence | null {
   if (kind !== 'size') return null
-  const [, number, gap, rest] = SIZE.exec(saved)!
+  const [, number, digits, gap, rest] = SIZE.exec(saved)!
   const container = CONTAINER.exec(rest.split(/[,(]/)[0])?.[1]
-  if (!container && !gap.includes('-')) return null
+  // "4 oz salmon fillets" is one fillet, but "8 oz chicken breasts" and "3 pounds pork chops" can be right.
+  const isPortion = /^[2-6]\s*(?:oz|ounce|inch)\b/i.test(saved) && PORTION.test(rest.split(/[,(]/)[0])
+  if (!container && !gap.includes('-') && !isPortion) return null
   const thing = container ?? rest.split(/[,(]/)[0].trim().split(' ').pop() ?? ''
   const isPlural = /[^s]s$/i.test(thing)
-  if (missing === 1 ? number === '1' || !container || isPlural : !isPlural) return null
+  if (missing === 1 ? digits === '1' || !container || isPlural : !isPlural) return null
   return {
     from: 'size',
     says: 'was',
@@ -101,14 +114,15 @@ function sizeWithoutCount({ kind, saved, missing }: Suspect): Evidence | null {
   }
 }
 
-function judge(evidence: readonly Evidence[]): Level | 'right' {
+/** `fits`: nothing proves it is right, but the way it is written says so. */
+function judge(evidence: readonly Evidence[]): Level | 'right' | 'fits' {
   const has = (says: 'was' | 'now', isProof: boolean) =>
     evidence.filter((entry) => entry.says === says && entry.isProof === isProof).length
   const hintsFromSteps = evidence.some((entry) => entry.from === 'step' && entry.says === 'was')
   if (has('now', true)) return has('was', true) || hintsFromSteps ? 'unclear' : 'right'
   if (has('was', true)) return has('now', false) ? 'likely' : 'sure'
   if (has('was', false)) return has('now', false) ? 'unclear' : has('was', false) > 1 ? 'sure' : 'likely'
-  return has('now', false) ? 'right' : 'unclear'
+  return has('now', false) ? 'fits' : 'unclear'
 }
 
 function shortHash(text: string): string {
@@ -138,6 +152,7 @@ export function checkRecipe(recipe: SavedRecipe, version: string, webLines?: rea
     findings: [],
     right: 0,
     rare: 0,
+    unread: isNewer ? [] : rows.filter(hasUnreadFraction).map(savedLine),
     isNewer,
     ...(sourceUrl ? { sourceUrl } : {}),
     ...(photoUrl ? { photoUrl } : {}),
@@ -172,21 +187,23 @@ export function checkRecipe(recipe: SavedRecipe, version: string, webLines?: rea
     } else if (hint) evidence[i].push(hint)
 
     const entries = evidence[i]
-    const level = judge(entries)
-    if (level === 'right') return void view.right++
-    if (entries.length === 0 && suspect.kind === 'size') return
-    if (entries.length === 0 && suspect.missing > 1) return void view.rare++
-
+    const judged = judge(entries)
     const isWholeLine = suspect.kind === 'size' || suspect.kind === 'part'
     const key = `${recipe.id}_${suspect.index}_${shortHash(suspect.saved)}`
+    // Also the ones that aren't listed: the web page may have put them on somebody's list.
     suspects.set(key, suspect)
+    if (judged === 'right') return void view.right++
+    if (suspect.kind === 'size' && !entries.some(({ says }) => says === 'was')) return
+    if (suspect.missing > 1 && (entries.length === 0 || judged === 'fits')) return void view.rare++
+    const level = judged === 'fits' ? 'unclear' : judged
     const finding: Finding = {
       key,
       recipeId: recipe.id,
-      food: parseIngredientLine(suspect.before).name || tidy(suspect.row.name),
+      food: suspect.food,
       now: isWholeLine ? suspect.saved : showAmount(suspect.now),
       was: isWholeLine ? suspect.before : showAmount(suspect.was),
       level,
+      fits: judged === 'fits',
       reasons: entries.map(({ text }) => text),
       askWeb: level !== 'sure' && Boolean(sourceUrl) && !webLines,
     }

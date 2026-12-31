@@ -32,9 +32,16 @@ function store(recipes: SavedRecipe[]) {
               ? data[filter.field] === null
               : data[filter.field] === filter.value,
         ),
-    setDocument: vi.fn(async (c: string, id: string, data: { answers: object }) => {
-      const old = get(`${c}/${id}`)?.data as { answers?: object } | undefined
-      write(`${c}/${id}`, { answers: { ...old?.answers, ...data.answers } })
+    // As Firestore does it: a named field without a value is removed, all others stay.
+    setDocument: vi.fn(async (
+      c: string, id: string, data: { answers: Record<string, unknown> }, _merge: boolean, { fieldPaths }: { fieldPaths: string[] },
+    ) => {
+      const answers = { ...(get(`${c}/${id}`)?.data as { answers?: Record<string, unknown> } | undefined)?.answers }
+      for (const key of fieldPaths.map((path) => path.slice('answers.`'.length, -1))) {
+        if (key in data.answers) answers[key] = data.answers[key]
+        else delete answers[key]
+      }
+      write(`${c}/${id}`, { answers })
     }),
     updateDocument: async () => ({}),
     updateDocumentIfUnchanged: async (
@@ -112,6 +119,18 @@ describe('looking', () => {
     expect(view).toMatchObject({ body: { answers: { soup_0_a: 'fix', soup_2_b: 'unsure' } } })
     expect(recipe()).toEqual(before)
     expect(docs.get('recipes/soup')?.version).toBe(1)
+  })
+
+  it('saves hundreds of answers in short requests, and can take some away', async () => {
+    const { context } = store([])
+    const keys = Array.from({ length: 150 }, (_, i) => `recipe_${i}_abc`)
+    await saveAnswer(context, keys, 'fix')
+    const { setDocument } = context.db as unknown as { setDocument: { mock: { calls: Array<[string, string, object, boolean, { fieldPaths: string[] }]> } } }
+    expect(setDocument.mock.calls.every(([, , , , { fieldPaths }]) => fieldPaths.length <= 60)).toBe(true)
+    await saveAnswer(context, keys.slice(1), null)
+    expect(await viewOverview(context)).toMatchObject({ body: { answers: { recipe_0_abc: 'fix' } } })
+    const { body } = await viewOverview(context)
+    expect(Object.keys((body as { answers: object }).answers)).toHaveLength(1)
   })
 
   it('settles an amount with the recipe’s web page, and carries on when the page is gone', async () => {
@@ -206,6 +225,90 @@ describe('correcting', () => {
     const view = await checked(context)
     const result = await fixRecipe(context, { id: 'soup', version: view.version, keys: [view.findings[0].key] })
     expect(result).toMatchObject({ body: { fix: { notInFormatted: ['beef chuck'] } } })
+  })
+
+  const lay = (items: Array<[string, number, string]>, steps: string[]): CookingLayout => ({
+    equipment: [], tags: [], allergens: [],
+    ingredientGroups: [{ label: 'All', items: items.map(([name, quantity, unit]) => ({ name, amount: '', quantity, unit })) }],
+    stepPhases: [{ title: 'Cook', steps: steps.map((text) => ({ leadIn: '', segments: parseStepMarkup(text) })) }],
+  })
+  /** Puts right what the check is sure or nearly sure of, and gives back every place an amount is kept. */
+  async function fixAll(recipe: SavedRecipe) {
+    const { context, recipe: saved } = store([recipe])
+    const view = await checked(context)
+    const keys = view.findings.filter(({ level }) => level !== 'unclear').map(({ key }) => key)
+    const result = await fixRecipe(context, { id: 'soup', version: view.version, keys })
+    if (result.status !== 200 || result.body.status !== 'fixed') throw new Error('not fixed')
+    const after = saved()
+    return {
+      list: after.ingredients!.map(({ quantity }) => quantity),
+      layout: after.cookingLayout?.ingredientGroups[0].items.map(({ quantity }) => quantity),
+      shopping: after.structuredIngredients?.map(({ amount }) => amount),
+      steps: after.cookingLayout?.stepPhases[0].steps.map((step) => step.segments.map(({ value }) => value).join('')),
+      notInFormatted: result.body.fix.notInFormatted,
+    }
+  }
+
+  it('never touches a food with nearly the same name', async () => {
+    const butter = madeUpRecipe({
+      lines: ['1 1/2 cups butter, softened', '1/2 cup peanut butter'],
+      shopping: [[1.5, 'cups', 'butter'], [0.5, 'cup', 'peanut butter']],
+      extra: { cookingLayout: lay([['butter', 1.5, 'cup'], ['peanut butter', 0.5, 'cup']], ['Mix.']) },
+    })
+    expect(await fixAll(butter)).toMatchObject({
+      list: [1.5, 0.5], layout: [1.5, 0.5], shopping: [1.5, 0.5], notInFormatted: [],
+    })
+    const sugar = madeUpRecipe({
+      lines: ['1 1/2 cups sugar', '1/2 cup brown sugar'],
+      extra: { cookingLayout: lay([['brown sugar', 0.5, 'cup'], ['sugar', 0.5, 'cup']], ['Mix.']) },
+    })
+    expect(await fixAll(sugar)).toMatchObject({ list: [1.5, 0.5], layout: [0.5, 1.5], notInFormatted: [] })
+  })
+
+  it('tells two lines of the same food apart, or leaves them and says so', async () => {
+    const lines = ['1 1/2 teaspoons salt', '1/2 teaspoon salt']
+    const both = lay([['salt', 0.5, 'tsp'], ['salt', 0.5, 'tsp']], ['Mix.'])
+    expect(await fixAll(madeUpRecipe({ lines, extra: { cookingLayout: both } }))).toMatchObject({
+      list: [1.5, 0.5], layout: [1.5, 0.5], notInFormatted: [],
+    })
+    const one = lay([['salt', 0.5, 'tsp']], ['Mix.'])
+    expect(await fixAll(madeUpRecipe({ lines, extra: { cookingLayout: one } }))).toMatchObject({
+      list: [1.5, 0.5], layout: [0.5], notInFormatted: ['salt'],
+    })
+    const shopping: Array<[number, string, string]> = [[1.5, 'tsp', 'salt'], [0.5, 'tsp', 'salt']]
+    const saved = await fixAll(madeUpRecipe({ lines, shopping }))
+    expect(saved).toMatchObject({ list: [1.5, 0.5], shopping: [1.5, 0.5] })
+  })
+
+  it('changes an amount in a formatted step only when it belongs to that food', async () => {
+    const milk = madeUpRecipe({
+      lines: ['1 1/2 cups sugar', '1/2 cup milk'],
+      extra: { cookingLayout: lay([['sugar', 0.5, 'cup'], ['milk', 0.5, 'cup']], ['Whisk the sugar with {{½ cup}} milk.']) },
+    })
+    expect(await fixAll(milk)).toMatchObject({
+      layout: [1.5, 0.5], steps: ['Whisk the sugar with ½ cup milk.'], notInFormatted: ['sugar'],
+    })
+    const meat = madeUpRecipe({
+      lines: ['1 1/2 pounds beef', '1 1/2 pounds pork'],
+      shopping: [[1.5, 'lb', 'beef'], [1.5, 'lb', 'pork']],
+      extra: { cookingLayout: lay([['beef', 0.5, 'lb'], ['pork', 0.5, 'lb']], ['Mix {{½ lb}} beef with {{½ lb}} pork.']) },
+    })
+    expect(await fixAll(meat)).toMatchObject({
+      layout: [1.5, 1.5], steps: ['Mix 1½ lbs beef with 1½ lbs pork.'], notInFormatted: [],
+    })
+  })
+
+  it('also corrects a line that only the web page showed', async () => {
+    const { context, recipe } = store([
+      madeUpRecipe({ lines: ['1 1/2 pound ground beef'], shopping: [[0.5, 'lb', 'ground beef']], extra: { sourceUrl: 'https://example.com' } }),
+    ])
+    expect((await checked(context)).findings).toEqual([])
+    const page = { title: '', sourceUrl: '', sourceLabel: '', sourceText: '1 1/2 pound ground beef', steps: [], ingredients: [] }
+    const seen = await checkWithWebPage(context, 'soup', async () => page)
+    if (seen.status !== 200) throw new Error('refused')
+    const [{ key }] = seen.body.recipe.findings
+    await fixRecipe(context, { id: 'soup', version: seen.body.recipe.version, keys: [key] })
+    expect(recipe().ingredients![0].quantity).toBe(1.5)
   })
 
   it('keeps a version somebody typed theirs, and leaves an amount from the recipe’s own steps', async () => {

@@ -35,6 +35,8 @@ export interface Measure {
 export interface Suspect {
   index: number
   row: IngredientItem
+  /** Its name, also where the row has a broken one ("-ounce can beans"). */
+  food: string
   kind: 'joined' | 'fraction' | 'size' | 'part'
   /** The line as it is saved, and as it was if the number is put back. */
   saved: string
@@ -85,6 +87,17 @@ export function isSameFood(a: string, b: string): boolean {
   )
   if (!short[0] || !long[0]) return false
   return short[short.length - 1] === long[long.length - 1] && short.every((word) => long.includes(word))
+}
+
+/** Close enough to prove something, or to write to: butter is not peanut butter. */
+export const isExactFood = (a: string, b: string) => ingredientKey(a) !== '' && ingredientKey(a) === ingredientKey(b)
+
+/** A looser name ("beef" for "beef chuck") that isn't the exact name of another line. */
+export function isLooseFood(name: string, suspect: Suspect, rows: readonly IngredientItem[]): boolean {
+  return (
+    isSameFood(name, suspect.food) &&
+    !rows.some((row, index) => index !== suspect.index && isExactFood(row.name, name))
+  )
 }
 
 const list = (value: unknown): Array<Record<string, unknown>> =>
@@ -144,54 +157,66 @@ function sideOf(suspect: Suspect, measure: Measure | null): Side | null {
 /** Another line of the recipe is the same food in the amount this one may have had. */
 function isTakenByAnother(suspect: Suspect, rows: readonly IngredientItem[]): boolean {
   return rows.some((row, index) => {
-    if (index === suspect.index || !isSameFood(row.name, suspect.row.name)) return false
+    if (index === suspect.index || !isSameFood(row.name, suspect.food)) return false
     const measure = measureOf(row)
     return Boolean(measure && isSameAmount(measure, suspect.was))
   })
+}
+
+interface Match {
+  says: Side
+  isProof: boolean
 }
 
 export function fromLines(
   suspect: Suspect,
   lines: readonly string[],
   rows: readonly IngredientItem[],
-): { says: Side; line: string } | null {
-  const exact = lines.flatMap((line): Array<{ says: Side; line: string }> => {
-    if (same(line, suspect.saved)) return [{ says: 'now', line }]
+): (Match & { line: string }) | null {
+  const exact = lines.flatMap((line): Array<Match & { line: string }> => {
+    if (same(line, suspect.saved)) return [{ says: 'now', line, isProof: true }]
     return same(line, suspect.before) || same(asCleanedUp(line), suspect.saved)
-      ? [{ says: 'was', line }]
+      ? [{ says: 'was', line, isProof: true }]
       : []
   })
   if (exact.length > 0) return agreed(exact)
   if (isTakenByAnother(suspect, rows)) return null
 
-  return agreed(
-    lines.flatMap((line) => {
-      const { name, quantity, unit } = parseIngredientLine(line)
-      if (quantity === undefined || !isSameFood(name, suspect.row.name)) return []
-      const says = sideOf(suspect, { quantity, ...(unit ? { unit } : {}) })
-      return says ? [{ says, line }] : []
-    }),
-  )
+  const byName = lines.flatMap((line) => {
+    const { name, quantity, unit } = parseIngredientLine(line)
+    if (quantity === undefined || !isLooseFood(name, suspect, rows)) return []
+    const says = sideOf(suspect, { quantity, ...(unit ? { unit } : {}) })
+    return says ? [{ says, line, isProof: isExactFood(name, suspect.food) }] : []
+  })
+  return agreed(byName.filter(({ isProof }) => isProof)) ?? agreed(byName)
 }
 
-function fromShopping(suspect: Suspect, recipe: SavedRecipe, rows: readonly IngredientItem[]): Side | null {
+function fromShopping(
+  suspect: Suspect,
+  recipe: SavedRecipe,
+  rows: readonly IngredientItem[],
+): Match | null {
+  const read = (from: ShoppingRow[], isProof: boolean) =>
+    agreed(
+      from.flatMap(({ original, measure }): Match[] => {
+        const says =
+          sideOf(suspect, measure) ??
+          (same(original, suspect.before) ? 'was' : same(original, suspect.saved) ? 'now' : null)
+        return says ? [{ says, isProof }] : []
+      }),
+    )
   const all = shoppingRows(recipe)
   const byLine = all.filter(
     ({ original }) =>
       original &&
       [suspect.saved, suspect.before].some((line) => same(line, original) || same(line, asCleanedUp(original))),
   )
-  const isByLine = byLine.length > 0
-  if (!isByLine && isTakenByAnother(suspect, rows)) return null
-  const found = (isByLine ? byLine : all.filter(({ name }) => isSameFood(name, suspect.row.name))).flatMap(
-    ({ original, measure }): Array<{ says: Side }> => {
-      const says =
-        sideOf(suspect, measure) ??
-        (same(original, suspect.before) ? 'was' : same(original, suspect.saved) ? 'now' : null)
-      return says ? [{ says }] : []
-    },
-  )
-  return agreed(found)?.says ?? null
+  if (byLine.length > 0) return read(byLine, true)
+  if (isTakenByAnother(suspect, rows)) return null
+  const byName = all.filter(({ name }) => isExactFood(name, suspect.food))
+  return byName.length > 0
+    ? read(byName, true)
+    : read(all.filter(({ name }) => isLooseFood(name, suspect, rows)), false)
 }
 
 const SENTENCE = /(?<=[.!?])\s+(?=[A-Z(])/
@@ -305,7 +330,7 @@ export function fromWording(
   // Recipes with "tsp" and "lb" in them often write "1 1/2 cup" too, so "cup" needs more than that.
   const isTelling = word.toLowerCase() === 'cup' ? habit.usesBoth : SINGULAR.has(word.toLowerCase())
   return isTelling && !habit.alwaysSingular
-    ? { from: 'wording', says: 'now', isProof: false, text: `It is written as “${number} ${word}”.` }
+    ? { from: 'wording', says: 'now', isProof: false, text: `It is written as “${number} ${word}”, and that fits.` }
     : null
 }
 
@@ -325,7 +350,7 @@ function fromSecondMeasure(suspect: Suspect): Evidence | null {
     const isCloser = (measure: Measure) => {
       const exact = convert(measure.quantity, unitOf(measure.unit), other.id!)
       if (exact !== null) return near(amount, exact, 0.12)
-      const grams = gramsForIngredient(suspect.row.name, measure.quantity, measure.unit)
+      const grams = gramsForIngredient(suspect.food, measure.quantity, measure.unit)
       const given = convert(amount, other.id!, 'g')
       return grams !== null && given !== null && near(given, grams, 0.35)
     }
@@ -360,7 +385,8 @@ export function gatherEvidence(
     found.push({
       from: 'line',
       says: 'was',
-      isProof: true,
+      // "2-1/2 pound lobsters" can also be two small ones.
+      isProof: !/^\S+\s*-?(?:pound|ounce|inch)\b/i.test(suspect.saved),
       text: `The recipe’s own line says ${quote(suspect.saved)}, and the app read it as ${showAmount(suspect.now)}.`,
     })
   }
@@ -370,7 +396,7 @@ export function gatherEvidence(
     found.push({
       from: 'copy',
       says: copy.says,
-      isProof: true,
+      isProof: copy.isProof,
       text: `An older copy of the recipe says ${quote(copy.line)}`,
     })
   }
@@ -378,18 +404,17 @@ export function gatherEvidence(
   const shopping = fromShopping(suspect, recipe, rows)
   // Without its printed line, the ingredient was written again later, and maybe the shopping
   // details with it. Then the two agreeing proves nothing.
-  if (shopping === 'was' || (shopping === 'now' && suspect.row.original)) {
+  if (shopping && (shopping.says === 'was' || suspect.row.original)) {
     found.push({
       from: 'shopping',
-      says: shopping,
-      isProof: true,
-      text: `The shopping details saved with this recipe say ${showAmount(suspect[shopping])}.`,
+      ...shopping,
+      text: `The shopping details saved with this recipe say ${showAmount(suspect[shopping.says])}.`,
     })
   }
 
   const web = webLines && fromLines(suspect, webLines, rows)
   if (web) {
-    found.push({ from: 'web', says: web.says, isProof: true, text: `Its web page says ${quote(web.line)}` })
+    found.push({ from: 'web', says: web.says, isProof: web.isProof, text: `Its web page says ${quote(web.line)}` })
   }
 
   found.push(fromSecondMeasure(suspect), fromSteps(suspect, uses), fromWording(suspect, rows, isPluralHabit))
