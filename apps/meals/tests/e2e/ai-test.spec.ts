@@ -45,13 +45,13 @@ test.describe('the blind AI test', () => {
 
     for (let i = 2; i <= 5; i++) {
       await expect(page.getByText(`${i} of 6`, { exact: true })).toBeVisible()
-      await answers.getByRole('button', { name: 'No difference' }).click()
+      await answers.getByRole('button', { name: 'Same' }).click()
       await next.click()
     }
     await expect(page.getByText('Which list would you rather shop with?')).toBeVisible()
     await expect(page.getByText('beef chuck')).toBeVisible()
     await answers.getByRole('button', { name: 'A', exact: true }).click()
-    await page.getByRole('button', { name: 'Finish and see the names' }).click()
+    await page.getByRole('button', { name: 'Finish' }).click()
 
     await expect(page.getByRole('heading', { name: 'Gemini 3.5 Flash-Lite is good enough to switch to' })).toBeVisible()
     await expect(page.getByText('Nothing has changed in the app.')).toBeVisible()
