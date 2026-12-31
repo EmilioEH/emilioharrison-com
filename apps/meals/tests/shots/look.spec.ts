@@ -54,7 +54,7 @@ for (const [size, [width, height]] of Object.entries(SIZES)) {
         await page.getByRole('button', { name: /for all 3/ }).click()
         await page.getByRole('group', { name: /heavy cream/ }).getByRole('button', { name: 'Leave it' }).click()
         await page.getByRole('group', { name: /crushed tomatoes/ }).getByRole('button', { name: 'Put right' }).click()
-        await page.getByRole('heading', { name: /tell/ }).click(); await shot('2-all', true)
+        await page.getByRole('heading', { name: /tell/ }).click(); await page.getByRole('heading', { name: /Probably right/ }).click(); await page.getByRole('heading', { name: /yourself/ }).click(); await shot('2-all', true)
         await page.getByRole('button', { name: 'See the 4 changes' }).click(); await shot('3-review')
         await page.getByRole('button', { name: 'Change 4 amounts' }).click()
         await page.getByText('4 amounts are right again').waitFor()
