@@ -559,6 +559,8 @@ export async function createRecipeFromText(params: {
   title?: string
   sourceText: string
   sourceLabel?: string
+  /** Photos the text was read from, in page order. They stay with the recipe as its original. */
+  pagePhotos?: { urls: string[]; thumbUrl?: string }
   familyId: string
   createdBy: string
   backend?: MealsBackend
@@ -572,6 +574,10 @@ export async function createRecipeFromText(params: {
   const recipeId = generateRecipeId()
   const title = (params.title?.trim() || deriveTitleFromText(sourceText)).slice(0, 300)
   const sourceLabel = params.sourceLabel?.trim().slice(0, 200)
+  const images = (params.pagePhotos?.urls ?? [])
+    .map((url) => sanitizeImageUrl(url))
+    .filter((url) => url !== null)
+  const thumbUrl = sanitizeImageUrl(params.pagePhotos?.thumbUrl)
 
   const saved = await backend.saveRecipeDoc(
     recipeId,
@@ -579,6 +585,8 @@ export async function createRecipeFromText(params: {
       title,
       sourceText: sourceText.slice(0, 100000),
       ...(sourceLabel ? { sourceLabel } : {}),
+      ...(images.length > 0 ? { images, sourceImage: images[0] } : {}),
+      ...(thumbUrl ? { thumbUrl } : {}),
       ingredients: [],
       steps: [],
       equipment: [],

@@ -136,7 +136,21 @@ function dedupeStrings(values: readonly string[] | undefined): string[] {
   return out
 }
 
-function formatScaledAmountText(item: IngredientItem, scaled: IngredientItem): string {
+const SIZE_ONLY = /^[~\s\d./¼½¾⅓⅔⅛⅜⅝⅞]+(small|medium|large|extra[- ]large|jumbo)$/i
+const RANGE = /^~?\s*[\d./¼½¾⅓⅔⅛⅜⅝⅞\s]+(?:-|–|to)\s*[\d¼½¾⅓⅔⅛⅜⅝⅞]/i
+
+/**
+ * The number alone would lose what the recipe says about it: "1 large" jalapeño, or "35–40" husks.
+ * A range is only kept for the recipe's own number of people.
+ */
+function formatScaledAmountText(
+  item: IngredientItem,
+  scaled: IngredientItem,
+  isScaled: boolean,
+): string {
+  const printed = String(item.amount ?? '').trim()
+  if (!isScaled && RANGE.test(printed)) return printed
+  const size = SIZE_ONLY.exec(printed)?.[1].toLowerCase()
   if (typeof scaled.quantity === 'number' && Number.isFinite(scaled.quantity)) {
     const qtyText = formatQuantity(scaled.quantity)
     const normalized = scaled.unit ? normalizeUnit(scaled.unit) : null
@@ -145,9 +159,9 @@ function formatScaledAmountText(item: IngredientItem, scaled: IngredientItem): s
       : scaled.unit && scaled.unit !== 'piece'
         ? scaled.unit
         : ''
-    return [qtyText, label].filter(Boolean).join(' ')
+    return [qtyText, label || size].filter(Boolean).join(' ')
   }
-  return String(item.amount ?? '').trim()
+  return printed
 }
 
 function toRenderableIngredient(
@@ -156,10 +170,11 @@ function toRenderableIngredient(
   fallbackId: string,
 ): RenderableIngredient {
   const [measured] = withMeasuredIngredients([item])
-  const scaled = Math.abs(multiplier - 1) < 1e-9 ? measured : scaleIngredient(measured, multiplier)
+  const isScaled = Math.abs(multiplier - 1) >= 1e-9
+  const scaled = isScaled ? scaleIngredient(measured, multiplier) : measured
   const normalizedUnit = scaled.unit ? normalizeUnit(scaled.unit) : null
   const canonicalUnitId = normalizedUnit?.id ?? scaled.unit
-  const amountText = formatScaledAmountText(item, scaled)
+  const amountText = formatScaledAmountText(item, scaled, isScaled)
   const grams = gramsForIngredient(scaled.name, scaled.quantity, canonicalUnitId)
   const gramHint = grams !== null ? `(${grams}g)` : null
 

@@ -148,7 +148,7 @@ test.describe('Recipes library & cook flow', () => {
     await openLibrary(page)
     await page.getByRole('button', { name: 'Add recipe' }).click()
     const add = page.getByRole('dialog', { name: 'Add a recipe' })
-    await add.getByRole('button', { name: 'Type it' }).click()
+    await add.getByRole('button', { name: 'Type' }).click()
     await add.getByLabel('Name').fill('Weeknight Lentil Soup')
     await add.getByLabel(/^Ingredients/).fill('1 cup red lentils\n2 tbsp olive oil')
     await add
@@ -489,16 +489,18 @@ test.describe('Recipes library & cook flow', () => {
       }
     }
 
-    // Open Add a recipe and look at all three ways to add one
+    // Open Add a recipe and look at all the ways to add one
     await page.getByRole('button', { name: 'Add recipe' }).click()
     const captureDialog = page.getByRole('dialog', { name: 'Add a recipe' })
     await expect(captureDialog).toBeVisible()
     await assertDialogUnclipped({ checkUrlInput: true })
 
-    await captureDialog.getByRole('button', { name: 'Paste it' }).click()
-    await assertDialogUnclipped()
+    for (const way of ['PDF', 'Photo', 'Paste']) {
+      await captureDialog.getByRole('button', { name: way }).click()
+      await assertDialogUnclipped()
+    }
 
-    await captureDialog.getByRole('button', { name: 'Type it' }).click()
+    await captureDialog.getByRole('button', { name: 'Type' }).click()
     await assertDialogUnclipped()
 
     await page.keyboard.press('Escape')
