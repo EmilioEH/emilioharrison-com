@@ -12,6 +12,11 @@ same recipes, so both show those amounts.
 - `run.ts`: reads and saves. A correction only goes onto the version of the recipe that was checked,
   and is saved together with the old values in `amount_fixes`. Answers are in `amount_answers`.
 
+The groups on the page: "These lost a number" has proof, "These probably did" has a hint, "Can't tell"
+has nothing, or hints both ways, "Probably right" is only supported by its wording, and "Look at these
+yourself" can't be put right from here. Chefboard keeps its own copy of the parser, so there a typed
+"1-1/2" still counts as 1.
+
 When it is all done, delete this folder, `lib/amount-check`, `lib/components/amount-check`,
 `routes/amounts`, `routes/api/amounts`, `tests/amounts`, `tests/e2e/amounts.spec.ts`, its line in
 `AppShell.svelte`, and the two collections. Keep the parser fix in `packages/culinary`.
