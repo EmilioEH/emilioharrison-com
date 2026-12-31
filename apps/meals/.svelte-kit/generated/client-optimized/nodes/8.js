@@ -1,0 +1,1 @@
+export { default as component } from "../../../../src/routes/recipes/[id]/edit/+page.svelte";

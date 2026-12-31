@@ -1,0 +1,66 @@
+{
+	"/": [
+		"src/routes/+layout.server.ts",
+		"src/routes/+layout.server.ts"
+	],
+	"/ai-test": [
+		"src/routes/+layout.server.ts"
+	],
+	"/amounts": [
+		"src/routes/+layout.server.ts"
+	],
+	"/api/ai-test": [
+		"src/routes/api/ai-test/+server.ts"
+	],
+	"/api/amounts": [
+		"src/routes/api/amounts/+server.ts"
+	],
+	"/api/amounts/photo": [
+		"src/routes/api/amounts/photo/+server.ts"
+	],
+	"/api/auth/firebase-token": [
+		"src/routes/api/auth/firebase-token/+server.ts"
+	],
+	"/api/auth/login": [
+		"src/routes/api/auth/login/+server.ts"
+	],
+	"/api/auth/logout": [
+		"src/routes/api/auth/logout/+server.ts"
+	],
+	"/api/grocery/generate": [
+		"src/routes/api/grocery/generate/+server.ts"
+	],
+	"/api/import-url": [
+		"src/routes/api/import-url/+server.ts"
+	],
+	"/api/read-photos": [
+		"src/routes/api/read-photos/+server.ts"
+	],
+	"/api/recipes/[id]/normalize": [
+		"src/routes/api/recipes/[id]/normalize/+server.ts"
+	],
+	"/api/recipes/[id]/verdict": [
+		"src/routes/api/recipes/[id]/verdict/+server.ts"
+	],
+	"/api/sync-index": [
+		"src/routes/api/sync-index/+server.ts"
+	],
+	"/api/uploads": [
+		"src/routes/api/uploads/+server.ts"
+	],
+	"/api/uploads/[key]": [
+		"src/routes/api/uploads/[key]/+server.ts"
+	],
+	"/plan": [
+		"src/routes/+layout.server.ts"
+	],
+	"/recipes/[id]": [
+		"src/routes/+layout.server.ts"
+	],
+	"/recipes/[id]/edit": [
+		"src/routes/+layout.server.ts"
+	],
+	"/shop": [
+		"src/routes/+layout.server.ts"
+	]
+}
