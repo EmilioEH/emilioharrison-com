@@ -1,3 +1,4 @@
+import { MADE_UP_LIBRARY } from '../recipes/search/made-up-library'
 import {
   buildRecipeIndexEntry,
   classifyAisle,
@@ -177,8 +178,19 @@ function createPotPieRecipe(): RecipeDoc {
   }
 }
 
+const madeUp = (): RecipeDoc[] =>
+  MADE_UP_LIBRARY.map((entry) => ({
+    ...entry,
+    familyId: TEST_FAMILY_ID,
+    createdBy: TEST_USER.id,
+    prepTime: entry.activeMinutes,
+    ingredients: entry.ingredientNames.map((name) => ({ name, amount: '' })),
+    steps: ['Cook it.'],
+  })) as unknown as RecipeDoc[]
+
 export function createInitialTestRecipes(): RecipeDoc[] {
   return [
+    ...(import.meta.env.PUBLIC_MADE_UP ? madeUp() : []),
     {
       id: 'recipe-chicken',
       familyId: TEST_FAMILY_ID,
