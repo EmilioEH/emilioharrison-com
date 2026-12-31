@@ -1,0 +1,31 @@
+# Temporary: tests and pictures on this scratch branch only. Never merged.
+name: tmp-format
+on:
+  push:
+    branches: [claude/our-table-format-shots-2]
+permissions:
+  contents: write
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: shots, cmd: 'npx playwright test -c playwright.shots.config.ts', browser: chromium }
+          - { id: chromium, cmd: 'npx playwright test --project=desktop-chromium', browser: chromium }
+          - { id: webkit, cmd: 'npx playwright test --project=mobile-webkit', browser: webkit }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: cd apps/meals && mkdir -p ../../look-shots && set -o pipefail && ${{ matrix.cmd }} 2>&1 | tee ../../look-shots/log-${{ matrix.id }}.txt
+      - if: always()
+        run: |
+          git config user.name "Claude"; git config user.email "noreply@anthropic.com"
+          git add -f look-shots
+          git commit --no-verify -q -m "[CF-Pages-Skip] Temporary ${{ matrix.id }} results [skip ci]"
+          for i in 1 2 3 4; do git pull -q --rebase -X theirs && git push -q && break; sleep 5; done
