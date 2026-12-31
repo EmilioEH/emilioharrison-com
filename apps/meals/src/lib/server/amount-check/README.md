@@ -14,6 +14,8 @@ same recipes, so both show those amounts.
 - `photos.ts`, `read-photos.ts`, `readings.ts`: the photos of the printed pages, and the button that has
   Google's AI read them. Two models read on their own, are never told an amount, and have to agree. All
   presses together stop at $1 (`LIMIT_USD`). What was read and spent is in `amount_readings`.
+- `lib/amount-check/photo-pack.ts`: the button that saves the page photos and a list as one zip, for
+  somebody to compare elsewhere. All of it happens in the browser.
 
 The groups on the page: "These lost a number" has proof, "These probably did" has a hint, "Can't tell"
 has nothing, or hints both ways, "Probably right" is only supported by its wording, and "Look at these

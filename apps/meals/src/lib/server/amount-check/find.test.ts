@@ -123,6 +123,16 @@ describe('a lost first number', () => {
   })
 })
 
+describe('what a person needs to compare', () => {
+  it('has the saved line and the steps that name the food', () => {
+    const finding = only({
+      lines: ['1 1/2 teaspoons ground cumin'],
+      steps: ['Heat the ground beef.', 'Add the cumin.', 'Serve.'],
+    })
+    expect(finding).toMatchObject({ line: '1/2 teaspoons ground cumin', steps: ['Step 2: Add the cumin.'] })
+  })
+})
+
 describe('foods with nearly the same name', () => {
   it('does not take brown sugar for sugar', () => {
     const view = check({
