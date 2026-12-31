@@ -2,9 +2,8 @@ import type { RecipeIndexEntry } from '@emilio/culinary'
 import { describe, expect, it } from 'vitest'
 import {
   countForMain,
-  describeNoMatch,
+  fitsFilters,
   listFilters,
-  matchesPicks,
   NO_PICKS,
   quickRow,
   readPicks,
@@ -48,7 +47,7 @@ const tag = (value: string): Filter => ({ kind: 'tag', value })
 const time = (value: string): Filter => ({ kind: 'time', value })
 const pick = (...filters: Filter[]): FilterPicks => ({ ...NO_PICKS, filters })
 const titles = (picks: FilterPicks) =>
-  all.filter((recipe) => matchesPicks(recipe, picks)).map((recipe) => recipe.title)
+  all.filter((recipe) => fitsFilters(recipe, picks)).map((recipe) => recipe.title)
 
 describe('picking several filters', () => {
   it('shows either main ingredient, but asks for every "good for"', () => {
@@ -63,13 +62,9 @@ describe('picking several filters', () => {
     expect(titles(pick(time('60')))).toEqual(['Tacos', 'Pasta'])
   })
 
-  it('searches names and ingredients, any word order', () => {
-    expect(titles({ ...NO_PICKS, search: 'cilantro BEEF' })).toEqual(['Tacos'])
-  })
-
   it('can hide recipes with foods the family avoids', () => {
     const picks = { ...NO_PICKS, hideAvoided: true }
-    expect(all.filter((recipe) => matchesPicks(recipe, picks, (r) => r === tacos))).toEqual([
+    expect(all.filter((recipe) => fitsFilters(recipe, picks, (r) => r === tacos))).toEqual([
       roast,
       pasta,
     ])
@@ -93,15 +88,6 @@ it('puts what is picked first in the row, then the quick ones these recipes have
   expect(row).toContain('Chicken')
   expect(row).not.toContain('Fish')
   expect(new Set(row).size).toBe(row.length)
-})
-
-it('says plainly why nothing matches', () => {
-  expect(describeNoMatch(pick(main('Fish'), time('20')))).toBe('No fish recipe takes 20 minutes or less.')
-  expect(describeNoMatch(pick(main('Fish'), main('Beef'), time('60')))).toBe(
-    'No fish or beef recipe takes an hour or less.',
-  )
-  expect(describeNoMatch(pick(tag('Weeknight')))).toBe('Nothing fits all the filters you picked.')
-  expect(describeNoMatch({ ...NO_PICKS, search: 'okra' })).toBe('Nothing here has “okra” in it.')
 })
 
 it('ignores saved picks that do not look right', () => {

@@ -52,7 +52,10 @@ export function hasPicks(picks: FilterPicks): boolean {
 /** Turns one filter on or off. Only one time limit can be on. */
 export function togglePick(picks: FilterPicks, filter: Filter): FilterPicks {
   if (isPicked(picks, filter)) {
-    return { ...picks, filters: picks.filters.filter((pick) => filterId(pick) !== filterId(filter)) }
+    return {
+      ...picks,
+      filters: picks.filters.filter((pick) => filterId(pick) !== filterId(filter)),
+    }
   }
   const others =
     filter.kind === 'time' ? picks.filters.filter((pick) => pick.kind !== 'time') : picks.filters
@@ -78,9 +81,9 @@ function fits(entry: RecipeIndexEntry, filter: Filter): boolean {
 
 /**
  * Main ingredients and pans widen the list: chicken or fish. Everything else narrows it: kid-friendly
- * and good for leftovers.
+ * and good for leftovers. What was typed is looked up in search/recipe-search.ts.
  */
-export function matchesPicks(
+export function fitsFilters(
   entry: RecipeIndexEntry,
   picks: FilterPicks,
   isAvoided: (entry: RecipeIndexEntry) => boolean = () => false,
@@ -95,21 +98,10 @@ export function matchesPicks(
         : wanted.every((filter) => fits(entry, filter))
     if (!matched) return false
   }
-  const search = picks.search.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  if (search.length === 0) return true
-  const text = [
-    entry.title,
-    entry.protein ?? '',
-    ...entry.ingredientNames,
-    ...entry.equipment,
-    ...entry.tags,
-  ]
-    .join(' ')
-    .toLowerCase()
-  return search.every((word) => text.includes(word))
+  return true
 }
 
-/** How many recipes a main ingredient would show, with the other picks as they are. */
+/** How many of these recipes a main ingredient would show, with the other filters as they are. */
 export function countForMain(
   entries: readonly RecipeIndexEntry[],
   picks: FilterPicks,
@@ -120,7 +112,7 @@ export function countForMain(
     ...picks,
     filters: [...picks.filters.filter((filter) => filter.kind !== 'main'), main],
   }
-  return entries.filter((entry) => matchesPicks(entry, asked, isAvoided)).length
+  return entries.filter((entry) => fitsFilters(entry, asked, isAvoided)).length
 }
 
 /** Every filter these recipes can use, the most common tags and pans first. */
@@ -145,8 +137,14 @@ export function listFilters(
       kind: 'main',
       value,
     })),
-    tag: byUse('tag', entries.map((entry) => entry.tags)),
-    pan: byUse('pan', entries.map((entry) => entry.equipment)),
+    tag: byUse(
+      'tag',
+      entries.map((entry) => entry.tags),
+    ),
+    pan: byUse(
+      'pan',
+      entries.map((entry) => entry.equipment),
+    ),
   }
 }
 
@@ -164,25 +162,6 @@ export function quickRow(
     if (!row.has(filterId(filter))) row.set(filterId(filter), filter)
   }
   return [...row.values()]
-}
-
-/** Says why the list is empty, in the words of what was picked. */
-export function describeNoMatch(picks: FilterPicks): string {
-  const search = picks.search.trim()
-  const mains = picks.filters.filter((filter) => filter.kind === 'main')
-  const time = picks.filters.find((filter) => filter.kind === 'time')
-  const only = picks.filters.length === mains.length + (time ? 1 : 0) && !picks.hideAvoided
-  if (search) {
-    return picks.filters.length > 0 || picks.hideAvoided
-      ? `Nothing with “${search}” fits the filters you picked.`
-      : `Nothing here has “${search}” in it.`
-  }
-  if (!only || !time) return 'Nothing fits all the filters you picked.'
-  const names = mains.map((main) => main.value.toLowerCase())
-  const what = names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names[0]
-  return `No ${what ? `${what} ` : ''}recipe takes ${
-    time.value === '60' ? 'an hour' : `${time.value} minutes`
-  } or less.`
 }
 
 /** Reads picks saved earlier in this visit, and drops anything that doesn't look right. */
